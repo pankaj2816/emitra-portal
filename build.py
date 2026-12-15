@@ -1,0 +1,12 @@
+# Builds: index.html (browser demo) and apps-script/Index.html + Core.gs (real site)
+import os
+d=os.path.dirname(os.path.abspath(__file__))
+r=lambda p:open(os.path.join(d,p),encoding='utf-8').read()
+shell,core,mock,app=r('src/shell.html'),r('src/core.js'),r('src/mock.js'),r('src/app.js')
+init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{mockSeed(window.MOCK);localStorage.setItem('mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:'MC-1003',mobile:'9000000001',name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
+demo=shell.replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',app)
+open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(demo)
+os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
+open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shell.replace('<!--MOCK-->','').replace('<!--APP-->',app))
+open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)
+print('built')
