@@ -91,6 +91,7 @@ footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14
 </head>
 <body>
 <div id="busy"></div>
+<div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
 <header id="top"><div class="brand"><div class="logo">M</div><div><b>Mohit Cyber Cafe</b><small>eMitra Kendra</small></div></div></header>
 <main id="app"><div class="band"><div class="wrap">Loading… / लोड हो रहा है…</div></div></main>
 <footer><div class="wrap"><span id="foot">Mohit Cyber Cafe · eMitra Kendra</span><span id="footnote"></span></div></footer>
@@ -176,6 +177,7 @@ function top() {
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
+  const db = $('#demobar'); if (DEMO) { db.hidden = false; db.textContent = L('Preview only: documents uploaded here are NOT sent to the shop. For real work, please visit the shop.', 'केवल प्रीव्यू: यहाँ अपलोड किए दस्तावेज़ दुकान तक नहीं पहुँचते। असली काम के लिए कृपया दुकान पर आएँ।'); }
 }
 
 /* ---------- customer views ---------- */
