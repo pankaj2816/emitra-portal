@@ -210,6 +210,40 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .actcard{border-color:var(--rani2);border-width:2px}
 @media(max-width:1000px){.odet{grid-template-columns:minmax(0,1fr)}.odet .oaside{position:static;order:-1}}
 @media(max-width:600px){.rcard .rr{align-items:flex-start;margin-left:62px}}
+/* chat */
+#chatfab{position:fixed;right:18px;bottom:18px;z-index:16;background:var(--rani);border-color:var(--rani);color:#fff;border-radius:99px;min-height:52px;padding:0 20px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+#chatfab .badge{margin-left:2px}
+@media(max-width:760px){#chatfab{bottom:76px;right:12px}body.hasbar #chatfab{bottom:140px}}
+#chatbox{position:fixed;right:18px;bottom:18px;z-index:25;width:min(380px,calc(100vw - 24px));height:min(580px,calc(100vh - 40px));background:var(--card);border:1.5px solid var(--line);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
+@media(max-width:760px){#chatbox{inset:0;width:auto;height:auto;border-radius:0;border:0}}
+.chead{background:var(--rani);color:#fff;padding:12px 14px;display:flex;gap:10px;align-items:center}
+.chead b{display:block;line-height:1.2}.chead small{opacity:.85;font-size:13px;line-height:1.3;display:block}
+.chead button{border-color:rgba(255,255,255,.5);color:#fff;min-height:36px;padding:0 10px;margin-left:auto;flex:none}
+.cbody{flex:1;overflow:auto;padding:12px 14px}
+.cmsgs{display:flex;flex-direction:column;gap:8px}
+.bub{align-self:flex-start;max-width:82%;background:var(--soft);border-radius:14px 14px 14px 4px;padding:8px 12px}
+.bub.me{align-self:flex-end;background:var(--rani);color:#fff;border-radius:14px 14px 4px 14px}
+.bub span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.bub small{display:block;font-size:12px;opacity:.7;margin-top:2px}
+.cin{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
+.cin textarea{min-height:44px;height:44px;max-height:120px;resize:none;padding:10px 12px}
+.cin button{flex:none}
+.cfoot{padding:0 14px 10px;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.cfoot button{min-height:30px;padding:0 8px;font-size:13px;border-color:transparent;color:var(--mut)}
+#bnav button{position:relative}#bnav .badge{position:absolute;top:6px;left:calc(50% + 4px);margin:0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.chatwrap{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;align-items:start}
+.chatwrap .card{margin:0}
+.clist{padding:8px}
+.crow{display:flex;gap:10px;align-items:center;width:100%;border:0;border-radius:12px;padding:10px;text-align:start;color:var(--ink);min-height:0;justify-content:flex-start}
+.crow:hover,.crow.on{background:var(--soft)}
+.crow .cl{flex:1;display:flex;flex-direction:column;min-width:0}
+.crow .cl small{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow.new b{color:var(--rani2)}
+.cthread{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.cthread .othead{padding:14px 16px;border-bottom:1px solid var(--line)}
+.cthread .cbody{height:min(56vh,520px)}
+@media(max-width:760px){.chatwrap{grid-template-columns:minmax(0,1fr)}.chatwrap.open .clist,.chatwrap:not(.open) .cthread{display:none}.cthread .cbody{height:calc(100vh - 360px);min-height:240px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -221,6 +255,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <main id="app"><div class="band"><div class="wrap">Loading… / लोड हो रहा है…</div></div></main>
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
+<div id="chat"></div>
 <footer><div class="wrap"><span id="foot">Mohit Cyber Cafe · eMitra Kendra</span><span id="footnote"></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>

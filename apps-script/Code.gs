@@ -1,5 +1,5 @@
 /* eMitra portal: Google Apps Script backend.
-   Documents go to a private Google Drive folder, requests to a Google Sheet, both in the shop's own Google account.
+   Documents go to a private Google Drive folder, requests and chats to a Google Sheet, all in the shop's own Google account.
    Business logic is in Core.gs. */
 
 /* Owner security (no PIN is ever written in this code):
@@ -65,6 +65,7 @@ function gdb_() {
     const rg = cf.getRange(1, 1, parts.length, 1); rg.setNumberFormat('@'); rg.setValues(parts);
     if (old > parts.length) cf.getRange(parts.length + 1, 1, old - parts.length, 1).clearContent();
   };
+  const chatRow = (sh, id) => { const f = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
@@ -103,8 +104,21 @@ function gdb_() {
     setPin: p => { const salt = Utilities.getUuid(); props.setProperties({ PIN_SALT: salt, PIN_HASH: sha_(salt + ':' + p), SESS: Utilities.getUuid() }); cache.remove('pinFails'); },
     // Login sessions: random token, tied to the signed-in Google account, ends after 15 minutes without use
     newToken: () => { const t = Utilities.getUuid(); cache.put('tok:' + t, sess() + '|' + Session.getActiveUser().getEmail(), 900); return t; },
-    useToken: t => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + Session.getActiveUser().getEmail()) return false; cache.put('tok:' + t, v, 900); return true; },
+    useToken: (t, peek) => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + Session.getActiveUser().getEmail()) return false; if (!peek) cache.put('tok:' + t, v, 900); return true; },
     dropToken: t => { if (t) cache.remove('tok:' + t); },
+    // Chats: sheet "Chats" in the same private spreadsheet (made the first time a visitor starts a chat)
+    chatGet: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 6).getValue()) : null; },
+    chatAll: () => { const sh = ss.getSheetByName('Chats'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 6, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    chatPut: c => {
+      let sh = ss.getSheetByName('Chats');
+      if (!sh) { sh = ss.insertSheet('Chats'); sh.appendRow(['Chat ID', 'Last message', 'Name', 'Mobile', 'Unread', 'Data (do not edit)']); sh.setFrozenRows(1); }
+      let j = JSON.stringify(c);
+      while (j.length > 45000 && c.msgs.length > 1) { c.msgs.shift(); j = JSON.stringify(c); }   // one cell holds at most 50,000 characters
+      const vals = [safe(c.id), new Date(c.last), safe(c.name), safe(c.mobile || ''), c.unreadO || 0, j];
+      const i = chatRow(sh, c.id);
+      if (i > 1) sh.getRange(i, 1, 1, 6).setValues([vals]); else sh.appendRow(vals);
+    },
+    chatDel: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
     // Owner activity log: sheet "Owner log" in the same private spreadsheet
     audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(Session.getActiveUser().getEmail() || '(not signed in)'), safe(String(what))]); },
     auditList: () => { const sh = ss.getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
@@ -144,4 +158,11 @@ function ownerAddUpdate(t, u) { return run_('ownerAddUpdate', [t, u]); }
 function ownerSaveUpdate(t, u) { return run_('ownerSaveUpdate', [t, u]); }
 function ownerDelUpdate(t, u) { return run_('ownerDelUpdate', [t, u]); }
 function ownerSaveShop(t, s) { return run_('ownerSaveShop', [t, s]); }
+function chatStart(p) { return run_('chatStart', [p]); }
+function chatGet(id, k) { return run_('chatGet', [id, k]); }
+function chatSend(id, k, t) { return run_('chatSend', [id, k, t]); }
+function ownerChats(t, peek) { return run_('ownerChats', [t, peek]); }
+function ownerChat(t, id, peek) { return run_('ownerChat', [t, id, peek]); }
+function ownerChatSend(t, id, x) { return run_('ownerChatSend', [t, id, x]); }
+function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
 function purgeOld() { return run_('purgeOld', []); }

@@ -47,6 +47,15 @@ Please do these once:
 3. On a shared cafe computer, don't stay signed in to the shop Google account. Press **Log out** on the owner page and sign out of Google when you're done, or use the owner link only on Mohit's own phone.
 4. Look at **Owner activity** now and then. If you see something you didn't do, change the PIN (Settings) and the Google password.
 
+## Chat with customers
+
+- Every customer page has a **Chat with us** button. Anyone can start a private chat with Mohit: name and message are needed, the mobile number is optional.
+- Mohit sees and answers chats in **Owner → Chats**. A number on the menu shows chats with new messages, and the browser tab shows it too, for example "(2)". Each chat is separate: only Mohit and that one customer can read it.
+- The customer's phone keeps the chat, so they see the reply when they open the website again on the same phone. If they gave a mobile number, Mohit can also WhatsApp or call them from the chat.
+- Chats are saved in a new **Chats** tab of the same private Sheet. It appears by itself the first time someone starts a chat. Chats are deleted 30 days after the last message.
+- Customers are reminded not to send Aadhaar numbers, OTPs or document photos in chat. Documents still go through a service request.
+- Limits against spam: 400 characters a message, 8 messages a minute per customer, 30 new chats an hour for the whole site.
+
 ## Later
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.
@@ -85,5 +94,7 @@ Please do these once:
 **सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें। PIN बदलने के लिए मौजूदा PIN चाहिए, और बदलते ही बाकी सभी डिवाइस से लॉग आउट हो जाता है।
 
 **ग्राहक की गोपनीयता:** दस्तावेज़ भेजने पर ग्राहक को **आवेदन संख्या और 6 अंकों का कोड** मिलता है। आवेदन देखने के लिए संख्या, मोबाइल नंबर और कोड तीनों चाहिए। कोड मोहित को आवेदन पेज पर दिखता है और वहाँ से भेजे WhatsApp संदेश में भी जाता है। एक आवेदन पर 8 बार गलत कोशिश होने पर वह एक घंटे के लिए बंद हो जाता है। केवल फोटो (JPG, PNG) और PDF स्वीकार होते हैं। काम पूरा होने के 30 दिन बाद दस्तावेज़, साइन की फोटो और फॉर्म की जानकारी हट जाती है। भुगतान खाते में न आए तो आवेदन खोलकर **भुगतान नहीं मिला** दबाएँ। ग्राहक को संदेश दिखेगा और वह फिर से भुगतान कर सकेगा।
+
+**ग्राहकों से चैट:** हर ग्राहक पेज पर **हमसे चैट करें** बटन है। कोई भी मोहित से निजी चैट शुरू कर सकता है (नाम और संदेश ज़रूरी, मोबाइल नंबर वैकल्पिक)। मोहित **संचालक → चैट** में जवाब देते हैं; नए संदेशों की गिनती मेनू और ब्राउज़र टैब पर दिखती है। हर चैट केवल मोहित और वही ग्राहक देख सकते हैं। चैट उसी Sheet के **Chats** टैब में रहती है (पहली चैट पर अपने आप बनता है) और आखिरी संदेश के 30 दिन बाद हट जाती है। ग्राहकों को याद दिलाया जाता है कि चैट में आधार नंबर, OTP या दस्तावेज़ की फोटो न भेजें।
 
 **ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।

@@ -210,6 +210,40 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .actcard{border-color:var(--rani2);border-width:2px}
 @media(max-width:1000px){.odet{grid-template-columns:minmax(0,1fr)}.odet .oaside{position:static;order:-1}}
 @media(max-width:600px){.rcard .rr{align-items:flex-start;margin-left:62px}}
+/* chat */
+#chatfab{position:fixed;right:18px;bottom:18px;z-index:16;background:var(--rani);border-color:var(--rani);color:#fff;border-radius:99px;min-height:52px;padding:0 20px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+#chatfab .badge{margin-left:2px}
+@media(max-width:760px){#chatfab{bottom:76px;right:12px}body.hasbar #chatfab{bottom:140px}}
+#chatbox{position:fixed;right:18px;bottom:18px;z-index:25;width:min(380px,calc(100vw - 24px));height:min(580px,calc(100vh - 40px));background:var(--card);border:1.5px solid var(--line);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
+@media(max-width:760px){#chatbox{inset:0;width:auto;height:auto;border-radius:0;border:0}}
+.chead{background:var(--rani);color:#fff;padding:12px 14px;display:flex;gap:10px;align-items:center}
+.chead b{display:block;line-height:1.2}.chead small{opacity:.85;font-size:13px;line-height:1.3;display:block}
+.chead button{border-color:rgba(255,255,255,.5);color:#fff;min-height:36px;padding:0 10px;margin-left:auto;flex:none}
+.cbody{flex:1;overflow:auto;padding:12px 14px}
+.cmsgs{display:flex;flex-direction:column;gap:8px}
+.bub{align-self:flex-start;max-width:82%;background:var(--soft);border-radius:14px 14px 14px 4px;padding:8px 12px}
+.bub.me{align-self:flex-end;background:var(--rani);color:#fff;border-radius:14px 14px 4px 14px}
+.bub span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.bub small{display:block;font-size:12px;opacity:.7;margin-top:2px}
+.cin{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
+.cin textarea{min-height:44px;height:44px;max-height:120px;resize:none;padding:10px 12px}
+.cin button{flex:none}
+.cfoot{padding:0 14px 10px;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.cfoot button{min-height:30px;padding:0 8px;font-size:13px;border-color:transparent;color:var(--mut)}
+#bnav button{position:relative}#bnav .badge{position:absolute;top:6px;left:calc(50% + 4px);margin:0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.chatwrap{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;align-items:start}
+.chatwrap .card{margin:0}
+.clist{padding:8px}
+.crow{display:flex;gap:10px;align-items:center;width:100%;border:0;border-radius:12px;padding:10px;text-align:start;color:var(--ink);min-height:0;justify-content:flex-start}
+.crow:hover,.crow.on{background:var(--soft)}
+.crow .cl{flex:1;display:flex;flex-direction:column;min-width:0}
+.crow .cl small{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow.new b{color:var(--rani2)}
+.cthread{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.cthread .othead{padding:14px 16px;border-bottom:1px solid var(--line)}
+.cthread .cbody{height:min(56vh,520px)}
+@media(max-width:760px){.chatwrap{grid-template-columns:minmax(0,1fr)}.chatwrap.open .clist,.chatwrap:not(.open) .cthread{display:none}.cthread .cbody{height:calc(100vh - 360px);min-height:240px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -221,6 +255,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <main id="app"><div class="band"><div class="wrap">Loading… / लोड हो रहा है…</div></div></main>
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
+<div id="chat"></div>
 <footer><div class="wrap"><span id="foot">Mohit Cyber Cafe · eMitra Kendra</span><span id="footnote"></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -260,6 +295,10 @@ const ERR = {
   SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
   UTR: ['Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।'], MSG: ['Please write a message first.', 'पहले संदेश लिखें।'],
   PAY: ['Confirm the payment first.', 'पहले भुगतान की पुष्टि करें।'], SERVICE: ['This service is not available right now. Please contact the shop.', 'यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+  CHAT: ['This chat was ended or removed. You can start a new chat.', 'यह चैट बंद हो गई या हटा दी गई। आप नई चैट शुरू कर सकते हैं।'],
+  CHATDETAILS: ['Please write your name. The mobile number is optional, but must be 10 digits.', 'कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
+  SLOW: ['You are sending messages too fast. Please wait a minute.', 'आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
+  BUSY: ['Chat is busy right now. Please try again later, or call the shop.', 'चैट अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
   NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
@@ -334,7 +373,9 @@ const IC = {
   out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   file: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
-  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>'
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
+  chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>'
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.file}</svg>`;
 const CATS = [['all', 'All', 'सभी'], ['id', 'ID & Aadhaar', 'पहचान व आधार'], ['cert', 'Certificates', 'प्रमाण पत्र'], ['edu', 'Education & jobs', 'पढ़ाई व नौकरी'], ['bill', 'Bills', 'बिल'], ['other', 'Other', 'अन्य']];
@@ -360,9 +401,10 @@ function top() {
   // bottom bar for phones
   const owner = ui.role === 'owner' && ui.pin && O;
   const items = cust ? [['home', 'home', 'Home', 'होम', ui.view === 'home'], ['toSvc', 'grid', 'Services', 'सेवाएँ', ui.view === 'service'], ['toTrack', 'track', 'Track', 'आवेदन', ui.view === 'track'], ['help', 'help', 'Help', 'मदद', ui.view === 'help']]
-    : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
-  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span></button>`; }).join('');
-  $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
+    : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:chats', 'chat', 'Chats', 'चैट', ui.view === 'chats'], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
+  const unreadChats = owner ? (O.chats || []).filter(c => c.unread).length : 0;
+  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
+  $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
 }
 
 /* ---------- customer views ---------- */
@@ -480,7 +522,7 @@ function vHelp() {
   const ph = (P.shop.phone || '').replace(/\D/g, '').slice(-10);
   const FAQ = [['How long does it take?', 'कितना समय लगता है?', 'Most forms are prepared the same or next working day. Government processing time is separate.', 'ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'], ['Are my documents safe?', 'क्या मेरे दस्तावेज़ सुरक्षित हैं?', 'They are used only for your form, kept privately, and deleted 30 days after the work is completed.', 'ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'], ['I lost my request ID', 'आवेदन संख्या खो गई', 'Call or WhatsApp us with your mobile number and we will find it.', 'अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'], ['Can I pay in cash?', 'क्या नकद दे सकते हैं?', 'Yes, you can pay at the shop.', 'हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
   return `<section class="band"><div class="wrap narrow"><h1>${L('Help', 'मदद')}</h1>
-  <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}</div>
+  <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here', 'यहीं हमसे चैट करें')}</button></div>
   <div class="card"><h3>${L('Common questions', 'आम सवाल')}</h3>${FAQ.map(([q, qh, a, ah]) => `<details class="faq"><summary>${L(q, qh)}</summary><p>${L(a, ah)}</p></details>`).join('')}</div></div></section>`;
 }
 
@@ -620,13 +662,15 @@ function render() {
   top();
   if (!P) return;
   let h;
-  if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings }[ui.view] || vReqs)();
+  if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings, chats: vChats }[ui.view] || vReqs)();
   else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp }[ui.view] || vHome)();
   $('#app').innerHTML = h;
   document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
   document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
   sigPad = null; const c = $('#sig'); if (c) sigPad = pad(c);
   if (ui.role === 'owner' && ui.view === 'oreq') applyDraft();
+  if (!ui.pin) OC = null;
+  paintChat(); toBottom('#omsgs'); setTitle();
 }
 // re-draw the page but keep what the person already typed or ticked (used after adding a photo or signature)
 function renderKeep() {
@@ -653,11 +697,11 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
-const loadOwner = async () => { const [list, cfg] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin)]); O = { list, cfg }; };
+const loadOwner = async () => { const [list, cfg, chats] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin)]); O = { list, cfg, chats }; };
 const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
-  role: async a => { ui.role = a; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
+  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
@@ -703,9 +747,9 @@ const A = {
   closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
 
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
+  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
-  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
+  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'chats') { O.chats = await call('ownerChats', ui.pin); if (OC) OC = await call('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
   filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
@@ -795,6 +839,142 @@ document.addEventListener('change', async e => {
     try { OR = await call('ownerAct', ui.pin, OR.id, t.id === 'pvf' ? 'previewFile' : 'receipt', p); renderKeep(); toast(L('File saved', 'फ़ाइल सेव हो गई')); } catch (err) { ownerErr(err); }
   }
 });
+
+/* ---------- chat with the owner ---------- */
+// Visitor: the chat ID and its secret key stay in this browser. Owner: "Chats" in the owner menu.
+const CKEY = 'mcc-chat';
+let CH = null, CHD = null, OC = null, chatBusy = false, chatAt = 0, ownerChatAt = 0;
+try { CH = JSON.parse(localStorage.getItem(CKEY) || 'null'); } catch (e) {}
+const saveCH = () => { try { if (CH) localStorage.setItem(CKEY, JSON.stringify(CH)); else localStorage.removeItem(CKEY); } catch (e) {} };
+const bubbles = (msgs, me) => (msgs || []).map(m => `<div class="bub ${m.by === me ? 'me' : ''}"><span>${esc(m.text)}</span><small>${esc(fmt(m.t))}</small></div>`).join('');
+const toBottom = sel => { const b = $(sel); if (b) b.scrollTop = b.scrollHeight; };
+const nearBottom = sel => { const b = $(sel); return !b || b.scrollHeight - b.scrollTop - b.clientHeight < 80; };
+const BASE_TITLE = document.title;
+const setTitle = () => { const n = ui.role === 'owner' && O ? (O.chats || []).filter(c => c.unread).length : (CHD && CHD.unread) || 0; document.title = (n ? '(' + n + ') ' : '') + BASE_TITLE; };
+const CHAT_SAFE = ['Please do not send Aadhaar numbers, OTPs, passwords or document photos in chat. To send documents, choose a service.', 'कृपया चैट में आधार नंबर, OTP, पासवर्ड या दस्तावेज़ की फोटो न भेजें। दस्तावेज़ भेजने के लिए सेवा चुनें।'];
+
+function paintChat() {
+  const box = $('#chat'); if (!box) return;
+  if (ui.role !== 'customer' || !P) { box.innerHTML = ''; return; }
+  if (!ui.chatOpen) {
+    const n = CHD ? CHD.unread : 0;
+    box.innerHTML = `<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us', 'हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us', 'हमसे चैट करें')}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
+    return;
+  }
+  const head = `<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0]) || 'M')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
+  if (!CH) {
+    const me = ui.mine[0] || {};
+    box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}<div class="cbody">
+    <p style="margin-top:0">${L('Ask us anything: documents needed, fees, timings or your request. The owner will reply here.', 'कुछ भी पूछें: ज़रूरी दस्तावेज़, शुल्क, समय या आपका आवेदन। संचालक यहीं जवाब देंगे।')}</p>
+    <label for="chn">${L('Your name', 'आपका नाम')}</label><input id="chn" autocomplete="name" maxlength="60" value="${esc(me.name || '')}">
+    <label for="chm">${L('Mobile number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="numeric" maxlength="10" autocomplete="tel" value="${esc(me.mobile || '')}">
+    <div class="hp" aria-hidden="true"><label for="chw">Website</label><input id="chw" tabindex="-1" autocomplete="off"></div>
+    <label for="chq">${L('Your message', 'आपका संदेश')}</label><textarea id="chq" maxlength="400" rows="3"></textarea>
+    <p class="small muted" style="margin:8px 0">${esc(L(...CHAT_SAFE))}</p>
+    <button class="pri big" data-act="chatStart" style="width:100%">${ic('send')}${L('Start chat', 'चैट शुरू करें')}</button></div></div>`;
+    return;
+  }
+  box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}<div class="cbody" id="cmsgs-wrap"><div class="cmsgs" id="cmsgs">${chatMsgs()}</div></div>
+  <div class="cin"><textarea id="ctext" maxlength="400" rows="1" placeholder="${L('Type a message', 'संदेश लिखें')}" aria-label="${L('Message', 'संदेश')}"></textarea><button class="pri" data-act="chatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>
+  <div class="cfoot"><span>${L('The owner replies here, usually during shop hours.', 'संचालक यहीं जवाब देंगे, आमतौर पर दुकान के समय में।')}</span><button data-act="chatForget">${L('End chat on this device', 'इस डिवाइस पर चैट बंद करें')}</button></div></div>`;
+  toBottom('#cmsgs-wrap');
+}
+function chatMsgs() {
+  if (!CHD) return `<p class="muted small">${L('Loading…', 'लोड हो रहा है…')}</p>`;
+  const last = CHD.msgs[CHD.msgs.length - 1];
+  return bubbles(CHD.msgs, 'v') + (last && last.by === 'v' && CHD.msgs.every(m => m.by === 'v') ? `<p class="small muted" style="margin:4px 0 0">${L('Sent. The owner will reply here. You can close this page and come back later on this device.', 'भेज दिया। संचालक यहीं जवाब देंगे। आप पेज बंद करके बाद में इसी डिवाइस पर लौट सकते हैं।')}</p>` : '') + `<p class="small muted" style="margin:6px 0 0">${esc(L(...CHAT_SAFE))}</p>`;
+}
+const paintChatMsgs = () => { const el = $('#cmsgs'); if (!el) return; const stick = nearBottom('#cmsgs-wrap'); el.innerHTML = chatMsgs(); if (stick) toBottom('#cmsgs-wrap'); };
+const chatLost = k => { if (k === 'CHAT') { CH = null; CHD = null; saveCH(); paintChat(); } };
+async function pollVisitor() {
+  if (!CH || chatBusy) return;
+  chatBusy = true; chatAt = Date.now();
+  try { const was = CHD ? CHD.msgs.length + ':' + CHD.unread : ''; CHD = await call('chatGet', CH.id, CH.key); if (was !== CHD.msgs.length + ':' + CHD.unread) { if (ui.chatOpen) paintChatMsgs(); else paintChat(); setTitle(); } }
+  catch (e) { const m = String(e && e.message || e); if (/\bCHAT\b/.test(m)) chatLost('CHAT'); }
+  finally { chatBusy = false; }
+}
+
+function vChats() {
+  return `<section class="band"><div class="wrap"><div class="row sp"><div><h1 style="margin:0">${L('Chats', 'चैट')}</h1><p class="muted" style="margin:2px 0 0">${L('Messages from website visitors. Only you and that visitor can see a chat. Chats are deleted 30 days after the last message.', 'वेबसाइट पर आए लोगों के संदेश। हर चैट केवल आप और वही व्यक्ति देख सकते हैं। आखिरी संदेश के 30 दिन बाद चैट हट जाती है।')}</p></div><button class="sm" data-act="ov" data-arg="chats">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  <div class="chatwrap ${OC ? 'open' : ''}" style="margin-top:16px"><div class="card clist" id="clist">${chatList()}</div><div class="card cthread" id="cthread">${chatThread()}</div></div></div></section>`;
+}
+function chatList() {
+  const list = O.chats || [];
+  if (!list.length) return `<div class="empty" style="padding:24px 8px">${ic('chat')}<p>${L('No chats yet. Visitors can start one with the "Chat with us" button on the website.', 'अभी कोई चैट नहीं। लोग वेबसाइट पर "हमसे चैट करें" बटन से चैट शुरू कर सकते हैं।')}</p></div>`;
+  return list.map(c => `<button class="crow ${c.unread ? 'new' : ''} ${OC && OC.id === c.id ? 'on' : ''}" data-act="ochat" data-arg="${esc(c.id)}"><span class="sico">${ic('chat')}</span><span class="cl"><b>${esc(c.name)}</b><small>${c.lastBy === 'o' ? L('You: ', 'आप: ') : ''}${esc(c.lastText)}</small><small>${esc(fmt(c.last))}</small></span>${c.unread ? `<span class="badge">${c.unread}</span>` : ''}</button>`).join('');
+}
+function chatThread() {
+  const c = OC;
+  if (!c) return `<div class="empty" style="padding:40px 16px">${ic('chat')}<p>${L('Choose a chat to read and reply.', 'पढ़ने और जवाब देने के लिए चैट चुनें।')}</p></div>`;
+  const m = (c.mobile || '').replace(/\D/g, '');
+  const last = c.msgs[c.msgs.length - 1];
+  return `<div class="othead"><div class="row sp"><button class="sm" data-act="ochatBack">← ${L('All chats', 'सभी चैट')}</button><button class="sm bad" data-act="ochatDel" data-arg="${esc(c.id)}">${L('Delete chat', 'चैट हटाएँ')}</button></div>
+  <h3 style="margin:10px 0 0">${esc(c.name)}</h3><p class="muted small" style="margin:0">${m ? esc(m) + ' · ' : ''}${L('Started', 'शुरू')} ${esc(fmt(c.created))}</p>
+  ${m ? `<div class="row" style="margin-top:8px"><a class="btn sm" href="https://wa.me/91${esc(m)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn sm" href="tel:+91${esc(m)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="small muted" style="margin:6px 0 0">${L('No mobile number given. Reply here; they see it when they open the website on the same device.', 'मोबाइल नंबर नहीं दिया। यहीं जवाब दें; वे उसी डिवाइस पर वेबसाइट खोलेंगे तो दिखेगा।')}</p>`}</div>
+  <div class="cbody" id="omsgs"><div class="cmsgs">${bubbles(c.msgs, 'o')}</div>${last && last.by === 'o' ? `<p class="small muted" style="text-align:end;margin:4px 0 0">${c.seenByVisitor ? '✓ ' + L('Seen', 'देख लिया') : L('Not seen yet', 'अभी नहीं देखा')}</p>` : ''}</div>
+  <div class="cin"><textarea id="otext" maxlength="400" rows="1" placeholder="${L('Type your reply', 'जवाब लिखें')}" aria-label="${L('Reply', 'जवाब')}"></textarea><button class="pri" data-act="ochatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>`;
+}
+// update the chat screen without touching what the owner is typing
+const paintOwnerChats = () => {
+  if (ui.view !== 'chats' || !O) return;
+  const l = $('#clist'); if (l) l.innerHTML = chatList();
+  const t = $('#cthread'); if (t && OC) { const typed = val('otext'), stick = nearBottom('#omsgs'); t.innerHTML = chatThread(); const o = $('#otext'); if (o) o.value = typed; if (stick) toBottom('#omsgs'); }
+};
+async function pollOwner() {
+  if (!ui.pin || !O || chatBusy) return;
+  chatBusy = true; ownerChatAt = Date.now();
+  try {
+    const before = JSON.stringify(O.chats);
+    O.chats = await call('ownerChats', ui.pin, true);
+    if (OC && ui.view === 'chats') { const s = O.chats.find(c => c.id === OC.id); if (s && (s.last !== OC.last || s.unread)) OC = await call('ownerChat', ui.pin, OC.id, true); if (s) s.unread = 0; }
+    if (before !== JSON.stringify(O.chats)) { top(); paintOwnerChats(); setTitle(); }
+  } catch (e) { const m = String(e && e.message || e); if (/SESSION|NOTOWNER/.test(m)) ownerErr(e); }
+  finally { chatBusy = false; }
+}
+// Checks for new messages: every 8 s while the chat is open, every minute otherwise, every 5 minutes after 20 minutes without use.
+setInterval(() => {
+  const now = Date.now(), idle = now - seen > 20 * 60e3;
+  if (ui.role === 'customer' && CH) { const gap = idle ? 300e3 : document.hidden ? 120e3 : ui.chatOpen ? 8e3 : 60e3; if (now - chatAt >= gap) pollVisitor(); }
+  if (ui.role === 'owner' && ui.pin && O) { const gap = document.hidden ? 60e3 : ui.view === 'chats' ? 8e3 : 20e3; if (now - ownerChatAt >= gap) pollOwner(); }
+}, 4e3);
+
+Object.assign(A, {
+  chatOpen: () => { ui.chatOpen = true; paintChat(); if (CH) pollVisitor(); setTimeout(() => { const i = $('#ctext') || ($('#chn') && !$('#chn').value ? $('#chn') : $('#chq')); if (i) i.focus(); }, 50); },
+  chatClose: () => { ui.chatOpen = false; paintChat(); },
+  chatStart: async (a, b) => {
+    const name = val('chn'), mobile = val('chm').replace(/\D/g, ''), text = val('chq');
+    if (!name || (mobile && !/^[6-9]\d{9}$/.test(mobile))) return toast(L(...ERR.CHATDETAILS));
+    if (!text) return toast(L(...ERR.MSG));
+    b.disabled = true;
+    try { const r = await call('chatStart', { name, mobile, text, website: val('chw') }); CH = { id: r.id, key: r.key }; CHD = r.chat; saveCH(); chatAt = Date.now(); paintChat(); }
+    catch (e) { fail(e); b.disabled = false; }
+  },
+  chatSend: async (a, b) => {
+    const t = $('#ctext'), text = (t && t.value || '').trim(); if (!text || !CH) return;
+    b.disabled = true;
+    try { CHD = await call('chatSend', CH.id, CH.key, text); t.value = ''; paintChatMsgs(); toBottom('#cmsgs-wrap'); t.focus(); }
+    catch (e) { chatLost(fail(e)); }
+    finally { b.disabled = false; }
+  },
+  chatForget: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to end chat', 'चैट बंद करने के लिए फिर दबाएँ'); return; } CH = null; CHD = null; saveCH(); paintChat(); setTitle(); },
+  ochat: async a => { try { OC = await call('ownerChat', ui.pin, a); const s = (O.chats || []).find(c => c.id === a); if (s) s.unread = 0; render(); toBottom('#omsgs'); const o = $('#otext'); if (o && window.matchMedia && window.matchMedia('(min-width:761px)').matches) o.focus(); } catch (e) { if (ownerErr(e) === 'CHAT') { OC = null; A.ov('chats'); } } },
+  ochatBack: () => { OC = null; render(); },
+  ochatSend: async (a, b) => {
+    const t = $('#otext'), text = (t && t.value || '').trim(); if (!text || !OC) return;
+    b.disabled = true;
+    try { OC = await call('ownerChatSend', ui.pin, OC.id, text); const s = (O.chats || []).find(c => c.id === OC.id); if (s) Object.assign(s, { last: OC.last, lastText: OC.lastText, lastBy: 'o', unread: 0 }); t.value = ''; paintOwnerChats(); toBottom('#omsgs'); $('#otext') && $('#otext').focus(); }
+    catch (e) { ownerErr(e); }
+    finally { const nb = $('[data-act="ochatSend"]'); if (nb) nb.disabled = false; }
+  },
+  ochatDel: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { await call('ownerChatDel', ui.pin, a); OC = null; O.chats = (O.chats || []).filter(c => c.id !== a); render(); toast(L('Chat deleted', 'चैट हटा दी गई')); } catch (e) { ownerErr(e); } }
+});
+document.addEventListener('keydown', e => {
+  // Enter sends, Shift+Enter makes a new line
+  if (e.key === 'Enter' && !e.shiftKey && (e.target.id === 'ctext' || e.target.id === 'otext')) { e.preventDefault(); const b = $(e.target.id === 'ctext' ? '[data-act="chatSend"]' : '[data-act="ochatSend"]'); if (b && !b.disabled) b.click(); }
+  if (e.key === 'Escape' && ui.chatOpen && !$('#modal').classList.contains('on')) A.chatClose();
+});
+document.addEventListener('input', e => { if (e.target.id === 'ctext' || e.target.id === 'otext') { e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; } });
+if (CH) setTimeout(pollVisitor, 1500);
 
 (async () => {
   try { P = await call('getPublic'); render(); }

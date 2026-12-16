@@ -29,7 +29,8 @@ function makeCore(db) {
   const cfg = () => C || (C = db.cfg());
   const setCfg = c => { db.setCfg(c); C = c; };
   // Owner check happens only here, on the server, on every call: the shop's Google account (real site) + a login session.
-  const owner = tok => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''))) E('SESSION'); };
+  // peek: background checks (new chat messages) do not keep the login alive, so it still ends after 15 minutes without use
+  const owner = (tok, peek) => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''), peek)) E('SESSION'); };
   const au = what => { try { db.audit(what); } catch (e) {} };
   // Customer access needs request ID + mobile + the 6-digit access code given when the request was sent.
   // Wrong tries are counted per request ID; after 8 wrong tries that ID is locked for an hour.
@@ -80,6 +81,27 @@ function makeCore(db) {
     preview: r.preview ? Object.assign({ url: db.fileUrl(r.preview.id) }, r.preview) : null,
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null
   });
+  /* Chat: any visitor can start a private chat with the owner. The visitor's browser keeps the chat ID and a long secret key;
+     only that browser and the owner can read the chat. Chats are deleted 30 days after the last message. */
+  const CHAT_MAX_MSGS = 100, CHAT_TEXT = 400;
+  const chatOf = (id, key) => {
+    id = T(id, 20).toUpperCase(); const k = 'chat:' + id;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    const c = db.chatGet(id);
+    if (!c || !key || c.key !== T(key, 64)) { if (db.bump) db.bump(k); E('CHAT'); }
+    return c;
+  };
+  const forVisitor = c => ({ id: c.id, name: c.name, msgs: c.msgs.map(m => ({ t: m.t, by: m.by, text: m.text })), unread: c.unreadV || 0 });
+  const chatSum = c => { const m = c.msgs[c.msgs.length - 1] || {}; return { id: c.id, name: c.name, mobile: c.mobile, created: c.created, last: c.last, lastText: T(m.text, 80), lastBy: m.by || '', unread: c.unreadO || 0, count: c.msgs.length }; };
+  const chatMut = (id, fn) => tx(() => { const c = db.chatGet(id) || E('CHAT'); const out = fn(c); db.chatPut(c); return out; });
+  const addMsg = (c, by, text) => {
+    c.msgs.push({ t: db.now(), by, text });
+    if (c.msgs.length > CHAT_MAX_MSGS) c.msgs = c.msgs.slice(-CHAT_MAX_MSGS);
+    c.last = db.now();
+    if (by === 'v') c.unreadO = (c.unreadO || 0) + 1; else c.unreadV = (c.unreadV || 0) + 1;
+  };
+  const chatText = t => { t = T(t, CHAT_TEXT); return t || E('MSG'); };
+
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
@@ -157,6 +179,50 @@ function makeCore(db) {
         mark(r, 'paid', 'customer'); return r;
       }));
     },
+
+    // ---- chat: visitor side ----
+    chatStart(p) {
+      p = p || {};
+      if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
+      const name = T(p.name, 60), mobile = T(p.mobile, 10).replace(/\D/g, ''), text = chatText(p.text);
+      if (!name || (mobile && !/^[6-9]\d{9}$/.test(mobile))) E('CHATDETAILS');
+      // at most 30 new chats an hour for the whole site (stops a robot from filling the sheet)
+      if ((db.tries ? db.tries('chatnew') : 0) >= 30) E('BUSY');
+      if (db.bump) db.bump('chatnew');
+      const c = { id: 'CH-' + db.hash(db.rand() + ':' + db.now()).slice(0, 8).toUpperCase(), key: (db.hash(db.rand() + '|k1') + db.hash(db.rand() + '|k2')).slice(0, 32),
+        name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, msgs: [] };
+      addMsg(c, 'v', text);
+      tx(() => db.chatPut(c));
+      return { id: c.id, key: c.key, chat: forVisitor(c) };
+    },
+    chatGet(id, key) {
+      const c = chatOf(id, key);
+      if (c.unreadV) chatMut(c.id, x => { x.unreadV = 0; });   // write only when there is something new
+      return forVisitor(c);
+    },
+    chatSend(id, key, text) {
+      const c0 = chatOf(id, key), t = chatText(text);
+      return forVisitor(chatMut(c0.id, c => {
+        // at most 8 messages a minute from one visitor
+        if (c.msgs.filter(m => m.by === 'v' && m.t > db.now() - 60e3).length >= 8) E('SLOW');
+        addMsg(c, 'v', t); c.unreadV = 0; return c;
+      }));
+    },
+
+    // ---- chat: owner side ----
+    ownerChats(tok, peek) { owner(tok, peek); return db.chatAll().map(chatSum).sort((a, b) => b.last - a.last); },
+    ownerChat(tok, id, peek) {
+      owner(tok, peek);
+      const c0 = db.chatGet(id) || E('CHAT');
+      const c = c0.unreadO ? chatMut(id, c => { c.unreadO = 0; return c; }) : c0;
+      return Object.assign(chatSum(c), { msgs: c.msgs, seenByVisitor: !c.unreadV });
+    },
+    ownerChatSend(tok, id, text) {
+      owner(tok); const t = chatText(text);
+      const c = chatMut(id, c => { addMsg(c, 'o', t); c.unreadO = 0; return c; });
+      return Object.assign(chatSum(c), { msgs: c.msgs, seenByVisitor: !c.unreadV });
+    },
+    ownerChatDel(tok, id) { owner(tok); tx(() => { db.chatGet(id) || E('CHAT'); db.chatDel(id); }); au('Deleted chat ' + id); return true; },
 
     ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
     ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); au('PIN created, logged in'); return db.newToken(); },
@@ -260,6 +326,7 @@ function makeCore(db) {
       au('Saved settings'); return { shop: pubShop(), tok };
     },
     /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
+       Also deletes chats 30 days after their last message.
        Kept: request ID, name, mobile, service, dates, and the approval code (with a note that it matched at deletion time). */
     purgeOld() {
       const cut = db.now() - KEEP_DAYS * 864e5; let n = 0;
@@ -275,6 +342,8 @@ function makeCore(db) {
         });
         n++;
       });
+      // chats: deleted 30 days after the last message
+      if (db.chatAll) db.chatAll().forEach(c => { if (c.last < cut) { tx(() => db.chatDel(c.id)); n++; } });
       return n;
     }
   };

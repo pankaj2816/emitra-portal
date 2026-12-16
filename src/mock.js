@@ -29,7 +29,11 @@ function mockDb() {
     // Demo only: anyone is 'owner' and the PIN is the public demo PIN 123456. The real site checks Google account + hashed PIN on the server.
     isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; for (const t in TOK) delete TOK[t]; save(); },
     newToken: () => { const t = Math.random().toString(36).slice(2); TOK[t] = Date.now(); return t; },
-    useToken: t => { if (!TOK[t] || Date.now() - TOK[t] > 15 * 60e3) return false; TOK[t] = Date.now(); return true; },
+    useToken: (t, peek) => { if (!TOK[t] || Date.now() - TOK[t] > 15 * 60e3) return false; if (!peek) TOK[t] = Date.now(); return true; },
+    chatGet: id => D.chats && D.chats[id] ? cp(D.chats[id]) : null,
+    chatAll: () => Object.values(D.chats || {}).map(cp),
+    chatPut: c => { (D.chats = D.chats || {})[c.id] = cp(c); save(); },
+    chatDel: id => { if (D.chats) delete D.chats[id]; save(); },
     dropToken: t => { delete TOK[t]; },
     audit: what => { (D.audit = D.audit || []).unshift({ t: Date.now(), who: 'demo', what }); D.audit = D.audit.slice(0, 50); save(); },
     auditList: () => cp(D.audit || [])
@@ -57,6 +61,9 @@ function mockSeed(core) {
   core.createRequest({ svc: 'pan', name: 'Rahul Meena', mobile: '9000000002', note: 'Name spelling is wrong on PAN', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555')] });
   const rc = core.createRequest({ svc: 'aadhaar', name: 'Sunita Sharma', mobile: '9000000001', note: 'Address change after shifting house', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Proof of address (bill or bank passbook)', 'Bank Passbook', '#2f6f8f')] }), c = rc.id;
   core.ownerAct(PIN, c, 'preview', { form: { 'Aadhaar number': 'XXXX XXXX 4821', 'Full name': 'Sunita Sharma', 'Father / husband name': 'Ramesh Sharma', 'Date of birth': '12-08-1988', 'New address': 'House 14, Gandhi Nagar, Ward 7', 'Mobile': '9000000001' }, msg: 'Please check the new address carefully.' });
+  const ch = core.chatStart({ name: 'Anil Kumar', mobile: '9000000004', text: 'Namaste, is the shop open on Sunday? I need a caste certificate.' });
+  core.ownerChatSend(PIN, ch.id, 'Namaste Anil ji. Yes, open 10 am to 2 pm on Sunday. Please bring your Aadhaar and Jan Aadhaar.');
+  core.chatSend(ch.id, ch.key, 'Thank you, I will come.');
   const d = new Date();
   core.ownerAddUpdate(PIN, { date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), en: 'Sample notice: the owner can post new form dates and shop timings here.', hi: 'नमूना सूचना: संचालक यहाँ नए फॉर्म की तारीखें और दुकान का समय डाल सकते हैं।' });
   return { id: c, key: rc.key, mobile: '9000000001' };
