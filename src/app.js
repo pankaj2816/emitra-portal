@@ -67,15 +67,60 @@ function showFile(f, title, url) {
 }
 const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(d.label || d.name)}</span></button>`;
 
-/* ---------- header ---------- */
+/* ---------- icons and labels ---------- */
+const IC = {
+  id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.8 2-2.5 3.5-2.5s2.7.7 3.5 2.5M14 10h4M14 13h3"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h4"/>',
+  cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c2 2 10 2 12 0v-5M22 9v6"/>',
+  users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c2.8 0 5 2.2 5 5"/>',
+  cert: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 11h7M9 15h5"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  track: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.5"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
+  wa: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9c0 3 3 6 6 6l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  mega: '<path d="M3 10v4h4l8 5V5L7 10z"/><path d="M18 9a4 4 0 0 1 0 6"/>',
+  out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  file: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>'
+};
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.file}</svg>`;
+const CATS = [['all', 'All', 'सभी'], ['id', 'ID & Aadhaar', 'पहचान व आधार'], ['cert', 'Certificates', 'प्रमाण पत्र'], ['edu', 'Education & jobs', 'पढ़ाई व नौकरी'], ['bill', 'Bills', 'बिल'], ['other', 'Other', 'अन्य']];
+const SVC_IC = { aadhaar: 'id', pan: 'card', janaadhaar: 'users', college: 'cap', scholarship: 'cap', exam: 'cap', caste: 'cert', income: 'cert', domicile: 'cert', bill: 'bolt' };
+const SVC_CAT = { aadhaar: 'id', pan: 'id', janaadhaar: 'id', college: 'edu', scholarship: 'edu', exam: 'edu', caste: 'cert', income: 'cert', domicile: 'cert', bill: 'bill' };
+const catOf = s => s.cat || SVC_CAT[s.id] || 'other';
+const icOf = s => SVC_IC[s.id] || ({ id: 'id', cert: 'cert', edu: 'cap', bill: 'bolt' })[catOf(s)] || 'file';
+const NEXT_C = { new: ['We received your documents. We will prepare your form soon.', 'दस्तावेज़ मिल गए। हम जल्द आपका फॉर्म तैयार करेंगे।'], review: ['We are filling your form now.', 'हम आपका फॉर्म भर रहे हैं।'], correction: ['Please fix the documents below and send them again.', 'नीचे दिए दस्तावेज़ ठीक करके फिर से भेजें।'], preview: ['Your form is ready. Please check it and sign below.', 'आपका फॉर्म तैयार है। जाँचें और नीचे साइन करें।'], signed: ['Thank you for signing. Please pay to continue.', 'साइन के लिए धन्यवाद। आगे बढ़ने के लिए भुगतान करें।'], paid: ['Payment sent. The shop will confirm it and submit your form.', 'भुगतान भेजा गया। दुकान पुष्टि करके फॉर्म जमा करेगी।'], submitted: ['Your form is submitted on the government portal.', 'आपका फॉर्म सरकारी पोर्टल पर जमा हो गया।'], done: ['All done. Thank you!', 'काम पूरा हुआ। धन्यवाद!'] };
+const nextTone = s => ({ correction: 'warn', preview: 'gold', signed: 'gold' })[s] || '';
+
+/* ---------- header and bottom bar ---------- */
 function top() {
   const s = (P && P.shop) || { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra' };
+  const cust = ui.role === 'customer';
+  const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ['help', 'help', 'Help', 'मदद']] : [];
   $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'M')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
-  <div class="tabs"><button class="${ui.role === 'customer' ? 'on' : ''}" data-act="role" data-arg="customer">${L('Customer', 'ग्राहक')}</button><button class="${ui.role === 'owner' ? 'on' : ''}" data-act="role" data-arg="owner">${L('Owner', 'संचालक')}</button><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button></div>`;
+  <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
+  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button><button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button></div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
   const db = $('#demobar'); if (DEMO) { db.hidden = false; db.textContent = L('Preview only: documents uploaded here are NOT sent to the shop. For real work, please visit the shop.', 'केवल प्रीव्यू: यहाँ अपलोड किए दस्तावेज़ दुकान तक नहीं पहुँचते। असली काम के लिए कृपया दुकान पर आएँ।'); }
+  // bottom bar for phones
+  const owner = ui.role === 'owner' && ui.pin && O;
+  const items = cust ? [['home', 'home', 'Home', 'होम', ui.view === 'home'], ['toSvc', 'grid', 'Services', 'सेवाएँ', ui.view === 'service'], ['toTrack', 'track', 'Track', 'आवेदन', ui.view === 'track'], ['help', 'help', 'Help', 'मदद', ui.view === 'help']]
+    : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
+  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span></button>`; }).join('');
+  $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
 }
 
 /* ---------- customer views ---------- */
@@ -83,44 +128,64 @@ const heroArt = `<svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200"
 <g transform="rotate(-6 160 150)"><rect x="60" y="30" width="190" height="240" rx="12" fill="#fff"/><path d="M60 42a12 12 0 0 1 12-12h166a12 12 0 0 1 12 12v18H60z" fill="#ffb02e"/><g fill="#ead7dd"><rect x="80" y="80" width="120" height="10" rx="5"/><rect x="80" y="104" width="150" height="10" rx="5"/><rect x="80" y="128" width="100" height="10" rx="5"/><rect x="80" y="152" width="140" height="10" rx="5"/><rect x="80" y="176" width="90" height="10" rx="5"/></g>
 <path d="M84 228c14-22 24-4 34-12s12-18 22-6 14 10 26-2" fill="none" stroke="#2a1660" stroke-width="3.5" stroke-linecap="round"/><circle cx="214" cy="222" r="22" fill="none" stroke="#7a1636" stroke-width="3"/><path d="M204 222l7 7 13-14" fill="none" stroke="#7a1636" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
 <g transform="translate(232 96)"><rect width="120" height="190" rx="18" fill="#2b0a17"/><rect x="8" y="14" width="104" height="160" rx="10" fill="#fff"/><g fill="#7a1636"><rect x="24" y="36" width="20" height="20"/><rect x="76" y="36" width="20" height="20"/><rect x="24" y="88" width="20" height="20"/><rect x="52" y="62" width="10" height="10"/><rect x="66" y="76" width="10" height="10"/><rect x="80" y="92" width="14" height="14"/><rect x="52" y="40" width="10" height="10"/><rect x="38" y="66" width="10" height="10"/></g><rect x="24" y="128" width="72" height="26" rx="8" fill="#ffb02e"/><text x="60" y="146" text-anchor="middle" font-family="Mukta,sans-serif" font-weight="800" font-size="14" fill="#2a1300">UPI</text></g></svg>`;
+const HOW = [['grid', 'Choose a service', 'सेवा चुनें', 'Aadhaar, PAN, certificates, forms and more.', 'आधार, पैन, प्रमाण पत्र, फॉर्म और बहुत कुछ।'], ['cam', 'Upload documents', 'दस्तावेज़ भेजें', 'Take a photo with your phone. No visit needed.', 'फ़ोन से फोटो लें। दुकान आने की ज़रूरत नहीं।'], ['pen', 'Check and sign', 'जाँचें और साइन करें', 'See your filled form and sign with your finger.', 'भरा फॉर्म देखें और उंगली से साइन करें।'], ['check', 'Pay and relax', 'भुगतान करें', 'Pay by UPI. We submit and keep you updated.', 'UPI से भुगतान करें। बाकी हम करेंगे।']];
 
 function vHome() {
   const ups = P.updates.slice(0, 3);
   return `<section class="hero band"><div class="wrap"><div>
   <h1>${L('Government forms, without the queue', 'सरकारी फॉर्म, बिना लाइन के')}</h1>
-  <p>${L('Choose your service, upload documents from your phone, check the filled form, sign with your finger and pay by UPI. We submit it for you.', 'अपनी सेवा चुनें, फ़ोन से दस्तावेज़ अपलोड करें, भरा हुआ फॉर्म जाँचें, उंगली से साइन करें और UPI से भुगतान करें। फॉर्म हम जमा करेंगे।')}</p>
-  <div class="search"><input id="q" type="search" placeholder="${L('Search a service, e.g. PAN', 'सेवा खोजें, जैसे पैन')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
-  <div class="track"><b>${L('Track your request', 'अपना आवेदन देखें')}</b><div class="row" style="margin-top:8px"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><button class="gold" data-act="track">${L('Find', 'खोजें')}</button></div>${DEMO ? `<p class="small" style="margin:8px 0 0;opacity:.85">${L('Demo: try MC-1003 with 9000000001', 'डेमो: MC-1003 और 9000000001 आज़माएँ')}</p>` : ''}</div>
+  <p>${L('Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.', 'फ़ोन से दस्तावेज़ भेजें। हम फॉर्म भरेंगे, आप जाँचकर साइन करें, और हम उसे जमा कर देंगे।')}</p>
+  <div class="row heroBtns"><button class="gold big" data-act="toSvc">${ic('grid')}${L('Choose a service', 'सेवा चुनें')}</button><button class="ghostw big" data-act="toTrack">${ic('track')}${L('Track my request', 'मेरा आवेदन देखें')}</button></div>
   </div>${heroArt}</div></section>
-  ${ups.length ? `<div class="news"><div class="wrap"><b>${L('Updates', 'सूचनाएँ')}</b>${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
-  ${ui.mine.length ? `<section class="band" style="padding-bottom:0"><div class="wrap"><h2>${L('Your requests on this phone', 'इस फ़ोन से भेजे गए आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}"><div class="top"><b>${esc(nm(m.svcName))}</b></div><small>${esc(m.id)} · ${esc(m.name)}</small></button>`).join('')}</div></div></section>` : ''}
-  <section class="band"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2><div class="grid" id="sgrid">${svcCards()}</div></div></section>`;
+  ${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
+  <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
+  ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button>`).join('')}</div></div></section>` : ''}
+  <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2>
+  <div class="search">${ic('grid')}<input id="q" type="search" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
+  <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
+  <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID we gave you and your mobile number.', 'हमारी दी हुई आवेदन संख्या और अपना मोबाइल नंबर डालें।')}</p>
+  <div class="row3"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: try MC-1003 with 9000000001', 'डेमो: MC-1003 और 9000000001 आज़माएँ')}</p>` : ''}</div></div></section>`;
 }
+const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
 function svcCards() {
-  const q = ui.q.trim().toLowerCase();
-  const list = P.services.filter(s => !q || (s.en + ' ' + s.hi).toLowerCase().includes(q));
+  const q = ui.q.trim().toLowerCase(), cat = ui.cat || 'all';
+  const list = P.services.filter(s => (cat === 'all' || catOf(s) === cat) && (!q || (s.en + ' ' + s.hi).toLowerCase().includes(q)));
   if (!list.length) return `<p class="muted">${L('No service found. Ask us at the shop.', 'कोई सेवा नहीं मिली। दुकान पर पूछें।')}</p>`;
-  return list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><div class="top"><b>${esc(nm(s))}</b><span class="fee">${rupee(s.fee)}</span></div><small>${s.docs.filter(d => !d.opt).length} ${L('documents needed', 'दस्तावेज़ ज़रूरी')}</small></button>`).join('');
+  return list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><span class="sico">${ic(icOf(s))}</span><span class="sbody"><b>${esc(nm(s))}</b><small>${s.docs.filter(d => !d.opt).length} ${L('documents', 'दस्तावेज़')} · <span class="fee">${rupee(s.fee)}</span></small></span><span class="go">›</span></button>`).join('');
 }
-const docRows = (s, again) => s.docs.map((d, i) => `<div class="doc"><div class="n">${esc(nm(d))} ${d.opt ? `<span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}<div class="ok">${pending[i] ? '✓ ' + esc(pending[i].name) : ''}</div></div><div class="row">${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${L('Sign on screen', 'स्क्रीन पर साइन करें')}</button>` : ''}<label class="btn sm" style="margin:0">${again ? L('Upload again', 'फिर से अपलोड करें') : pending[i] ? L('Change', 'बदलें') : isSig(d) ? L('Upload photo', 'फोटो अपलोड करें') : L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div></div>`).join('');
+const docRows = (s, again) => s.docs.map((d, i) => {
+  const f = pending[i], img = f && /^data:image\//.test(f.data);
+  return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${f ? ic('check') : ''}</span>${img ? `<img class="dthumb" src="${esc(f.data)}" alt="">` : ''}
+  <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
+  <div class="dbtns">${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div></div>`;
+}).join('');
 function vService() {
   const s = P.services.find(x => x.id === ui.svc); if (!s) return vHome();
-  return `<section class="band"><div class="wrap"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button>
-  <h1 style="margin-top:14px">${esc(nm(s))}</h1><p class="muted">${L('Service fee', 'सेवा शुल्क')}: <b class="fee">${rupee(s.fee)}</b> · ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p>
-  <div class="two"><div class="card"><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><p class="muted small">${L('Clear photo or PDF. Photos are made smaller automatically.', 'साफ़ फोटो या PDF। फोटो अपने आप छोटी हो जाती है।')}</p>${docRows(s)}</div>
-  <div class="card"><h3>${L('Your details', 'आपकी जानकारी')}</h3>
+  const need = s.docs.filter(d => !d.opt).length, ready = s.docs.filter((d, i) => !d.opt && pending[i]).length;
+  return `<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back', 'वापस')}</button>
+  <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p></div></div></div></section>
+  <section class="band"><div class="wrap narrow">
+  <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
+  <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
   <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
   <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="numeric" maxlength="10" autocomplete="tel">
-  <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote"></textarea>
+  <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea></div>
+  <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
   <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
-  <p></p><button class="pri" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></div></section>`;
+  <p></p><button class="pri big" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
+  <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready', 'दस्तावेज़ तैयार')}</span><button class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
+}
+const STEP_S = ['new', 'preview', 'signed', 'paid', 'submitted', 'done'];
+function timeline(r) {
+  const k = stepIdx(r);
+  return `<ol class="tl">${STEPS.map((x, i) => { const hit = (r.log || []).filter(l => l.s === STEP_S[i]).pop(); return `<li class="${i < k || (i === k && i === 5) ? 'done' : i === k ? 'cur' : ''}"><span class="dot">${i < k || (i === 5 && k === 5) ? ic('check') : ''}</span><div><b>${esc(L(...x))}</b>${hit && i <= k ? `<small>${esc(fmt(hit.t))}</small>` : ''}</div></li>`; }).join('')}</ol>`;
 }
 function vTrack() {
   const r = R; if (!r) return vHome();
-  const s = svcById(r.svc), k = stepIdx(r);
+  const s = svcById(r.svc);
   let main = '';
   if (r.status === 'correction') {
-    main = `<div class="card"><h3>${L('Please correct', 'कृपया सुधार करें')}</h3><div class="note bad">${esc(r.msg)}</div>${s ? docRows(s, true) : ''}<p></p><button class="pri" data-act="resend">${L('Send again', 'फिर से भेजें')}</button></div>`;
+    main = `<div class="card"><h3>${L('Please correct', 'कृपया सुधार करें')}</h3><div class="note bad">${esc(r.msg)}</div>${s ? docRows(s, true) : ''}<p></p><button class="pri big" data-act="resend">${L('Send again', 'फिर से भेजें')}</button></div>`;
   } else if (r.status === 'preview') {
     main = `<div class="card"><h3>${L('Check your form', 'अपना फॉर्म जाँचें')}</h3>${r.msg ? `<div class="note"><b>${L('Message from shop', 'दुकान से संदेश')}:</b> ${esc(r.msg)}</div>` : ''}
     ${formTable(r.form)}${r.preview ? `<p><b>${L('Form preview', 'फॉर्म का प्रीव्यू')}</b></p><div class="thumbs">${fileTile(r.preview, 'custFile', 'preview')}</div>` : ''}</div>
@@ -128,26 +193,33 @@ function vTrack() {
     <label>${L('Sign with your finger', 'उंगली से साइन करें')}</label><canvas class="sig" id="sig"></canvas><div class="row" style="margin-top:8px"><button class="sm" data-act="clearSig">${L('Clear', 'मिटाएँ')}</button></div>
     <label for="sname">${L('Type your full name', 'अपना पूरा नाम लिखें')}</label><input id="sname">
     <label class="chk"><input type="checkbox" id="sok"><span>${esc(L(...CONSENT_SIGN))}</span></label>
-    <p></p><div class="row"><button class="pri" data-act="sign">${L('Approve and sign', 'स्वीकार करें और साइन करें')}</button><button class="bad" data-act="issue">${L('Something is wrong', 'कुछ गलत है')}</button></div>
+    <p></p><div class="row"><button class="pri big" data-act="sign">${ic('pen')}${L('Approve and sign', 'स्वीकार करें और साइन करें')}</button><button class="bad" data-act="issue">${L('Something is wrong', 'कुछ गलत है')}</button></div>
     <div id="issueBox" hidden><label for="itext">${L('What should we change?', 'क्या बदलना है?')}</label><textarea id="itext"></textarea><p></p><button data-act="sendIssue">${L('Send to shop', 'दुकान को भेजें')}</button></div></div>`;
   } else if (r.status === 'signed') {
     main = payCard(r);
   } else if (r.status === 'paid') {
-    main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p><p class="muted">${r.pay.ok ? L('Payment confirmed. We are submitting your form now.', 'भुगतान की पुष्टि हो गई। हम आपका फॉर्म जमा कर रहे हैं।') : L('The shop will confirm your payment and submit the form.', 'दुकान आपके भुगतान की पुष्टि करके फॉर्म जमा करेगी।')}</p></div>`;
+    main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
-    main = `<div class="card"><h3>${r.status === 'done' ? L('Completed', 'पूरा हुआ') : L('Submitted on the portal', 'पोर्टल पर जमा हो गया')}</h3>${r.appNo ? `<p class="muted">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
-  } else {
-    main = `<div class="card"><h3>${L('We have your documents', 'आपके दस्तावेज़ मिल गए')}</h3><p>${L('We will check them and fill your form. When the form is ready you will see it here to check and sign. Save your request ID.', 'हम इन्हें जाँचकर आपका फॉर्म भरेंगे। फॉर्म तैयार होने पर आप यहीं जाँचकर साइन कर सकेंगे। अपनी आवेदन संख्या सँभाल कर रखें।')}</p>${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}</div>`;
+    main = `<div class="card">${r.appNo ? `<p class="muted" style="margin:0">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
   }
-  return `<section class="band"><div class="wrap"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${L('Refresh', 'रीफ़्रेश')}</button></div>
-  <div class="card" style="margin-top:14px"><div class="row sp"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r.status)}</div>
-  <h2 style="margin-top:12px">${esc(nm(r.svcName))}</h2><p class="muted">${esc(r.name)} · ${esc(r.mobile)}</p>
-  <div class="steps">${STEPS.map((x, i) => `<i class="${i <= k ? 'on' : ''}"></i>`).join('')}</div><div class="stepl">${STEPS.map(x => `<span>${esc(L(...x))}</span>`).join('')}</div></div>
+  return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r.status)}</div>
+  <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}</p></div>
+  <div class="nextbox ${nextTone(r.status)}">${esc(L(...(r.status === 'paid' && r.pay && r.pay.ok ? ['Payment confirmed. We are submitting your form now.', 'भुगतान की पुष्टि हो गई। हम आपका फॉर्म जमा कर रहे हैं।'] : NEXT_C[r.status])))}</div>
   ${main}
+  <div class="card"><h3>${L('Progress', 'प्रगति')}</h3>${timeline(r)}</div>
   ${r.sign ? `<div class="card"><h3>${L('Your approval', 'आपकी स्वीकृति')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="muted small">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))}</p>${r.ack ? `<button class="pri" data-act="viewAck">${L('View my approval copy', 'मेरी स्वीकृति की कॉपी देखें')}</button>` : ''}</div>` : ''}
   ${voidNote(r)}
-  <div class="card"><h3>${L('Documents you sent', 'आपके भेजे दस्तावेज़')}</h3>${r.purged ? `<p class="muted">${L('Deleted 30 days after completion, as promised.', 'वादे के अनुसार काम पूरा होने के 30 दिन बाद हटा दिए गए।')}</p>` : `<ul>${r.docs.map(d => `<li>${esc(d.label)} <span class="muted small">(${esc(d.name)})</span></li>`).join('')}</ul>`}</div></div></section>`;
+  <div class="card"><h3>${L('Documents you sent', 'आपके भेजे दस्तावेज़')}</h3>${r.purged ? `<p class="muted">${L('Deleted 30 days after completion, as promised.', 'वादे के अनुसार काम पूरा होने के 30 दिन बाद हटा दिए गए।')}</p>` : `<ul class="plain">${r.docs.map(d => `<li>${ic('file')}${esc(d.label)}</li>`).join('')}</ul>`}</div></div></section>`;
 }
+function vHelp() {
+  const ph = (P.shop.phone || '').replace(/\D/g, '').slice(-10);
+  const FAQ = [['How long does it take?', 'कितना समय लगता है?', 'Most forms are prepared the same or next working day. Government processing time is separate.', 'ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'], ['Are my documents safe?', 'क्या मेरे दस्तावेज़ सुरक्षित हैं?', 'They are used only for your form, kept privately, and deleted 30 days after the work is completed.', 'ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'], ['I lost my request ID', 'आवेदन संख्या खो गई', 'Call or WhatsApp us with your mobile number and we will find it.', 'अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'], ['Can I pay in cash?', 'क्या नकद दे सकते हैं?', 'Yes, you can pay at the shop.', 'हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
+  return `<section class="band"><div class="wrap narrow"><h1>${L('Help', 'मदद')}</h1>
+  <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}</div>
+  <div class="card"><h3>${L('Common questions', 'आम सवाल')}</h3>${FAQ.map(([q, qh, a, ah]) => `<details class="faq"><summary>${L(q, qh)}</summary><p>${L(a, ah)}</p></details>`).join('')}</div></div></section>`;
+}
+
 const formTable = f => { const keys = Object.keys(f || {}).filter(k => f[k]); return keys.length ? `<table class="kv"><tbody>${keys.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(f[k])}</b></td></tr>`).join('')}</tbody></table>` : ''; };
 function payCard(r) {
   const upi = (P.shop.upi || '').trim(), link = upi ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${r.fee}&cu=INR&tn=${encodeURIComponent(r.id)}` : '';
@@ -177,20 +249,33 @@ function ackHtml(r) {
 /* ---------- owner views ---------- */
 function vLogin() {
   const st = ui.ost || { isOwner: true, hasPin: true };
-  if (!st.isOwner) return `<section class="band"><div class="wrap" style="max-width:520px"><div class="card"><h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p>${L('For safety, owner tools open only from the private owner link, while signed in to the shop\'s Google account. Nobody else can open them, even if they know the PIN.', 'सुरक्षा के लिए संचालक टूल केवल निजी संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर खुलते हैं। PIN पता होने पर भी कोई और इन्हें नहीं खोल सकता।')}</p></div></div></section>`;
-  if (!st.hasPin) return `<section class="band"><div class="wrap" style="max-width:420px"><div class="card"><h2>${L('Set your owner PIN', 'अपना संचालक PIN बनाएँ')}</h2><p class="muted small">${L('First time only. 6 to 10 digits. It is stored in coded (hashed) form and is never shown to anyone.', 'केवल पहली बार। 6 से 10 अंक। यह कोड (hash) के रूप में रखा जाता है और किसी को नहीं दिखता।')}</p><label for="np1">${L('New PIN', 'नया PIN')}</label><input id="np1" type="password" inputmode="numeric" autocomplete="new-password"><label for="np2">${L('Type it again', 'फिर से लिखें')}</label><input id="np2" type="password" inputmode="numeric" autocomplete="new-password"><p></p><button class="pri" data-act="setPin" style="width:100%">${L('Save PIN', 'PIN सेव करें')}</button></div></div></section>`;
-  return `<section class="band"><div class="wrap" style="max-width:420px"><div class="card"><h2>${L('Owner login', 'संचालक लॉगिन')}</h2><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off">${DEMO ? `<p class="muted small" style="margin-top:6px">${L('Demo PIN is 123456.', 'डेमो PIN 123456 है।')}</p>` : ''}<p></p><button class="pri" data-act="login" style="width:100%">${L('Open dashboard', 'डैशबोर्ड खोलें')}</button></div></div></section>`;
+  const box = inner => `<section class="band"><div class="wrap" style="max-width:440px"><div class="card logincard"><span class="sico lg">${ic('lock')}</span>${inner}</div></div></section>`;
+  if (!st.isOwner) return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p>${L('For safety, owner tools open only from the private owner link, while signed in to the shop\'s Google account. Nobody else can open them, even if they know the PIN.', 'सुरक्षा के लिए संचालक टूल केवल निजी संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर खुलते हैं। PIN पता होने पर भी कोई और इन्हें नहीं खोल सकता।')}</p>`);
+  if (!st.hasPin) return box(`<h2>${L('Set your owner PIN', 'अपना संचालक PIN बनाएँ')}</h2><p class="muted small">${L('First time only. 6 to 10 digits. It is stored in coded (hashed) form and is never shown to anyone.', 'केवल पहली बार। 6 से 10 अंक। यह कोड (hash) के रूप में रखा जाता है और किसी को नहीं दिखता।')}</p><label for="np1">${L('New PIN', 'नया PIN')}</label><input id="np1" type="password" inputmode="numeric" autocomplete="new-password"><label for="np2">${L('Type it again', 'फिर से लिखें')}</label><input id="np2" type="password" inputmode="numeric" autocomplete="new-password"><p></p><button class="pri big" data-act="setPin" style="width:100%">${L('Save PIN', 'PIN सेव करें')}</button>`);
+  return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" class="pinin">${DEMO ? `<p class="muted small" style="margin-top:6px">${L('Demo PIN is 123456.', 'डेमो PIN 123456 है।')}</p>` : ''}<p></p><button class="pri big" data-act="login" style="width:100%">${L('Open dashboard', 'डैशबोर्ड खोलें')}</button><p class="muted small" style="margin-top:12px">${L('You will be logged out after 15 minutes without use.', '15 मिनट इस्तेमाल न होने पर अपने आप लॉग आउट हो जाएगा।')}</p>`);
 }
-const onav = () => `<div class="row" style="margin-bottom:16px">${[['reqs', 'Requests', 'आवेदन'], ['services', 'Services', 'सेवाएँ'], ['updates', 'Updates', 'सूचनाएँ'], ['settings', 'Settings', 'सेटिंग्स']].map(([v, e, h]) => `<button class="sm ${ui.view === v || (v === 'reqs' && ui.view === 'oreq') || (v === 'services' && ui.view === 'osvc') ? 'pri' : ''}" data-act="ov" data-arg="${v}">${L(e, h)}</button>`).join('')}<button class="sm" data-act="logout" style="margin-left:auto">${L('Log out', 'लॉग आउट')}</button></div>`;
-const GROUPS = { open: ['new', 'review', 'correction', 'paid', 'signed'], wait: ['preview'], sub: ['submitted'], done: ['done'] };
+const onav = () => '';
+// which bucket a request is in, from the owner's point of view
+const grp = r => r.status === 'paid' && !r.paid ? 'pay' : r.status === 'paid' && r.paid ? 'work' : ({ new: 'work', review: 'work', correction: 'wait', preview: 'wait', signed: 'wait', submitted: 'sub', done: 'done' })[r.status];
+const GROUPS = { open: ['work', 'pay'], work: ['work'], pay: ['pay'], wait: ['wait'], sub: ['sub'], done: ['done'] };
+const NEXT_O = r => ({ new: ['Check documents and fill the form', 'दस्तावेज़ जाँचें और फॉर्म भरें'], review: ['Finish the form and send preview', 'फॉर्म पूरा करें और प्रीव्यू भेजें'], correction: ['Waiting for customer to fix documents', 'ग्राहक के सुधार की प्रतीक्षा'], preview: ['Waiting for customer to sign', 'ग्राहक के साइन की प्रतीक्षा'], signed: ['Waiting for payment', 'भुगतान की प्रतीक्षा'], paid: r.paid ? ['Submit on the portal', 'पोर्टल पर जमा करें'] : ['Confirm payment ' + rupee(r.fee), 'भुगतान की पुष्टि करें ' + rupee(r.fee)], submitted: ['Mark completed when done', 'पूरा होने पर मार्क करें'], done: ['Done', 'पूरा'] })[r.status] || ['', ''];
 function vReqs() {
-  const cnt = g => O.list.filter(r => GROUPS[g].includes(r.status)).length;
+  const cnt = g => O.list.filter(r => GROUPS[g].includes(grp(r))).length;
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const money = O.list.filter(r => r.paid && r.payAt >= m0).reduce((a, r) => a + (Number(r.fee) || 0), 0);
+  const newToday = O.list.filter(r => r.created >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()).length;
   const q = ui.oq.trim().toLowerCase();
-  const list = O.list.filter(r => (ui.filter === 'all' || GROUPS[ui.filter].includes(r.status)) && (!q || (r.id + ' ' + r.name + ' ' + r.mobile).toLowerCase().includes(q)));
-  return `<section class="band"><div class="wrap">${onav()}
-  <div class="stats">${[['open', 'Needs your work', 'आपका काम बाकी'], ['wait', 'Waiting for customer', 'ग्राहक की प्रतीक्षा'], ['sub', 'Submitted', 'जमा हुए'], ['done', 'Completed', 'पूरे हुए']].map(([g, e, h]) => `<button class="stat ${ui.filter === g ? 'on' : ''}" data-act="filter" data-arg="${g}"><b>${cnt(g)}</b>${L(e, h)}</button>`).join('')}</div>
-  <div class="card"><div class="row sp"><h3 style="margin:0">${L('Requests', 'आवेदन')}</h3><div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile', 'नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter === 'all' ? 'pri' : ''}" data-act="filter" data-arg="all">${L('All', 'सभी')}</button><button class="sm" data-act="reload">${L('Refresh', 'रीफ़्रेश')}</button></div></div>
-  ${list.length ? `<table class="stack"><thead><tr><th>ID</th><th>${L('Customer', 'ग्राहक')}</th><th>${L('Service', 'सेवा')}</th><th>${L('Status', 'स्थिति')}</th><th>${L('Received', 'प्राप्त')}</th></tr></thead><tbody>${list.map(r => `<tr class="click" data-act="oreq" data-arg="${esc(r.id)}" tabindex="0"><td><b>${esc(r.id)}</b></td><td>${esc(r.name)}<br><span class="muted small">${esc(r.mobile)}</span></td><td>${esc(nm(r.svcName))}</td><td>${chip(r.status)}</td><td class="small">${esc(fmt(r.created))}</td></tr>`).join('')}</tbody></table>` : `<p class="muted" style="margin-top:14px">${L('Nothing here right now.', 'अभी यहाँ कुछ नहीं है।')}</p>`}</div></div></section>`;
+  const f = ui.filter === 'open' ? null : ui.filter;
+  const order = { pay: 0, work: 1, wait: 2, sub: 3, done: 4 };
+  const list = O.list.filter(r => (ui.filter === 'all' || GROUPS[ui.filter || 'open'].includes(grp(r))) && (!q || (r.id + ' ' + r.name + ' ' + r.mobile).toLowerCase().includes(q))).sort((a, b) => order[grp(a)] - order[grp(b)] || b.created - a.created);
+  const K = [['open', 'Needs your work', 'आपका काम बाकी', cnt('open'), 'hot'], ['pay', 'Payments to confirm', 'भुगतान पुष्टि', cnt('pay'), cnt('pay') ? 'hot' : ''], ['wait', 'Waiting for customer', 'ग्राहक की प्रतीक्षा', cnt('wait'), ''], ['sub', 'Submitted', 'जमा हुए', cnt('sub'), ''], ['done', 'Completed', 'पूरे हुए', cnt('done'), '']];
+  return `<section class="band"><div class="wrap">
+  <div class="row sp"><div><h1 style="margin:0">${L('Namaste', 'नमस्ते')} 🙏</h1><p class="muted" style="margin:2px 0 0">${esc(now.toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))} · ${newToday} ${L('new today', 'आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  <div class="kpis">${K.map(([g, e, h, n, cls]) => `<button class="kpi ${cls} ${ui.filter === g ? 'on' : ''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e, h)}</button>`).join('')}<div class="kpi money"><b>${rupee(money)}</b>${L('Collected this month', 'इस महीने मिला')}</div></div>
+  <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({ open: ['Needs your work', 'आपका काम बाकी'], pay: ['Payments to confirm', 'भुगतान पुष्टि'], wait: ['Waiting for customer', 'ग्राहक की प्रतीक्षा'], sub: ['Submitted', 'जमा हुए'], done: ['Completed', 'पूरे हुए'], all: ['All requests', 'सभी आवेदन'] })[ui.filter || 'open'])))}</h2>
+  <div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile', 'नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter === 'all' ? 'pri' : ''}" data-act="filter" data-arg="all">${L('All', 'सभी')}</button></div></div>
+  ${list.length ? `<div class="rlist">${list.map(r => { const g = grp(r); return `<button class="rcard ${g === 'work' || g === 'pay' ? 'todo' : ''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({ id: r.svc }))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${esc(fmt(r.created))}</small></span><span class="rr">${chip(r.status)}<span class="next">${esc(L(...NEXT_O(r)))} ›</span></span></button>`; }).join('')}</div>` : `<div class="card empty">${ic('check')}<p>${L('Nothing here right now.', 'अभी यहाँ कुछ नहीं है।')}</p></div>`}
+  </div></section>`;
 }
 function vOReq() {
   const r = OR; if (!r) return vReqs();
@@ -200,34 +285,38 @@ function vOReq() {
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
   if (editable) {
-    act = `<div class="card"><h3>${L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then put the key details here (and a screenshot) for the customer to check.', 'eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर मुख्य जानकारी (और स्क्रीनशॉट) यहाँ डालें ताकि ग्राहक जाँच सके।')}</p>
+    act = `<div class="card actcard"><h3>${r.status === 'preview' ? L('Preview sent. Edit if needed', 'प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें') : L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then put the key details here (and a screenshot) for the customer to check.', 'eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर मुख्य जानकारी (और स्क्रीनशॉट) यहाँ डालें ताकि ग्राहक जाँच सके।')}</p>
     ${fields.map((f, i) => `<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form || {})[f] || '')}">`).join('')}
     <label for="ffee">${L('Total to collect (₹)', 'कुल राशि (₹)')}</label><input id="ffee" inputmode="numeric" value="${esc(r.fee)}">
-    <label>${L('Form screenshot or PDF (optional)', 'फॉर्म का स्क्रीनशॉट या PDF (वैकल्पिक)')}</label><div class="row"><label class="btn sm" style="margin:0">${r.preview ? L('Change file', 'फ़ाइल बदलें') : L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview ? `<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>` : ''}</div>
-    <label for="fmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg">${esc(r.status === 'correction' ? '' : r.msg)}</textarea>
-    <p></p><div class="row"><button class="pri" data-act="oact" data-arg="preview">${r.status === 'preview' ? L('Update preview', 'प्रीव्यू अपडेट करें') : L('Send preview to customer', 'ग्राहक को प्रीव्यू भेजें')}</button><button data-act="oact" data-arg="draft">${L('Save draft', 'ड्राफ़्ट सेव करें')}</button><button class="bad" data-act="oact" data-arg="fix">${L('Ask for correction', 'सुधार माँगें')}</button></div></div>`;
+    <label>${L('Form screenshot or PDF (optional)', 'फॉर्म का स्क्रीनशॉट या PDF (वैकल्पिक)')}</label><div class="row"><label class="btn sm">${ic('upload')}${r.preview ? L('Change file', 'फ़ाइल बदलें') : L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview ? `<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>` : ''}</div>
+    <label for="fmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg" rows="2">${esc(r.status === 'correction' ? '' : r.msg)}</textarea>
+    <p></p><button class="pri big" data-act="oact" data-arg="preview" style="width:100%">${r.status === 'preview' ? L('Update preview', 'प्रीव्यू अपडेट करें') : L('Send preview to customer', 'ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft', 'ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${L('Ask for correction', 'सुधार माँगें')}</button></div></div>`;
   }
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok;
-    act = `<div class="card"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>UTR: <b>${esc(r.pay.utr)}</b> · ${esc(fmt(r.pay.at))}</p>${ok ? '' : `<p class="muted small">${L('Check this UTR in your bank or UPI app before confirming.', 'पुष्टि से पहले यह UTR अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
-    <div class="row">${r.pay && !ok ? `<button class="pri" data-act="oact" data-arg="confirmPay">${L('Payment received', 'भुगतान मिल गया')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div></div>
-    <div class="card"><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'}>${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
+    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>UTR: <b>${esc(r.pay.utr)}</b> · ${esc(fmt(r.pay.at))}</p>${ok ? '' : `<p class="muted small">${L('Check this UTR in your bank or UPI app before confirming.', 'पुष्टि से पहले यह UTR अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
+    <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
+    <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
   }
   if (r.status === 'submitted' || r.status === 'done') {
-    act = `<div class="card"><h3>${r.status === 'done' ? L('Completed', 'पूरा हुआ') : L('Finish', 'पूरा करें')}</h3><p>${L('Application number', 'आवेदन क्रमांक')}: <b>${esc(r.appNo || '-')}</b></p>${r.purged ? '' : `<label>${L('Receipt or certificate for customer (optional)', 'ग्राहक के लिए रसीद या प्रमाण पत्र (वैकल्पिक)')}</label><div class="row"><label class="btn sm" style="margin:0">${L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="rcf" hidden></label>${r.receipt ? `<button class="sm" data-act="ofile" data-arg="${esc(r.receipt.id)}">✓ ${esc(r.receipt.name)}</button>` : ''}</div>`}
-    ${r.status === 'submitted' ? `<label for="dmsg">${L('Message (optional)', 'संदेश (वैकल्पिक)')}</label><input id="dmsg" placeholder="${L('e.g. Certificate will come in 7 days', 'जैसे प्रमाण पत्र 7 दिन में आएगा')}"><p></p><button class="pri" data-act="oact" data-arg="done">${L('Mark completed', 'पूरा हुआ मार्क करें')}</button>` : `<p class="muted small">${r.purged ? L('Documents were deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद दस्तावेज़ अपने आप हटा दिए गए।') : L('Documents will be deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद दस्तावेज़ अपने आप हट जाएँगे।')}</p>`}</div>`;
+    act = `<div class="card actcard"><h3>${r.status === 'done' ? L('Completed', 'पूरा हुआ') : L('Finish', 'पूरा करें')}</h3><p>${L('Application number', 'आवेदन क्रमांक')}: <b>${esc(r.appNo || '-')}</b></p>${r.purged ? '' : `<label>${L('Receipt or certificate for customer (optional)', 'ग्राहक के लिए रसीद या प्रमाण पत्र (वैकल्पिक)')}</label><div class="row"><label class="btn sm">${ic('upload')}${L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="rcf" hidden></label>${r.receipt ? `<button class="sm" data-act="ofile" data-arg="${esc(r.receipt.id)}">✓ ${esc(r.receipt.name)}</button>` : ''}</div>`}
+    ${r.status === 'submitted' ? `<label for="dmsg">${L('Message (optional)', 'संदेश (वैकल्पिक)')}</label><input id="dmsg" placeholder="${L('e.g. Certificate will come in 7 days', 'जैसे प्रमाण पत्र 7 दिन में आएगा')}"><p></p><button class="pri big" data-act="oact" data-arg="done" style="width:100%">${ic('check')}${L('Mark completed', 'पूरा हुआ मार्क करें')}</button>` : `<p class="muted small">${r.purged ? L('Documents were deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद दस्तावेज़ अपने आप हटा दिए गए।') : L('Documents will be deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद दस्तावेज़ अपने आप हट जाएँगे।')}</p>`}</div>`;
   }
-  return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="reqs">← ${L('All requests', 'सभी आवेदन')}</button>
-  <div class="card" style="margin-top:14px"><div class="row sp"><div><div class="big">${esc(r.id)}</div><h2 style="margin:6px 0 0">${esc(nm(r.svcName))}</h2></div>${chip(r.status)}</div>
-  <table class="kv" style="margin-top:10px"><tbody><tr><td>${L('Customer', 'ग्राहक')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)} · <a href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a></td></tr>${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table></div>
+  const waBtn = `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp ${L('customer', 'ग्राहक')}</a>`;
+  return `<section class="band"><div class="wrap"><button class="sm" data-act="ov" data-arg="reqs">← ${L('All requests', 'सभी आवेदन')}</button>
+  <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({ id: r.svc }))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r.status)}</div>
+  <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
+  <div class="odet"><div class="omainc">
+  <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
   <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `<div class="thumbs">${r.docs.map(d => fileTile(d, 'ofile', d.id)).join('')}</div>`}</div>
-  ${act}
   ${!editable && Object.keys(r.form || {}).length ? `<div class="card"><h3>${L('Form details sent', 'भेजी गई फॉर्म जानकारी')}</h3>${formTable(r.form)}</div>` : ''}
   ${r.sign ? `<div class="card"><h3>${L('Customer signature', 'ग्राहक के हस्ताक्षर')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="small muted">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))} · ${L('ticked the confirmation box', 'पुष्टि बॉक्स पर टिक किया')}</p><div class="row">${r.ack ? `<button class="pri sm" data-act="viewAck">${L('Approval copy', 'स्वीकृति कॉपी')}</button>` : ''}${['signed', 'paid'].includes(r.status) ? `<button class="sm bad" data-act="reopen">${L('Reopen for changes', 'बदलाव के लिए खोलें')}</button>` : ''}</div><div id="reopenBox" hidden><label for="rreason">${L('Reason (customer will see this and must sign again)', 'कारण (ग्राहक देखेगा और दोबारा साइन करना होगा)')}</label><input id="rreason"><p></p><button class="bad" data-act="oact" data-arg="reopen">${L('Cancel this approval and edit', 'यह स्वीकृति रद्द करें और बदलें')}</button></div></div>` : ''}
   ${voidNote(r)}
-  <div class="card"><h3>${L('History', 'इतिहास')}</h3><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : esc(stl(l.s))}</li>`).join('')}</ul><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
+  <div class="card"><h3>${L('History', 'इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log', 'पूरा लॉग')}</summary><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
+  </div><div class="oaside">${act || `<div class="card actcard"><h3>${L('Waiting for customer', 'ग्राहक की प्रतीक्षा')}</h3><p class="muted">${L('Send them a WhatsApp reminder.', 'उन्हें WhatsApp पर याद दिलाएँ।')}</p>${waBtn}</div>`}</div></div>
   </div></section>`;
 }
+
 function vServices() {
   return `<section class="band"><div class="wrap">${onav()}<div class="card"><div class="row sp"><h3 style="margin:0">${L('Services', 'सेवाएँ')}</h3><button class="pri sm" data-act="editSvc" data-arg="">+ ${L('Add service', 'सेवा जोड़ें')}</button></div><p class="muted small" style="margin-top:8px">${L('Fees and document lists are samples. Set your real ones.', 'शुल्क और दस्तावेज़ सूची नमूना हैं। अपनी असली जानकारी डालें।')}</p>
   <table class="stack"><thead><tr><th>${L('Service', 'सेवा')}</th><th>${L('Fee', 'शुल्क')}</th><th>${L('Documents', 'दस्तावेज़')}</th><th>${L('Shown', 'दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s => `<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active ? L('Yes', 'हाँ') : L('Hidden', 'छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
@@ -237,6 +326,7 @@ function vOSvc() {
   return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" style="margin-top:14px"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>
   <div class="two"><div><label for="sen">${L('Name in English', 'अंग्रेज़ी में नाम')}</label><input id="sen" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi', 'हिंदी में नाम')}</label><input id="shi" value="${esc(s.hi)}"></div></div>
   <div class="two"><div><label for="sfee">${L('Service fee (₹)', 'सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="numeric" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active ? 'checked' : ''}><span>${L('Show to customers', 'ग्राहकों को दिखाएँ')}</span></label></div></div>
+  <label for="scat">${L('Category', 'श्रेणी')}</label><select id="scat">${CATS.filter(c => c[0] !== 'all').map(([c, e, h]) => `<option value="${c}" ${catOf(s) === c ? 'selected' : ''}>${L(e, h)}</option>`).join('')}</select>
   <label for="sdocs">${L('Documents needed, one per line', 'ज़रूरी दस्तावेज़, हर लाइन में एक')}</label><textarea id="sdocs" rows="6">${esc(s.docs.map(d => (d.opt ? '?' : '') + d.en + (d.hi ? ' | ' + d.hi : '')).join('\n'))}</textarea>
   <p class="muted small">${L('Format: English | Hindi. Start a line with ? if the document is optional. A document with "Signature" in its name gets a Sign on screen button.', 'तरीका: English | हिंदी। वैकल्पिक दस्तावेज़ की लाइन ? से शुरू करें। जिस दस्तावेज़ के नाम में "Signature" हो, उसमें स्क्रीन पर साइन का बटन आएगा।')}</p>
   <label for="sfields">${L('Form details to show customer for checking, one per line', 'ग्राहक को जाँच के लिए दिखने वाली जानकारी, हर लाइन में एक')}</label><textarea id="sfields" rows="6">${esc(s.fields.join('\n'))}</textarea>
@@ -255,7 +345,7 @@ function vSettings() {
   <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits">
   <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
   <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
-  <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
+  <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
 }
 
 /* ---------- render ---------- */
@@ -265,8 +355,10 @@ function render() {
   if (!P) return;
   let h;
   if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings }[ui.view] || vReqs)();
-  else h = ({ home: vHome, service: vService, track: vTrack }[ui.view] || vHome)();
+  else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp }[ui.view] || vHome)();
   $('#app').innerHTML = h;
+  document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
+  document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
   sigPad = null; const c = $('#sig'); if (c) sigPad = pad(c);
 }
 const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); render(); window.scrollTo(0, 0); };
@@ -339,7 +431,11 @@ const A = {
   logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
-  filter: a => { ui.filter = a; render(); },
+  filter: a => { ui.filter = ui.filter === a && a !== 'open' ? 'open' : a; render(); },
+  cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
+  help: () => go('help'),
+  toSvc: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#services').scrollIntoView({ behavior: 'smooth' }); },
+  toTrack: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#track').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#tid') && $('#tid').focus({ preventScroll: true }), 400); },
   oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); } catch (e) { ownerErr(e); } },
   ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await call('ownerFile', ui.pin, OR.id, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
   oact: async (a, b) => {
@@ -361,7 +457,7 @@ const A = {
   saveSvc: async a => {
     const en = val('sen'); if (!en) return toast(L('Enter a name', 'नाम लिखें'));
     const docs = val('sdocs').split('\n').map(x => x.trim()).filter(Boolean).map(l => { const opt = l[0] === '?'; const [e, h] = l.replace(/^\?/, '').split('|'); return { en: e.trim(), hi: (h || '').trim(), opt }; });
-    try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); P = await call('getPublic'); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), cat: val('scat'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); P = await call('getPublic'); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); P = await call('getPublic'); go('services'); } catch (e) { ownerErr(e); } },
   addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
@@ -390,7 +486,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target.id === 'tid' || e.target.id === 'tmob')) A.track();
 });
 document.addEventListener('input', e => {
-  if (e.target.id === 'q') { ui.q = e.target.value; $('#sgrid').innerHTML = svcCards(); }
+  if (e.target.id === 'q') { ui.q = e.target.value; if (ui.q) { ui.cat = 'all'; $('#chips').innerHTML = chips(); } $('#sgrid').innerHTML = svcCards(); }
   if (e.target.id === 'oq') { ui.oq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#oq'); n.focus(); n.setSelectionRange(p, p); }
 });
 document.addEventListener('change', async e => {
