@@ -69,6 +69,7 @@ const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-
 
 /* ---------- icons and labels ---------- */
 const IC = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.8 2-2.5 3.5-2.5s2.7.7 3.5 2.5M14 10h4M14 13h3"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h4"/>',
   cap: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c2 2 10 2 12 0v-5M22 9v6"/>',
@@ -135,23 +136,44 @@ function vHome() {
   return `<section class="hero band"><div class="wrap"><div>
   <h1>${L('Government forms, without the queue', 'सरकारी फॉर्म, बिना लाइन के')}</h1>
   <p>${L('Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.', 'फ़ोन से दस्तावेज़ भेजें। हम फॉर्म भरेंगे, आप जाँचकर साइन करें, और हम उसे जमा कर देंगे।')}</p>
+  <button class="hsearch" data-act="findSvc" aria-label="${L('Search a service', 'सेवा खोजें')}">${ic('search')}<span>${L('Search a service, e.g. PAN or Aadhaar', 'सेवा खोजें, जैसे पैन या आधार')}</span></button>
   <div class="row heroBtns"><button class="gold big" data-act="toSvc">${ic('grid')}${L('Choose a service', 'सेवा चुनें')}</button><button class="ghostw big" data-act="toTrack">${ic('track')}${L('Track my request', 'मेरा आवेदन देखें')}</button></div>
   </div>${heroArt}</div></section>
   ${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
   <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
   ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button>`).join('')}</div></div></section>` : ''}
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2>
-  <div class="search">${ic('grid')}<input id="q" type="search" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
+  <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
   <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID we gave you and your mobile number.', 'हमारी दी हुई आवेदन संख्या और अपना मोबाइल नंबर डालें।')}</p>
   <div class="row3"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: try MC-1003 with 9000000001', 'डेमो: MC-1003 और 9000000001 आज़माएँ')}</p>` : ''}</div></div></section>`;
 }
 const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
+/* search: English, Hindi, common spellings and partial words */
+const ALIAS = { aadhaar: 'aadhar adhar adhaar aadharcard uid uidai biometric mobile link address update aadhar update आधार अधार', pan: 'pan pancard pan card income tax nsdl utiitsl पैन पेन', janaadhaar: 'jan aadhar janaadhar jan adhar bhamashah family card ration जन आधार जनआधार भामाशाह', caste: 'jati caste cast certificate obc sc st jaati जाति प्रमाण', income: 'aay income certificate aay praman आय प्रमाण', domicile: 'mool niwas mulniwas domicile residence niwas praman मूल निवास', scholarship: 'chhatravriti scholarship scholar छात्रवृत्ति स्कॉलरशिप', exam: 'exam pariksha bharti recruitment job form naukri rpsc rsmssb sso परीक्षा भर्ती नौकरी', college: 'college admission pravesh university form कॉलेज प्रवेश एडमिशन', bill: 'bijli bijali electricity light water jal bill payment बिजली पानी बिल' };
+const fold = t => String(t || '').toLowerCase().normalize('NFC').replace(/़/g, '').replace(/[ँं]/g, 'n')
+  .replace(/[^a-z0-9ऀ-ॿ]+/g, ' ').replace(/([a-z])\1+/g, '$1').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v').replace(/ph/g, 'f').replace(/sh/g, 's').replace(/(\S)h/g, '$1').trim();
+const hayOf = s => ({ title: ' ' + fold(s.en + ' ' + s.hi), name: ' ' + fold(s.en + ' ' + s.hi + ' ' + (ALIAS[s.id] || '')), all: fold([s.en, s.hi, ALIAS[s.id] || '', ...(CATS.find(c => c[0] === catOf(s)) || []).slice(1), ...s.docs.map(d => d.en + ' ' + d.hi)].join(' ')) });
+function findSvcs(q) {
+  const words = fold(q).split(' ').filter(Boolean);
+  if (!words.length) return P.services;
+  const hits = P.services.map(s => { const h = hayOf(s); let sc = 0;
+    for (const w of words) { if (h.title.includes(' ' + w)) sc += 4; else if (h.name.includes(' ' + w)) sc += 3; else if (h.name.includes(w)) sc += 2; else if (h.all.includes(w)) sc += 1; else if (w.length > 3 && h.all.includes(w.slice(0, -1))) sc += 1; else return null; }
+    return { s, sc }; }).filter(Boolean).sort((a, b) => b.sc - a.sc);
+  const strong = hits.filter(x => x.sc >= 2 * words.length);
+  return (strong.length ? strong : hits).map(x => x.s);
+}
 function svcCards() {
-  const q = ui.q.trim().toLowerCase(), cat = ui.cat || 'all';
-  const list = P.services.filter(s => (cat === 'all' || catOf(s) === cat) && (!q || (s.en + ' ' + s.hi).toLowerCase().includes(q)));
-  if (!list.length) return `<p class="muted">${L('No service found. Ask us at the shop.', 'कोई सेवा नहीं मिली। दुकान पर पूछें।')}</p>`;
-  return list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><span class="sico">${ic(icOf(s))}</span><span class="sbody"><b>${esc(nm(s))}</b><small>${s.docs.filter(d => !d.opt).length} ${L('documents', 'दस्तावेज़')} · <span class="fee">${rupee(s.fee)}</span></small></span><span class="go">›</span></button>`).join('');
+  const q = ui.q.trim(), cat = ui.cat || 'all';
+  const list = findSvcs(q).filter(s => q || cat === 'all' || catOf(s) === cat);
+  if (!list.length) {
+    const ph = ((P.shop && P.shop.phone) || '').replace(/\D/g, '').slice(-10);
+    const msg = `${L('Hello, I need help with', 'नमस्ते, मुझे इसमें मदद चाहिए')}: ${q}`;
+    return `<div class="nomatch">${ic('search')}<b>${L('No service found for', 'इसके लिए कोई सेवा नहीं मिली')} “${esc(q)}”</b>
+    <p class="muted">${L('We may still be able to do it. Ask us on WhatsApp, or try a shorter word like “PAN” or “आधार”.', 'हो सकता है हम यह काम कर दें। WhatsApp पर पूछें, या छोटा शब्द आज़माएँ जैसे “PAN” या “आधार”।')}</p>
+    <div class="row">${ph ? `<a class="btn pri" href="https://wa.me/91${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('wa')}${L('Ask on WhatsApp', 'WhatsApp पर पूछें')}</a>` : `<button class="pri" data-act="help">${ic('help')}${L('Get help', 'मदद लें')}</button>`}<button data-act="clearQ">${L('Show all services', 'सभी सेवाएँ देखें')}</button></div></div>`;
+  }
+  return (q ? `<p class="small muted qcount">${list.length} ${L(list.length === 1 ? 'service found' : 'services found', 'सेवाएँ मिलीं')}</p>` : '') + list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><span class="sico">${ic(icOf(s))}</span><span class="sbody"><b>${esc(nm(s))}</b><small>${s.docs.filter(d => !d.opt).length} ${L('documents', 'दस्तावेज़')} · <span class="fee">${rupee(s.fee)}</span></small></span><span class="go">›</span></button>`).join('');
 }
 const docRows = (s, again) => s.docs.map((d, i) => {
   const f = pending[i], img = f && /^data:image\//.test(f.data);
@@ -434,6 +456,8 @@ const A = {
   filter: a => { ui.filter = ui.filter === a && a !== 'open' ? 'open' : a; render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
+  findSvc: () => { A.toSvc(); const q = $('#q'); if (q) { q.focus({ preventScroll: true }); } },
+  clearQ: () => { ui.q = ''; ui.cat = 'all'; const q = $('#q'); if (q) { q.value = ''; q.focus({ preventScroll: true }); } $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   toSvc: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#services').scrollIntoView({ behavior: 'smooth' }); },
   toTrack: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#track').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#tid') && $('#tid').focus({ preventScroll: true }), 400); },
   oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); } catch (e) { ownerErr(e); } },
@@ -483,10 +507,11 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') A.closeModal();
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click();
   if (e.key === 'Enter' && e.target.id === 'pin') A.login();
+  if (e.key === 'Enter' && e.target.id === 'q') { e.preventDefault(); ui.q = e.target.value; $('#sgrid').innerHTML = svcCards(); e.target.blur(); $('#services').scrollIntoView({ behavior: 'smooth' }); }
   if (e.key === 'Enter' && (e.target.id === 'tid' || e.target.id === 'tmob')) A.track();
 });
 document.addEventListener('input', e => {
-  if (e.target.id === 'q') { ui.q = e.target.value; if (ui.q) { ui.cat = 'all'; $('#chips').innerHTML = chips(); } $('#sgrid').innerHTML = svcCards(); }
+  if (e.target.id === 'q') { const was = !!ui.q.trim(); ui.q = e.target.value; if (ui.q.trim()) { ui.cat = 'all'; $('#chips').innerHTML = chips(); if (!was) $('#services').scrollIntoView({ behavior: 'smooth' }); } $('#sgrid').innerHTML = svcCards(); }
   if (e.target.id === 'oq') { ui.oq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#oq'); n.focus(); n.setSelectionRange(p, p); }
 });
 document.addEventListener('change', async e => {
