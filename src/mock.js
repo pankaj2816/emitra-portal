@@ -19,7 +19,9 @@ function mockDb() {
     fileUrl: () => '',
     trash: folder => { for (const k in D.files) if (D.files[k].folder === folder) delete D.files[k]; save(); },
     hash: s => { let a = 2166136261, b = 5381, c = 7; for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a ^ x, 16777619) >>> 0; b = (Math.imul(b, 33) ^ x) >>> 0; c = (Math.imul(c, 31) + x) >>> 0; } return [a, b, c].map(v => v.toString(16).padStart(8, '0')).join(''); },
-    now: () => Date.now(), locked: () => false, fail: () => {}
+    now: () => Date.now(), locked: () => false, fail: () => {},
+    // Demo only: anyone is 'owner' and the PIN is the public demo PIN 123456. The real site checks Google account + hashed PIN on the server.
+    isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; save(); }
   };
   return { db, fresh };
 }

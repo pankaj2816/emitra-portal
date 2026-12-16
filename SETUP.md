@@ -11,25 +11,25 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
 ## Steps (about 10 minutes, on a computer)
 
 1. Log in to the shop's Google account and open **script.google.com**. Click **New project**. Rename it "eMitra portal".
-2. In the editor you will see a file named `Code.gs`. Delete everything in it and paste the full content of **Code.gs**.
-   At the top, change `FIRST_PIN = '000000'` to your own 6 to 10 digit PIN, for example `'583920'`. Press Ctrl+S.
+2. In the editor you will see a file named `Code.gs`. Delete everything in it and paste the full content of **Code.gs**. Press Ctrl+S.
+   (There is no PIN in the code. You set it on the owner page in step 7.)
 3. Click **+** next to "Files" → **Script**. Name it `Core`. Paste the full content of **Core.gs**. Save.
 4. Click **+** → **HTML**. Name it `Index`. Paste the full content of **Index.html**. Save.
 5. At the top, choose the function **setup** in the dropdown and press **Run**.
    Google asks for permission. Choose your account → **Advanced** → **Go to eMitra portal (unsafe)** → **Allow**.
    This warning appears for every private script you write yourself. It only gives the script access to your own Drive and Sheets.
-6. Click **Deploy** → **New deployment** → gear icon → **Web app**.
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-   Click **Deploy** and copy the **Web app URL**. This is your website link.
-7. Open the link → **Owner** → enter your PIN → **Settings**. Add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**.
-8. Share the link with customers: WhatsApp status, Google Business profile, or print it as a QR code at the counter.
+6. Make **two links** (two deployments of the same project):
+   - **Customer link:** **Deploy** → **New deployment** → gear icon → **Web app**. Description "Customers". Execute as: **Me**. Who has access: **Anyone**. Deploy and copy the URL.
+   - **Owner link:** **Deploy** → **New deployment** → **Web app** again. Description "Owner". Execute as: **Me**. Who has access: **Only myself**. Deploy and copy the URL. Keep this one private and bookmark it on Mohit's phone and PC, signed in to the shop's Google account.
+7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (6 to 10 digits). Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
+8. Share the **customer link** with customers: WhatsApp status, Google Business profile, or print it as a QR code at the counter.
 
 ## Later
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.
 - **Do not share** the "eMitra portal data (private)" folder or the Sheet with anyone, and never set them to "Anyone with the link".
-- **Forgot your PIN?** Open the Sheet, tab "Config", cell A1. Find `"pin":"…"` and change the number carefully.
+- **Forgot your PIN?** In the Apps Script editor open **Project Settings** (gear) → **Script Properties** → delete `PIN_HASH`. The next time you open the owner link, it asks for a new PIN.
+- **Why it is safe:** the owner tools work only for the shop's own Google account. Even someone who knows the PIN cannot log in from another account. The PIN itself is never written in the code, the Sheet or the web page. Only a coded (hashed) copy is kept in Script Properties.
 - 5 wrong PIN tries lock owner login for 15 minutes.
 - PDFs up to 1.5 MB are accepted. Photos are made smaller automatically.
 - Google shows a small line at the top: "This application was created by a Google Apps Script user". That is normal. It can go away later if you connect your own domain.
@@ -47,12 +47,14 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
 ## स्टेप्स (कंप्यूटर पर, लगभग 10 मिनट)
 
 1. दुकान के Google खाते से **script.google.com** खोलें → **New project** → नाम "eMitra portal" रखें।
-2. `Code.gs` में सब मिटाकर **Code.gs** फ़ाइल पूरी पेस्ट करें। ऊपर `FIRST_PIN = '000000'` की जगह अपना 6 से 10 अंकों का PIN लिखें। Ctrl+S दबाएँ।
+2. `Code.gs` में सब मिटाकर **Code.gs** फ़ाइल पूरी पेस्ट करें। Ctrl+S दबाएँ। (कोड में कोई PIN नहीं है, वह स्टेप 7 में बनेगा।)
 3. Files के पास **+** → **Script** → नाम `Core` → **Core.gs** पेस्ट करें → सेव।
 4. **+** → **HTML** → नाम `Index` → **Index.html** पेस्ट करें → सेव।
 5. ऊपर फ़ंक्शन **setup** चुनें → **Run**। अनुमति माँगे तो: खाता चुनें → **Advanced** → **Go to eMitra portal (unsafe)** → **Allow**। यह चेतावनी हर निजी स्क्रिप्ट में आती है।
-6. **Deploy** → **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Anyone** → **Deploy**। जो **Web app URL** मिले वही आपकी वेबसाइट का लिंक है।
-7. लिंक खोलें → **संचालक** → PIN → **सेटिंग्स** में अपनी **UPI ID** और **फ़ोन नंबर** डालें। **सेवाएँ** में शुल्क जाँचें।
-8. लिंक ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
+6. **दो लिंक** बनाएँ:
+   - **ग्राहक लिंक:** **Deploy** → **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Anyone** → Deploy।
+   - **संचालक लिंक:** फिर से **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Only myself** → Deploy। यह लिंक किसी को न दें, दुकान के Google खाते वाले फ़ोन/PC में बुकमार्क करें।
+7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 10 अंक)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
+8. **ग्राहक लिंक** ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
 
-**ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Sheet के "Config" टैब के A1 में `"pin"` बदलें।
+**ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।

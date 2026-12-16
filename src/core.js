@@ -24,7 +24,8 @@ function makeCore(db) {
   const KEEP_DAYS = 30;
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
-  const owner = pin => { if (db.locked()) E('LOCKED'); if (String(pin) !== String(db.cfg().shop.pin)) { db.fail(); E('PIN'); } };
+  // Owner check happens only here, on the server: right Google account (real site) + PIN (stored hashed, never sent to the browser)
+  const owner = pin => { if (!db.isOwner()) E('NOTOWNER'); if (db.locked()) E('LOCKED'); if (!db.checkPin(String(pin || ''))) { db.fail(); E('PIN'); } };
   const cust = (id, mobile) => {
     const r = db.get(T(id, 20).toUpperCase().replace(/\s/g, ''));
     if (!r || r.mobile !== T(mobile, 10)) E('NOTFOUND');
@@ -60,7 +61,7 @@ function makeCore(db) {
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null
   });
 
-  return {
+  const api = {
     getPublic() { const c = db.cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5) }; },
 
     createRequest(p) {
@@ -116,6 +117,8 @@ function makeCore(db) {
       mark(r, 'paid', 'customer'); db.put(r); return forCustomer(r);
     },
 
+    ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
+    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); return true; },
     ownerLogin(pin) { owner(pin); return true; },
     ownerList(pin) {
       owner(pin);
@@ -171,18 +174,21 @@ function makeCore(db) {
       db.setCfg(c); return c.services;
     },
     ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); db.setCfg(c); return c.services; },
-    ownerAddUpdate(pin, u) {
+    ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
       const c = db.cfg(); const en = T(u.en, 300) || E('MSG');
-      c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20);
+      const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
+      if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
+      else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
       db.setCfg(c); return c.updates;
     },
+    ownerAddUpdate(pin, u) { return api.ownerSaveUpdate(pin, Object.assign({}, u, { id: '' })); },
     ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); db.setCfg(c); return c.updates; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       const c = db.cfg();
       Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
-      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); c.shop.pin = String(s.newPin); }
+      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); }
       db.setCfg(c); return pubShop();
     },
     /* Runs daily: deletes documents 30 days after a job is completed. The approval copy and signature are kept. */
@@ -198,4 +204,5 @@ function makeCore(db) {
       return n;
     }
   };
+  return api;
 }

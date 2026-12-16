@@ -15,7 +15,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 
 /* ---------- server calls ---------- */
 const ERR = {
-  PIN: ['Wrong PIN', 'गलत PIN'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
+  PIN: ['Wrong PIN', 'गलत PIN'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
   NOTFOUND: ['No request found with this ID and mobile.', 'इस संख्या और मोबाइल से कोई आवेदन नहीं मिला।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
@@ -176,6 +176,9 @@ function ackHtml(r) {
 
 /* ---------- owner views ---------- */
 function vLogin() {
+  const st = ui.ost || { isOwner: true, hasPin: true };
+  if (!st.isOwner) return `<section class="band"><div class="wrap" style="max-width:520px"><div class="card"><h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p>${L('For safety, owner tools open only from the private owner link, while signed in to the shop\'s Google account. Nobody else can open them, even if they know the PIN.', 'सुरक्षा के लिए संचालक टूल केवल निजी संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर खुलते हैं। PIN पता होने पर भी कोई और इन्हें नहीं खोल सकता।')}</p></div></div></section>`;
+  if (!st.hasPin) return `<section class="band"><div class="wrap" style="max-width:420px"><div class="card"><h2>${L('Set your owner PIN', 'अपना संचालक PIN बनाएँ')}</h2><p class="muted small">${L('First time only. 6 to 10 digits. It is stored in coded (hashed) form and is never shown to anyone.', 'केवल पहली बार। 6 से 10 अंक। यह कोड (hash) के रूप में रखा जाता है और किसी को नहीं दिखता।')}</p><label for="np1">${L('New PIN', 'नया PIN')}</label><input id="np1" type="password" inputmode="numeric" autocomplete="new-password"><label for="np2">${L('Type it again', 'फिर से लिखें')}</label><input id="np2" type="password" inputmode="numeric" autocomplete="new-password"><p></p><button class="pri" data-act="setPin" style="width:100%">${L('Save PIN', 'PIN सेव करें')}</button></div></div></section>`;
   return `<section class="band"><div class="wrap" style="max-width:420px"><div class="card"><h2>${L('Owner login', 'संचालक लॉगिन')}</h2><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off">${DEMO ? `<p class="muted small" style="margin-top:6px">${L('Demo PIN is 123456.', 'डेमो PIN 123456 है।')}</p>` : ''}<p></p><button class="pri" data-act="login" style="width:100%">${L('Open dashboard', 'डैशबोर्ड खोलें')}</button></div></div></section>`;
 }
 const onav = () => `<div class="row" style="margin-bottom:16px">${[['reqs', 'Requests', 'आवेदन'], ['services', 'Services', 'सेवाएँ'], ['updates', 'Updates', 'सूचनाएँ'], ['settings', 'Settings', 'सेटिंग्स']].map(([v, e, h]) => `<button class="sm ${ui.view === v || (v === 'reqs' && ui.view === 'oreq') || (v === 'services' && ui.view === 'osvc') ? 'pri' : ''}" data-act="ov" data-arg="${v}">${L(e, h)}</button>`).join('')}<button class="sm" data-act="logout" style="margin-left:auto">${L('Log out', 'लॉग आउट')}</button></div>`;
@@ -240,8 +243,9 @@ function vOSvc() {
   <p></p><div class="row"><button class="pri" data-act="saveSvc" data-arg="${esc(s.id)}">${L('Save', 'सेव करें')}</button>${s.id ? `<button class="bad" data-act="delSvc" data-arg="${esc(s.id)}">${L('Delete', 'हटाएँ')}</button>` : ''}</div></div></div></section>`;
 }
 function vUpdates() {
-  return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${L('Post an update', 'सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.', 'ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen"></textarea><label for="uhi">हिंदी (${L('optional', 'वैकल्पिक')})</label><textarea id="uhi"></textarea><p></p><button class="pri" data-act="addUp">${L('Post', 'डालें')}</button></div>
-  <div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div></div></div></section>`;
+  const eu = ui.editUp ? O.cfg.updates.find(u => String(u.id) === String(ui.editUp)) : null;
+  return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${ui.editUp ? L('Edit update', 'सूचना बदलें') : L('Post an update', 'सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.', 'ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu ? eu.en : '')}</textarea><label for="uhi">हिंदी (${L('optional', 'वैकल्पिक')})</label><textarea id="uhi">${esc(eu ? eu.hi : '')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu ? L('Save changes', 'बदलाव सेव करें') : L('Post', 'डालें')}</button>${eu ? `<button data-act="cancelUp">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>
+  <div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div></div></div></section>`;
 }
 function vSettings() {
   const sh = O.cfg.shop;
@@ -283,10 +287,11 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 const val = id => ($('#' + id)?.value || '').trim();
 const remember = r => { ui.mine = [{ id: r.id, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin)]); O = { list, cfg }; };
-const ownerErr = e => { if (fail(e) === 'PIN') { ui.pin = ''; O = null; render(); } };
+const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
-  role: a => { ui.role = a; go(a === 'owner' ? 'reqs' : 'home'); },
+  role: async a => { ui.role = a; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
+  setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; ui.pin = a; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
   open: async a => { const [id, m] = a.split('|'); try { R = await call('getRequest', id, m); RM = m; pending = {}; remember(R); go('track'); } catch (e) { fail(e); } },
@@ -330,7 +335,7 @@ const A = {
   closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
 
   login: async () => { const p = val('pin'); if (!p) return; try { await call('ownerLogin', p); ui.pin = p; await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { ui.pin = ''; O = null; OR = null; go('reqs'); },
+  logout: () => { ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => { if (a === 'reqs') { try { await loadOwner(); } catch (e) { return ownerErr(e); } } go(a); },
   filter: a => { ui.filter = a; render(); },
@@ -358,7 +363,9 @@ const A = {
     try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); P = await call('getPublic'); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); P = await call('getPublic'); go('services'); } catch (e) { ownerErr(e); } },
-  addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerAddUpdate', ui.pin, { date: today(), en, hi: val('uhi') }); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
+  addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
+  editUp: a => { ui.editUp = a; render(); window.scrollTo(0, 0); },
+  cancelUp: () => { ui.editUp = null; render(); },
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
     const np = val('gpin'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT));

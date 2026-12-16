@@ -2,12 +2,15 @@
    Documents go to a private Google Drive folder, requests to a Google Sheet, both in the shop's own Google account.
    Business logic is in Core.gs. */
 
-// 1. Change this to your own 6 to 10 digit PIN BEFORE running setup(). You can change it later in Owner > Settings.
-const FIRST_PIN = '000000';
+/* Owner security (no PIN is ever written in this code):
+   - Owner tools work only when the visitor is signed in to the SAME Google account that owns this script
+     (use the separate "owner link" deployment with access "Only myself").
+   - The owner also needs a PIN. It is set the first time on the owner page and stored only as a salted hash
+     in Script Properties. It is never sent to the browser and never stored in the Sheet.
+   - 5 wrong PINs lock owner login for 15 minutes. */
 
-// 2. Run this once from the editor (select "setup" and press Run).
+// Run this once from the editor (select "setup" and press Run).
 function setup() {
-  if (!/^\d{6,10}$/.test(FIRST_PIN) || FIRST_PIN === '000000') throw new Error('Set FIRST_PIN at the top of Code.gs to your own 6 to 10 digit PIN first.');
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('SHEET')) return 'Already set up.';
   const root = DriveApp.createFolder('eMitra portal data (private)');
@@ -20,13 +23,13 @@ function setup() {
   const cf = ss.insertSheet('Config');
   cf.getRange('A1').setValue(JSON.stringify({
     next: 1001,
-    shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: FIRST_PIN },
+    shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '' },
     services: seedServices(), updates: []
   }));
   props.setProperties({ SHEET: ss.getId(), ROOT: root.getId() });
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('purgeOld').timeBased().everyDays(1).atHour(3).create();
-  return 'Done. Now Deploy > New deployment > Web app.';
+  return 'Done. Now create the two web app deployments (see SETUP.md).';
 }
 
 function doGet() {
@@ -70,9 +73,15 @@ function gdb_() {
     now: () => Date.now(),
     // 5 wrong owner PINs lock owner login for 15 minutes
     locked: () => Number(cache.get('pinFails') || 0) >= 5,
-    fail: () => cache.put('pinFails', String(Number(cache.get('pinFails') || 0) + 1), 900)
+    fail: () => cache.put('pinFails', String(Number(cache.get('pinFails') || 0) + 1), 900),
+    isOwner: () => { const a = Session.getActiveUser().getEmail(); return !!a && a === Session.getEffectiveUser().getEmail(); },
+    hasPin: () => !!props.getProperty('PIN_HASH'),
+    checkPin: p => { const salt = props.getProperty('PIN_SALT'), h = props.getProperty('PIN_HASH'); return !!h && sha_(salt + ':' + p) === h; },
+    setPin: p => { const salt = Utilities.getUuid(); props.setProperties({ PIN_SALT: salt, PIN_HASH: sha_(salt + ':' + p) }); cache.remove('pinFails'); }
   };
 }
+
+function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
 function run_(fn, args) {
   const lock = LockService.getScriptLock();
@@ -90,6 +99,8 @@ function custResend(id, m, d) { return run_('custResend', [id, m, d]); }
 function custIssue(id, m, t) { return run_('custIssue', [id, m, t]); }
 function custSign(id, m, p) { return run_('custSign', [id, m, p]); }
 function custPaid(id, m, u) { return run_('custPaid', [id, m, u]); }
+function ownerStatus() { return run_('ownerStatus', []); }
+function ownerSetPin(pin) { return run_('ownerSetPin', [pin]); }
 function ownerLogin(pin) { return run_('ownerLogin', [pin]); }
 function ownerList(pin) { return run_('ownerList', [pin]); }
 function ownerCfg(pin) { return run_('ownerCfg', [pin]); }
@@ -99,6 +110,7 @@ function ownerAct(pin, id, a, p) { return run_('ownerAct', [pin, id, a, p]); }
 function ownerSaveService(pin, s) { return run_('ownerSaveService', [pin, s]); }
 function ownerDelService(pin, s) { return run_('ownerDelService', [pin, s]); }
 function ownerAddUpdate(pin, u) { return run_('ownerAddUpdate', [pin, u]); }
+function ownerSaveUpdate(pin, u) { return run_('ownerSaveUpdate', [pin, u]); }
 function ownerDelUpdate(pin, u) { return run_('ownerDelUpdate', [pin, u]); }
 function ownerSaveShop(pin, s) { return run_('ownerSaveShop', [pin, s]); }
 function purgeOld() { return run_('purgeOld', []); }
