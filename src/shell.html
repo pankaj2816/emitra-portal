@@ -136,6 +136,9 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .go{font-size:28px;color:var(--mut);line-height:1}
 .trackcard{max-width:760px}
 .row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px}
+.row4{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px}@media(max-width:760px){.row4{grid-template-columns:minmax(0,1fr)}}
+.mine{position:relative}.mine .svc{width:100%;padding-right:52px}.mine .go{display:none}.mine .forget{position:absolute;right:12px;top:50%;transform:translateY(-50%);padding:4px 8px;min-height:0}
+#toast{bottom:20px}@media(max-width:760px){#toast{bottom:84px}body.hasbar #toast{bottom:146px}}
 @media(max-width:640px){.row3{grid-template-columns:minmax(0,1fr)}}
 .narrow{max-width:780px}
 .svchead{background:var(--rani);color:#fff;padding-bottom:24px}
@@ -221,7 +224,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <footer><div class="wrap"><span id="foot">Mohit Cyber Cafe · eMitra Kendra</span><span id="footnote"></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<!--QR-->
 <!--MOCK-->
 <script>
 <!--APP-->

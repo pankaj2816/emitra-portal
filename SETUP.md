@@ -31,6 +31,15 @@ The site already does this on its own:
 - The PIN is asked once, then the login **ends by itself after 15 minutes without use**.
 - **5 wrong PINs** block owner login for 15 minutes.
 - Every login, wrong PIN and change is written to **Owner activity** (Owner → Settings) and to the "Owner log" tab of the Sheet.
+- Changing the PIN (Settings) needs the **current PIN**, and logs out every other device that was logged in.
+- While Mohit is typing a long form, the login stays alive. Unsaved form details are also kept in that browser until they are saved.
+
+## Customer privacy
+
+- When a customer sends documents, they get a **request ID and a 6-digit code**. To see their request they need the ID, their mobile number and this code. The code is also shown to Mohit on the request page, and is included in the WhatsApp message he sends from there.
+- After 8 wrong tries for one request ID, that request is locked for an hour.
+- Only photos (JPG, PNG) and PDF files are accepted.
+- 30 days after a job is completed, the documents, the signature picture and the filled form details are deleted. The request ID, name, mobile, dates and the approval code stay as a record.
 
 Please do these once:
 1. Turn on **2-Step Verification** for the shop's Google account: myaccount.google.com → Security → 2-Step Verification. Then nobody can open the Google account (or the owner page) without Mohit's phone.
@@ -46,6 +55,8 @@ Please do these once:
 - **Why it is safe:** the owner tools work only for the shop's own Google account. Even someone who knows the PIN cannot log in from another account. The PIN itself is never written in the code, the Sheet or the web page. Only a coded (hashed) copy is kept in Script Properties.
 - 5 wrong PIN tries lock owner login for 15 minutes.
 - PDFs up to 1.5 MB are accepted. Photos are made smaller automatically.
+- The page cannot be shown inside another website (safety against click-jacking). If you later want to put it inside your own website on purpose, tell me and I'll change one line in Code.gs.
+- If a customer's payment does not reach your account, open the request and press **Payment not received**. The customer sees a message and can pay again.
 - Google shows a small line at the top: "This application was created by a Google Apps Script user". That is normal. It can go away later if you connect your own domain.
 
 ---
@@ -71,6 +82,8 @@ Please do these once:
 7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 10 अंक)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
 8. **ग्राहक लिंक** ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
 
-**सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें।
+**सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें। PIN बदलने के लिए मौजूदा PIN चाहिए, और बदलते ही बाकी सभी डिवाइस से लॉग आउट हो जाता है।
+
+**ग्राहक की गोपनीयता:** दस्तावेज़ भेजने पर ग्राहक को **आवेदन संख्या और 6 अंकों का कोड** मिलता है। आवेदन देखने के लिए संख्या, मोबाइल नंबर और कोड तीनों चाहिए। कोड मोहित को आवेदन पेज पर दिखता है और वहाँ से भेजे WhatsApp संदेश में भी जाता है। एक आवेदन पर 8 बार गलत कोशिश होने पर वह एक घंटे के लिए बंद हो जाता है। केवल फोटो (JPG, PNG) और PDF स्वीकार होते हैं। काम पूरा होने के 30 दिन बाद दस्तावेज़, साइन की फोटो और फॉर्म की जानकारी हट जाती है। भुगतान खाते में न आए तो आवेदन खोलकर **भुगतान नहीं मिला** दबाएँ। ग्राहक को संदेश दिखेगा और वह फिर से भुगतान कर सकेगा।
 
 **ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।

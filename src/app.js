@@ -16,12 +16,18 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 /* ---------- server calls ---------- */
 const ERR = {
   PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
-  NOTFOUND: ['No request found with this ID and mobile.', 'इस संख्या और मोबाइल से कोई आवेदन नहीं मिला।'],
+  NOTFOUND: ['No request found. Check the request ID, mobile number and 6-digit code.', 'आवेदन नहीं मिला। आवेदन संख्या, मोबाइल नंबर और 6 अंकों का कोड जाँचें।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
   BIG: ['File too large.', 'फ़ाइल बहुत बड़ी है।'], STATE: ['This request has changed. Refreshing.', 'आवेदन बदल गया है। फिर से लोड हो रहा है।'],
   FULL: ['Demo storage is full in this browser. Use Owner > Settings > Reset demo.', 'इस ब्राउज़र में डेमो स्टोरेज भर गया।'],
-  PINFMT: ['PIN must be 6 to 10 digits.', 'PIN 6 से 10 अंकों का होना चाहिए।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
+  PINFMT: ['PIN must be 6 to 10 digits.', 'PIN 6 से 10 अंकों का होना चाहिए।'], CURPIN: ['Current PIN is wrong. PIN not changed.', 'मौजूदा PIN गलत है। PIN नहीं बदला।'],
+  TRIES: ['Too many wrong tries for this request. Please wait an hour or contact the shop.', 'इस आवेदन के लिए बहुत बार गलत जानकारी डाली गई। एक घंटे बाद कोशिश करें या दुकान से संपर्क करें।'],
+  FILE: ['Only photos (JPG, PNG) or PDF files can be uploaded.', 'केवल फोटो (JPG, PNG) या PDF फ़ाइल ही अपलोड हो सकती है।'],
+  SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
+  UTR: ['Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।'], MSG: ['Please write a message first.', 'पहले संदेश लिखें।'],
+  PAY: ['Confirm the payment first.', 'पहले भुगतान की पुष्टि करें।'], SERVICE: ['This service is not available right now. Please contact the shop.', 'यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+  NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
 const call = (fn, ...a) => new Promise((res, rej) => {
@@ -37,6 +43,7 @@ const fail = e => { const m = String(e && e.message || e); const k = Object.keys
 let P = null;    // public: shop, services, updates
 let R = null;    // customer's open request
 let RM = '';     // its mobile
+let RK = '';     // its 6-digit access code
 let O = null;    // owner: list + cfg
 let OR = null;   // owner's open request
 let pending = {};
@@ -54,10 +61,11 @@ const CONSENT_UP = ['My documents will be used only for this form and deleted 30
 /* ---------- files ---------- */
 const rawRead = f => new Promise((res, rej) => { if (f.size > 1.5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
 const readFile = f => new Promise((res, rej) => {
-  if (!/^image\//.test(f.type)) return rawRead(f).then(res, rej);
+  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }), rej);
+  if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
   const u = URL.createObjectURL(f), img = new Image();
   img.onload = () => { const m = 1400, s = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res({ name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: c.toDataURL('image/jpeg', .72) }); };
-  img.onerror = () => { URL.revokeObjectURL(u); rawRead(f).then(res, rej); }; img.src = u;
+  img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('FILE')); }; img.src = u;
 });
 function showFile(f, title, url) {
   if (!f || !f.data) return toast(L('This file was deleted.', 'यह फ़ाइल हटा दी गई है।'));
@@ -141,12 +149,13 @@ function vHome() {
   </div>${heroArt}</div></section>
   ${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
   <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
-  ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button>`).join('')}</div></div></section>` : ''}
+  ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<div class="mine"><button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}|${esc(m.key || '')}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button><button class="sm quiet forget" data-act="forget" data-arg="${esc(m.id)}" aria-label="${L('Remove from this device', 'इस डिवाइस से हटाएँ')}">✕</button></div>`).join('')}</div><p class="small muted" style="margin:10px 0 0">${L('Saved on this device only. On a shared or shop computer, remove them when you are done.', 'केवल इसी डिवाइस पर सेव है। साझा या दुकान के कंप्यूटर पर काम के बाद हटा दें।')} <button class="sm quiet" data-act="forget" data-arg="">${L('Remove all', 'सब हटाएँ')}</button></p></div></section>` : ''}
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2>
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
-  <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID we gave you and your mobile number.', 'हमारी दी हुई आवेदन संख्या और अपना मोबाइल नंबर डालें।')}</p>
-  <div class="row3"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: try MC-1003 with 9000000001', 'डेमो: MC-1003 और 9000000001 आज़माएँ')}</p>` : ''}</div></div></section>`;
+  <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.', 'आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
+  <div class="row4"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><input id="tkey" inputmode="numeric" maxlength="6" placeholder="${L('6-digit code', '6 अंकों का कोड')}" autocomplete="off"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
+  <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)', 'इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.', 'डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>` : ''}</div></div></section>`;
 }
 const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
 /* search: English, Hindi, common spellings and partial words */
@@ -204,7 +213,7 @@ function timeline(r) {
 }
 function vTrack() {
   const r = R; if (!r) return vHome();
-  const s = svcById(r.svc);
+  const s = { docs: r.svcDocs || (svcById(r.svc) || { docs: [] }).docs };
   let main = '';
   if (r.status === 'correction') {
     main = `<div class="card"><h3>${L('Please correct', 'कृपया सुधार करें')}</h3><div class="note bad">${esc(r.msg)}</div>${s ? docRows(s, true) : ''}<p></p><button class="pri big" data-act="resend">${L('Send again', 'फिर से भेजें')}</button></div>`;
@@ -218,7 +227,7 @@ function vTrack() {
     <p></p><div class="row"><button class="pri big" data-act="sign">${ic('pen')}${L('Approve and sign', 'स्वीकार करें और साइन करें')}</button><button class="bad" data-act="issue">${L('Something is wrong', 'कुछ गलत है')}</button></div>
     <div id="issueBox" hidden><label for="itext">${L('What should we change?', 'क्या बदलना है?')}</label><textarea id="itext"></textarea><p></p><button data-act="sendIssue">${L('Send to shop', 'दुकान को भेजें')}</button></div></div>`;
   } else if (r.status === 'signed') {
-    main = payCard(r);
+    main = (r.payBad ? `<div class="note bad"><b>${L('The shop could not find your payment', 'दुकान को आपका भुगतान नहीं मिला')}</b> (UTR ${esc(r.payBad.utr)})${r.payBad.why ? ': ' + esc(r.payBad.why) : ''}. ${L('Please check the UTR and try again, or contact the shop.', 'कृपया UTR जाँचकर फिर से भेजें, या दुकान से संपर्क करें।')}</div>` : '') + payCard(r);
   } else if (r.status === 'paid') {
     main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
@@ -226,7 +235,7 @@ function vTrack() {
   }
   return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r.status)}</div>
-  <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}</p></div>
+  <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}${RK ? ` · ${L('Code', 'कोड')} <b>${esc(RK)}</b>` : ''}</p></div>
   <div class="nextbox ${nextTone(r.status)}">${esc(L(...(r.status === 'paid' && r.pay && r.pay.ok ? ['Payment confirmed. We are submitting your form now.', 'भुगतान की पुष्टि हो गई। हम आपका फॉर्म जमा कर रहे हैं।'] : NEXT_C[r.status])))}</div>
   ${main}
   <div class="card"><h3>${L('Progress', 'प्रगति')}</h3>${timeline(r)}</div>
@@ -248,6 +257,7 @@ function payCard(r) {
   let qr = '';
   if (upi && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(link); q.make(); qr = `<div class="qr">${q.createSvgTag(5, 2)}</div>`; } catch (e) {} }
   if (!qr) qr = `<div class="qrph">${upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
+  if (!upi) return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.', 'कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone || '').trim() ? `<p class="small muted">${L('Shop phone', 'दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>` : ''}</div>`;
   return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi ? `<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app', 'UPI ऐप खोलें')}</a>` : ''}</div>
   <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
   <label for="utr">${L('UTR / transaction number (12 digits)', 'UTR / ट्रांज़ैक्शन नंबर (12 अंक)')}</label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid', 'मैंने भुगतान कर दिया')}</button>
@@ -302,7 +312,7 @@ function vReqs() {
 function vOReq() {
   const r = OR; if (!r) return vReqs();
   const s = svcById(r.svc) || { fields: [] };
-  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}`)}`;
+  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}${r.key ? ', ' + L('code', 'कोड') + ' ' + r.key : ''}`)}`;
   const editable = ['new', 'review', 'correction', 'preview'].includes(r.status);
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
@@ -317,7 +327,8 @@ function vOReq() {
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok;
     act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>UTR: <b>${esc(r.pay.utr)}</b> · ${esc(fmt(r.pay.at))}</p>${ok ? '' : `<p class="muted small">${L('Check this UTR in your bank or UPI app before confirming.', 'पुष्टि से पहले यह UTR अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
-    <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
+    <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
+    ${r.pay && !ok ? `<div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="payBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>` : ''}${r.payBad && !r.pay ? `<p class="small muted">${L('Last UTR was rejected', 'पिछला UTR अस्वीकार किया')}: ${esc(r.payBad.utr)}</p>` : ''}
     <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
   }
   if (r.status === 'submitted' || r.status === 'done') {
@@ -329,7 +340,7 @@ function vOReq() {
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({ id: r.svc }))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r.status)}</div>
   <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
   <div class="odet"><div class="omainc">
-  <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
+  <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key ? `<tr><td>${L('Customer code', 'ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>` : ''}${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
   <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `<div class="thumbs">${r.docs.map(d => fileTile(d, 'ofile', d.id)).join('')}</div>`}</div>
   ${!editable && Object.keys(r.form || {}).length ? `<div class="card"><h3>${L('Form details sent', 'भेजी गई फॉर्म जानकारी')}</h3>${formTable(r.form)}</div>` : ''}
   ${r.sign ? `<div class="card"><h3>${L('Customer signature', 'ग्राहक के हस्ताक्षर')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="small muted">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))} · ${L('ticked the confirmation box', 'पुष्टि बॉक्स पर टिक किया')}</p><div class="row">${r.ack ? `<button class="pri sm" data-act="viewAck">${L('Approval copy', 'स्वीकृति कॉपी')}</button>` : ''}${['signed', 'paid'].includes(r.status) ? `<button class="sm bad" data-act="reopen">${L('Reopen for changes', 'बदलाव के लिए खोलें')}</button>` : ''}</div><div id="reopenBox" hidden><label for="rreason">${L('Reason (customer will see this and must sign again)', 'कारण (ग्राहक देखेगा और दोबारा साइन करना होगा)')}</label><input id="rreason"><p></p><button class="bad" data-act="oact" data-arg="reopen">${L('Cancel this approval and edit', 'यह स्वीकृति रद्द करें और बदलें')}</button></div></div>` : ''}
@@ -364,7 +375,7 @@ function vSettings() {
   const f = (id, k, lab, extra = '') => `<label for="${id}">${lab}</label><input id="${id}" value="${esc(sh[k])}" ${extra}>`;
   return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${L('Shop', 'दुकान')}</h3>${f('gname', 'name', L('Shop name', 'दुकान का नाम'))}${f('gsub', 'sub', L('Second line', 'दूसरी लाइन'))}${f('gaddr', 'addr', L('Address', 'पता'))}${f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"')}</div>
   <div class="card"><h3>${L('Payments and login', 'भुगतान और लॉगिन')}</h3>${f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"')}<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
-  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits">
+  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" inputmode="numeric" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>
   <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
   <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
   <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
@@ -382,8 +393,16 @@ function render() {
   document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
   document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
   sigPad = null; const c = $('#sig'); if (c) sigPad = pad(c);
+  if (ui.role === 'owner' && ui.view === 'oreq') applyDraft();
 }
-const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); render(); window.scrollTo(0, 0); };
+// re-draw the page but keep what the person already typed or ticked (used after adding a photo or signature)
+function renderKeep() {
+  const keep = {}; document.querySelectorAll('#app input[id], #app textarea[id], #app select[id]').forEach(i => { if (i.type !== 'file') keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+  const y = window.scrollY; render();
+  for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
+  window.scrollTo(0, y);
+}
+const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); };
 function pad(c) {
   const x = c.getContext('2d'); let d = false, has = false;
   const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
@@ -400,7 +419,7 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
-const remember = r => { ui.mine = [{ id: r.id, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
+const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin)]); O = { list, cfg }; };
 const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
@@ -409,9 +428,10 @@ const A = {
   setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
-  open: async a => { const [id, m] = a.split('|'); try { R = await call('getRequest', id, m); RM = m; pending = {}; remember(R); go('track'); } catch (e) { fail(e); } },
-  refresh: async () => { try { R = await call('getRequest', R.id, RM); render(); } catch (e) { fail(e); } },
-  track: () => { const id = val('tid').toUpperCase().replace(/\s/g, ''), m = val('tmob'); if (!id || !m) return toast(L(...ERR.NOTFOUND)); A.open(id + '|' + m); },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); go('track'); } catch (e) { fail(e); } },
+  refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
+  track: () => { const id = val('tid').toUpperCase().replace(/\s/g, ''), m = val('tmob'), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
+  forget: a => { ui.mine = a ? ui.mine.filter(m => m.id !== a) : []; saveUi(); render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
   submitReq: async (a, b) => {
     const s = P.services.find(x => x.id === ui.svc), n = val('cn'), m = val('cm');
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
@@ -420,31 +440,31 @@ const A = {
     b.disabled = true; b.textContent = L('Sending…', 'भेज रहे हैं…');
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
-      const { id } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs });
-      R = await call('getRequest', id, m); RM = m; remember(R); pending = {}; go('track');
-      openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p style="margin-top:12px">${L('Save this ID. We will check your documents and prepare the form. Come back here to check and sign it.', 'यह संख्या सँभाल कर रखें। हम दस्तावेज़ जाँचकर फॉर्म तैयार करेंगे। फिर यहीं आकर जाँचें और साइन करें।')}</p>`);
+      const { id, key } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs });
+      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; go('track');
+      openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
     } catch (e) { fail(e); b.disabled = false; b.textContent = L('Send documents', 'दस्तावेज़ भेजें'); }
   },
   resend: async () => {
-    const s = svcById(R.svc); const docs = Object.keys(pending).map(i => ({ ...pending[i], label: s.docs[i].en }));
+    const sd = R.svcDocs || (svcById(R.svc) || { docs: [] }).docs; const docs = Object.keys(pending).filter(i => sd[i]).map(i => ({ ...pending[i], label: sd[i].en }));
     if (!docs.length) return toast(L('Upload the corrected document first.', 'पहले सही दस्तावेज़ अपलोड करें।'));
-    try { R = await call('custResend', R.id, RM, docs); pending = {}; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
+    try { R = await call('custResend', R.id, RM, RK, docs); pending = {}; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
   },
   clearSig: () => sigPad && sigPad.clear(),
   issue: () => { const b = $('#issueBox'); b.hidden = !b.hidden; },
-  sendIssue: async () => { const t = val('itext'); if (!t) return; try { R = await call('custIssue', R.id, RM, t); render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { fail(e); } },
+  sendIssue: async () => { const t = val('itext'); if (!t) return; try { R = await call('custIssue', R.id, RM, RK, t); render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { fail(e); } },
   sign: async (a, b) => {
     const n = val('sname');
     if (!sigPad || !sigPad.has() || !n || !$('#sok').checked) return toast(L('Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
     b.disabled = true;
-    try { R = await call('custSign', R.id, RM, { name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
+    try { R = await call('custSign', R.id, RM, RK, { name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
     catch (e) { fail(e); b.disabled = false; }
   },
-  paid: async () => { const u = val('utr'); if (!/^\d{12}$/.test(u)) return toast(L('Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।')); try { R = await call('custPaid', R.id, RM, u); render(); } catch (e) { fail(e); } },
-  custFile: async w => { try { const f = await call('getFile', R.id, RM, w); showFile(f); } catch (e) { fail(e); } },
+  paid: async () => { const u = val('utr'); if (!/^\d{12}$/.test(u)) return toast(L('Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।')); try { R = await call('custPaid', R.id, RM, RK, u); render(); } catch (e) { fail(e); } },
+  custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w); showFile(f); } catch (e) { fail(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
   clearDsig: () => mPad && mPad.clear(),
-  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); render(); },
+  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); renderKeep(); },
   viewAck: () => { const r = ui.role === 'owner' ? OR : R; if (r && r.ack) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), ackHtml(r)); },
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
@@ -453,7 +473,7 @@ const A = {
   logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
-  filter: a => { ui.filter = ui.filter === a && a !== 'open' ? 'open' : a; render(); },
+  filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
   findSvc: () => { A.toSvc(); const q = $('#q'); if (q) { q.focus({ preventScroll: true }); } },
@@ -468,14 +488,16 @@ const A = {
     if (a === 'fix' && !p.msg) return toast(L('Write what the customer must fix in the message box.', 'संदेश बॉक्स में लिखें कि ग्राहक को क्या सुधारना है।'));
     if (a === 'submitted') p.appNo = val('appno');
     if (a === 'done') p.msg = val('dmsg');
+    if (a === 'payBad') p.msg = val('pbmsg');
     if (a === 'reopen') { p.why = val('rreason'); if (!p.why) return toast(L('Write a reason', 'कारण लिखें')); }
     b.disabled = true;
     try {
-      OR = await call('ownerAct', ui.pin, OR.id, a, p); render();
+      OR = await call('ownerAct', ui.pin, OR.id, a, p); if (['draft', 'preview', 'fix'].includes(a)) dropDraft(); render();
       toast({ preview: L('Preview sent. Send the customer a WhatsApp so they check it.', 'प्रीव्यू भेज दिया। ग्राहक को WhatsApp कर दें ताकि वे जाँच लें।'), reopen: L('Approval cancelled. Edit the form and send a new preview.', 'स्वीकृति रद्द। फॉर्म बदलें और नया प्रीव्यू भेजें।') }[a] || L('Saved', 'सेव हो गया'));
     } catch (e) { if (ownerErr(e) === 'STATE') A.oreq(OR.id); else b.disabled = false; }
   },
   reopen: () => { const b = $('#reopenBox'); b.hidden = !b.hidden; },
+  payBadBox: () => { const b = $('#payBadBox'); b.hidden = !b.hidden; },
   delReq: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { await call('ownerAct', ui.pin, OR.id, 'delete'); OR = null; await loadOwner(); go('reqs'); } catch (e) { ownerErr(e); } },
   editSvc: a => go('osvc', { svc: a }),
   saveSvc: async a => {
@@ -489,14 +511,29 @@ const A = {
   cancelUp: () => { ui.editUp = null; render(); },
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
-    const np = val('gpin'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT));
-    try { O.cfg.shop = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np }); O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    const np = val('gpin'), cp = val('gcur'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
+    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
 
-let seen = Date.now();
-['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); }, true));
+let seen = Date.now(), lastPing = Date.now();
+// While the owner is busy (typing a long form), tell the server every few minutes so the login does not expire.
+const ping = () => { if (!ui.pin || Date.now() - lastPing < 4 * 60e3) return; lastPing = Date.now(); const ok = () => {}, bad = e => { if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) ownerErr(e); };
+  if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
+['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); ping(); }, true));
+// Unsaved owner form: kept in this browser until it is saved, so nothing is lost if the login runs out.
+const DKEY = 'mcc-odraft';
+const saveDraft = () => { if (ui.view !== 'oreq' || !OR) return; const d = { id: OR.id, f: {}, fee: val('ffee'), msg: val('fmsg') }; document.querySelectorAll('[data-field]').forEach(i => { d.f[i.dataset.field] = i.value; }); try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch (e) {} };
+const dropDraft = () => { try { localStorage.removeItem(DKEY); } catch (e) {} };
+const applyDraft = () => {
+  let d = null; try { d = JSON.parse(localStorage.getItem(DKEY) || 'null'); } catch (e) {}
+  if (!d || !OR || d.id !== OR.id || !$('[data-field]')) return;
+  let changed = false; document.querySelectorAll('[data-field]').forEach(i => { const v = d.f[i.dataset.field]; if (v != null && v !== i.value) { i.value = v; changed = true; } });
+  if ($('#ffee') && d.fee !== '' && d.fee !== $('#ffee').value) { $('#ffee').value = d.fee; changed = true; }
+  if ($('#fmsg') && d.msg && d.msg !== $('#fmsg').value) { $('#fmsg').value = d.msg; changed = true; }
+  if (changed) toast(L('Your unsaved changes were restored. Press Save draft or Send preview.', 'आपके बिना सेव किए बदलाव वापस लाए गए। ड्राफ़्ट सेव करें या प्रीव्यू भेजें।'));
+};
 setInterval(() => { if (ui.pin && Date.now() - seen > 15 * 60e3) { A.logout(); toast(L(...ERR.SESSION)); } }, 30e3);
 document.addEventListener('click', e => {
   if (e.target.id === 'modal') return A.closeModal();
@@ -508,20 +545,21 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click();
   if (e.key === 'Enter' && e.target.id === 'pin') A.login();
   if (e.key === 'Enter' && e.target.id === 'q') { e.preventDefault(); ui.q = e.target.value; $('#sgrid').innerHTML = svcCards(); e.target.blur(); $('#services').scrollIntoView({ behavior: 'smooth' }); }
-  if (e.key === 'Enter' && (e.target.id === 'tid' || e.target.id === 'tmob')) A.track();
+  if (e.key === 'Enter' && ['tid', 'tmob', 'tkey'].includes(e.target.id)) A.track();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { const was = !!ui.q.trim(); ui.q = e.target.value; if (ui.q.trim()) { ui.cat = 'all'; $('#chips').innerHTML = chips(); if (!was) $('#services').scrollIntoView({ behavior: 'smooth' }); } $('#sgrid').innerHTML = svcCards(); }
+  if (e.target.closest && e.target.closest('.actcard') && ui.view === 'oreq') saveDraft();
   if (e.target.id === 'oq') { ui.oq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#oq'); n.focus(); n.setSelectionRange(p, p); }
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
-  let d; try { d = await readFile(t.files[0]); } catch (err) { return toast(L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
-  if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; render(); return; }
+  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
+  if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; renderKeep(); return; }
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
     if (t.id === 'pvf') { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); }
-    try { OR = await call('ownerAct', ui.pin, OR.id, t.id === 'pvf' ? 'previewFile' : 'receipt', p); render(); toast(L('File saved', 'फ़ाइल सेव हो गई')); } catch (err) { ownerErr(err); }
+    try { OR = await call('ownerAct', ui.pin, OR.id, t.id === 'pvf' ? 'previewFile' : 'receipt', p); renderKeep(); toast(L('File saved', 'फ़ाइल सेव हो गई')); } catch (err) { ownerErr(err); }
   }
 });
 

@@ -136,6 +136,9 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .go{font-size:28px;color:var(--mut);line-height:1}
 .trackcard{max-width:760px}
 .row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px}
+.row4{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px}@media(max-width:760px){.row4{grid-template-columns:minmax(0,1fr)}}
+.mine{position:relative}.mine .svc{width:100%;padding-right:52px}.mine .go{display:none}.mine .forget{position:absolute;right:12px;top:50%;transform:translateY(-50%);padding:4px 8px;min-height:0}
+#toast{bottom:20px}@media(max-width:760px){#toast{bottom:84px}body.hasbar #toast{bottom:146px}}
 @media(max-width:640px){.row3{grid-template-columns:minmax(0,1fr)}}
 .narrow{max-width:780px}
 .svchead{background:var(--rani);color:#fff;padding-bottom:24px}
@@ -221,7 +224,11 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 <footer><div class="wrap"><span id="foot">Mohit Cyber Cafe · eMitra Kendra</span><span id="footnote"></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+// Copyright (c) 2009 Kazuhiko Arase
+// Licensed under the MIT license:
+var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1})},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(n*r,o*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)},function(t){"function"==typeof define&&define.amd?define([],t):"object"==typeof exports&&(module.exports=t())}(function(){return qrcode});
+</script>
 <script>
 /* eMitra portal: shared business logic.
    Runs inside Google Apps Script (real site, storage = Google Sheet + Drive)
@@ -246,16 +253,24 @@ function seedServices() {
 }
 
 function makeCore(db) {
-  const KEEP_DAYS = 30;
+  const KEEP_DAYS = 30, MAX_LOOKUP_FAILS = 8;
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
+  const tx = fn => (db.tx ? db.tx(fn) : fn());   // short write lock; file uploads happen outside it
+  let C = null;                                   // config, read once per call
+  const cfg = () => C || (C = db.cfg());
+  const setCfg = c => { db.setCfg(c); C = c; };
   // Owner check happens only here, on the server, on every call: the shop's Google account (real site) + a login session.
-  // The PIN is sent once at login, checked against a hash, and swapped for a session that ends after 15 minutes without use.
   const owner = tok => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''))) E('SESSION'); };
   const au = what => { try { db.audit(what); } catch (e) {} };
-  const cust = (id, mobile) => {
-    const r = db.get(T(id, 20).toUpperCase().replace(/\s/g, ''));
-    if (!r || r.mobile !== T(mobile, 10)) E('NOTFOUND');
+  // Customer access needs request ID + mobile + the 6-digit access code given when the request was sent.
+  // Wrong tries are counted per request ID; after 8 wrong tries that ID is locked for an hour.
+  const cust = (id, mobile, key) => {
+    id = T(id, 20).toUpperCase().replace(/\s/g, '');
+    const k = 'look:' + id;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    const r = db.get(id);
+    if (!r || r.mobile !== T(mobile, 10) || (r.key && r.key !== T(key, 10))) { if (db.bump) db.bump(k); E('NOTFOUND'); }
     return r;
   };
   const mark = (r, s, by) => { r.status = s; r.log.push({ t: db.now(), s, by }); if (s === 'done') r.doneAt = db.now(); };
@@ -263,22 +278,32 @@ function makeCore(db) {
     const h = db.hash(JSON.stringify([r.id, r.svc, r.name, r.mobile, r.form, r.fee, r.preview ? r.preview.name : '', r.sign ? r.sign.name : '', r.sign ? r.sign.at : '', r.sign ? r.sign.img : ''])).slice(0, 12).toUpperCase();
     return h.slice(0, 4) + '-' + h.slice(4, 8) + '-' + h.slice(8, 12);
   };
-  const files = (r, list) => (list || []).slice(0, 12).map(d => {
-    if (!d || !/^data:[\w.+-]+\/[\w.+-]+;base64,/.test(d.data || '')) E('FILE');
+  // Only photos (JPEG, PNG) and PDF are accepted
+  const OKTYPE = /^data:(image\/jpeg|image\/png|application\/pdf);base64,[A-Za-z0-9+/=]+$/;
+  const checkFiles = list => (list || []).slice(0, 12).map(d => {
+    if (!d || !OKTYPE.test(d.data || '')) E('FILE');
     if (d.data.length > 2.2e6) E('BIG');
-    const name = T(d.name, 120), type = T(d.type, 80);
-    return { label: T(d.label, 120), name, type, id: db.saveFile(r.id, name, type, d.data) };
+    return d;
   });
-  const svcName = id => { const s = db.cfg().services.find(x => x.id === id); return s ? { en: s.en, hi: s.hi } : { en: id, hi: '' }; };
-  const pubShop = () => { const s = db.cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi }; };
+  const saveFiles = (rid, list) => checkFiles(list).map(d => {
+    const type = d.data.slice(5, d.data.indexOf(';')), name = T(d.name, 120).replace(/[\\/:*?"<>|]/g, '_') || 'file';
+    return { label: T(d.label, 120), name, type, id: db.saveFile(rid, name, type, d.data) };
+  });
+  const drop = list => (list || []).forEach(f => { if (f && f.id && db.dropFile) db.dropFile(f.id); });
+  // read-modify-write one request under the lock
+  const mut = (id, fn) => tx(() => { const r = db.get(id) || E('NOTFOUND'); const out = fn(r); db.put(r); return out; });
+  const svcOf = id => cfg().services.find(x => x.id === id);
+  const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
+  const svcDocs = r => { const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
+  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi }; };
   const forCustomer = r => ({
-    id: r.id, svc: r.svc, svcName: svcName(r.svc), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
+    id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
     form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
     sigImg: r.sign && r.sign.img ? db.readFile(r.sign.img).data : '',
-    ack: r.ack, ackOk: !!r.ack && code(r) === r.ack.code, pay: r.pay,
+    ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
   const forOwner = r => Object.assign(forCustomer(r), {
@@ -287,61 +312,81 @@ function makeCore(db) {
     preview: r.preview ? Object.assign({ url: db.fileUrl(r.preview.id) }, r.preview) : null,
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null
   });
+  const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
-    getPublic() { const c = db.cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5) }; },
+    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5) }; },
 
     createRequest(p) {
       p = p || {};
-      const s = db.cfg().services.find(x => x.id === p.svc && x.active) || E('SERVICE');
+      const s = cfg().services.find(x => x.id === p.svc && x.active) || E('SERVICE');
       const name = T(p.name, 80), mobile = T(p.mobile, 10);
       if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
       if (!p.consent) E('CONSENT');
-      const r = { id: db.nextId(), svc: s.id, name, mobile, note: T(p.note, 500), consent: { text: T(p.consentText, 400), at: db.now() },
+      // check everything before saving any file
+      const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
+      if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
+      const id = tx(() => db.nextId());
+      const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), consent: { text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: Number(s.fee) || 0, form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
-      r.docs = files(r, p.docs);
-      if (r.docs.length < s.docs.filter(d => !d.opt).length) E('DOCS');
+      r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
-      db.put(r);
-      return { id: r.id };
+      tx(() => db.put(r));
+      return { id: r.id, key: r.key };
     },
-    getRequest(id, m) { return forCustomer(cust(id, m)); },
-    getFile(id, m, which) {
-      const r = cust(id, m), f = which === 'receipt' ? r.receipt : r.preview;
-      if (!f) E('NOTFOUND');
+    getRequest(id, m, k) { return forCustomer(cust(id, m, k)); },
+    getFile(id, m, k, which) {
+      const r = cust(id, m, k), f = which === 'receipt' ? r.receipt : r.preview;
+      if (!f || !f.id) E('NOTFOUND');
       return Object.assign({ name: f.name }, db.readFile(f.id));
     },
-    custResend(id, m, docs) {
-      const r = cust(id, m); if (r.status !== 'correction') E('STATE');
-      files(r, docs).forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) r.docs[j] = d; else r.docs.push(d); });
-      r.msg = ''; mark(r, 'new', 'customer'); db.put(r); return forCustomer(r);
+    custResend(id, m, k, docs) {
+      const r0 = cust(id, m, k); if (r0.status !== 'correction') E('STATE');
+      const saved = saveFiles(r0.id, docs);
+      if (!saved.length) E('DOCS');
+      try {
+        return forCustomer(mut(r0.id, r => {
+          if (r.status !== 'correction') E('STATE');
+          saved.forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) { drop([r.docs[j]]); r.docs[j] = d; } else r.docs.push(d); });
+          r.msg = ''; mark(r, 'new', 'customer'); return r;
+        }));
+      } catch (e) { drop(saved); throw e; }
     },
-    custIssue(id, m, text) {
-      const r = cust(id, m); if (r.status !== 'preview') E('STATE');
-      const t = T(text, 500) || E('MSG');
-      r.note = (r.note ? r.note + '\n' : '') + 'Customer asked to change: ' + t;
-      mark(r, 'review', 'customer'); db.put(r); return forCustomer(r);
+    custIssue(id, m, k, text) {
+      const r0 = cust(id, m, k), t = T(text, 500) || E('MSG');
+      return forCustomer(mut(r0.id, r => {
+        if (r.status !== 'preview') E('STATE');
+        r.note = (r.note ? r.note + '\n' : '') + 'Customer asked to change: ' + t;
+        mark(r, 'review', 'customer'); return r;
+      }));
     },
-    custSign(id, m, p) {
-      const r = cust(id, m); if (r.status !== 'preview') E('STATE');
+    custSign(id, m, k, p) {
+      const r0 = cust(id, m, k); if (r0.status !== 'preview') E('STATE');
       p = p || {};
       const n = T(p.name, 80);
-      if (!n || !p.ok || !/^data:image\/(png|jpeg);base64,/.test(p.img || '') || p.img.length > 6e5) E('SIGN');
-      const at = db.now();
-      r.sign = { name: n, at, img: db.saveFile('approvals', r.id + '-' + at + '.png', 'image/png', p.img) };
-      r.ack = { code: '', id: r.id, svcName: svcName(r.svc), name: r.name, mobile: r.mobile, form: JSON.parse(JSON.stringify(r.form)), fee: r.fee,
-        preview: r.preview ? r.preview.name : '', consent: T(p.consentText, 400), signName: n, at, shop: db.cfg().shop.name };
-      r.ack.code = code(r);
-      mark(r, 'signed', 'customer');
-      if (r.pay) mark(r, 'paid', 'customer');
-      db.put(r); return forCustomer(r);
+      if (!n || !p.ok || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.img || '') || p.img.length > 6e5) E('SIGN');
+      const at = db.now(), img = db.saveFile('approvals', r0.id + '-' + at + '.png', 'image/png', p.img);
+      try {
+        return forCustomer(mut(r0.id, r => {
+          if (r.status !== 'preview') E('STATE');
+          r.sign = { name: n, at, img };
+          r.ack = { code: '', id: r.id, svcName: svcName(r), name: r.name, mobile: r.mobile, form: JSON.parse(JSON.stringify(r.form)), fee: r.fee,
+            preview: r.preview ? r.preview.name : '', consent: T(p.consentText, 400), signName: n, at, shop: cfg().shop.name };
+          r.ack.code = code(r);
+          mark(r, 'signed', 'customer');
+          return r;
+        }));
+      } catch (e) { drop([{ id: img }]); throw e; }
     },
-    custPaid(id, m, utr) {
-      const r = cust(id, m); if (r.status !== 'signed') E('STATE');
+    custPaid(id, m, k, utr) {
+      const r0 = cust(id, m, k);
       if (!/^\d{12}$/.test(T(utr, 12))) E('UTR');
-      r.pay = { utr: T(utr, 12), at: db.now(), mode: 'upi', ok: false };
-      mark(r, 'paid', 'customer'); db.put(r); return forCustomer(r);
+      return forCustomer(mut(r0.id, r => {
+        if (r.status !== 'signed') E('STATE');
+        r.pay = { utr: T(utr, 12), at: db.now(), mode: 'upi', ok: false }; r.payBad = null;
+        mark(r, 'paid', 'customer'); return r;
+      }));
     },
 
     ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
@@ -350,15 +395,17 @@ function makeCore(db) {
       if (!db.isOwner()) E('NOTOWNER');
       if (db.locked()) { au('Login blocked (too many wrong PINs)'); E('LOCKED'); }
       if (!db.checkPin(String(pin || ''))) { db.fail(); au('Wrong PIN'); E('PIN'); }
+      if (db.okLogin) db.okLogin();
       au('Logged in'); return db.newToken();
     },
     ownerLogout(tok) { db.dropToken(String(tok || '')); au('Logged out'); return true; },
+    ownerPing(tok) { owner(tok); return true; },   // keeps the login alive while the owner is typing
     ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);
-      return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r.svc), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+      return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
     },
-    ownerCfg(pin) { owner(pin); const c = db.cfg(); return { shop: pubShop(), services: c.services, updates: c.updates }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: pubShop(), services: c.services, updates: c.updates }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -368,72 +415,96 @@ function makeCore(db) {
     },
     ownerAct(pin, id, a, p) {
       owner(pin);
-      const r = db.get(id) || E('NOTFOUND'), st = r.status;
       p = p || {};
-      const can = (...s) => s.includes(st) || E('STATE');
-      const grab = () => {
-        if (p.form) { const o = {}; Object.keys(p.form).slice(0, 40).forEach(k => { o[T(k, 80)] = T(p.form[k], 300); }); r.form = o; }
-        if (p.fee !== undefined && p.fee !== '' && !isNaN(p.fee)) r.fee = Math.max(0, Number(p.fee));
-      };
       const editing = ['new', 'review', 'correction', 'preview'];
-      switch (a) {
-        case 'draft': can(...editing); grab(); if (st === 'new') mark(r, 'review', 'owner'); break;
-        case 'preview': can(...editing); grab(); r.msg = T(p.msg, 500); mark(r, 'preview', 'owner'); break;
-        case 'fix': can(...editing); grab(); r.msg = T(p.msg, 500) || E('MSG'); mark(r, 'correction', 'owner'); break;
-        case 'previewFile': can(...editing); grab(); r.preview = files(r, [p.file])[0]; break;
-        case 'confirmPay': can('paid'); r.pay.ok = true; r.log.push({ t: db.now(), s: 'paid', by: 'owner' }); break;
-        case 'cash': can('signed'); r.pay = { utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; mark(r, 'paid', 'owner'); break;
-        case 'submitted': can('paid'); if (!r.pay || !r.pay.ok) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
-        case 'receipt': can('submitted', 'done'); r.receipt = files(r, [p.file])[0]; break;
-        case 'done': can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
-        case 'reopen': {
-          can('signed', 'paid');
-          const why = T(p.why, 300) || E('MSG');
-          (r.voided = r.voided || []).push({ code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
-          r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
-        }
-        case 'delete': db.trash(r.id); db.del(r.id); au('Deleted ' + r.id); return null;
-        default: E('ACTION');
-      }
-      au(a + ' ' + r.id); db.put(r); return forOwner(r);
+      if (a === 'delete') { tx(() => { db.get(id) || E('NOTFOUND'); db.del(id); }); db.trash(id); au('Deleted ' + id); return null; }
+      // a file upload is saved before taking the lock
+      let file = null;
+      if (a === 'previewFile' || a === 'receipt') { const r0 = db.get(id) || E('NOTFOUND'); file = saveFiles(r0.id, [p.file])[0] || E('FILE'); }
+      try {
+        const r = mut(id, r => {
+          const st = r.status, can = (...s) => s.includes(st) || E('STATE');
+          const grab = () => {
+            if (p.form) { const o = {}; Object.keys(p.form).slice(0, 40).forEach(k => { o[T(k, 80)] = T(p.form[k], 300); }); r.form = o; }
+            if (p.fee !== undefined && p.fee !== '' && !isNaN(p.fee)) r.fee = Math.max(0, Number(p.fee));
+          };
+          switch (a) {
+            case 'draft': can(...editing); grab(); if (st === 'new') mark(r, 'review', 'owner'); break;
+            case 'preview': can(...editing); grab(); r.msg = T(p.msg, 500); mark(r, 'preview', 'owner'); break;
+            case 'fix': can(...editing); grab(); r.msg = T(p.msg, 500) || E('MSG'); mark(r, 'correction', 'owner'); break;
+            case 'previewFile': can(...editing); grab(); drop([r.preview]); r.preview = file; break;
+            case 'confirmPay': can('paid'); if (!r.pay) E('PAY'); r.pay.ok = true; r.log.push({ t: db.now(), s: 'paid', by: 'owner' }); break;
+            case 'payBad': {   // UTR not found in the bank: back to "signed" so the customer can pay again
+              can('paid'); if (!r.pay || r.pay.ok) E('STATE');
+              r.payBad = { utr: r.pay.utr, at: db.now(), why: T(p.msg, 300) };
+              r.pay = null; mark(r, 'signed', 'owner'); break;
+            }
+            case 'cash': can('signed'); r.pay = { utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
+            case 'submitted': can('paid'); if (!r.pay || !r.pay.ok) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
+            case 'receipt': can('submitted', 'done'); drop([r.receipt]); r.receipt = file; break;
+            case 'done': can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
+            case 'reopen': {
+              can('signed', 'paid');
+              const why = T(p.why, 300) || E('MSG');
+              (r.voided = r.voided || []).push({ code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
+              r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
+            }
+            default: E('ACTION');
+          }
+          return r;
+        });
+        au(a + ' ' + r.id); return forOwner(r);
+      } catch (e) { if (file) drop([file]); throw e; }
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
-      const c = db.cfg();
       const o = { id: T(s.id, 40) || ('s' + db.now().toString(36)), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: Math.max(0, Number(s.fee) || 0), active: !!s.active, cat: ['id', 'cert', 'edu', 'bill', 'other'].includes(s.cat) ? s.cat : 'other',
         docs: (s.docs || []).slice(0, 20).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
-      const i = c.services.findIndex(x => x.id === o.id);
-      if (i >= 0) c.services[i] = o; else c.services.push(o);
-      au('Saved service: ' + o.en); db.setCfg(c); return c.services;
+      const out = tx(() => { const c = db.cfg(); const i = c.services.findIndex(x => x.id === o.id); if (i >= 0) c.services[i] = o; else c.services.push(o); setCfg(c); return c.services; });
+      au('Saved service: ' + o.en); return out;
     },
-    ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); au('Deleted service ' + sid); db.setCfg(c); return c.services; },
+    ownerDelService(pin, sid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
     ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
-      const c = db.cfg(); const en = T(u.en, 300) || E('MSG');
-      const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
-      if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
-      else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
-      au('Saved update'); db.setCfg(c); return c.updates;
+      const en = T(u.en, 300) || E('MSG');
+      const out = tx(() => {
+        const c = db.cfg();
+        const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
+        if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
+        else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
+        setCfg(c); return c.updates;
+      });
+      au('Saved update'); return out;
     },
     ownerAddUpdate(pin, u) { return api.ownerSaveUpdate(pin, Object.assign({}, u, { id: '' })); },
-    ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); au('Removed update'); db.setCfg(c); return c.updates; },
+    ownerDelUpdate(pin, uid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); setCfg(c); return c.updates; }); au('Removed update'); return out; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
-      const c = db.cfg();
-      Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
-      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); au('PIN changed'); }
-      au('Saved settings'); db.setCfg(c); return pubShop();
+      let tok = '';
+      if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
+        if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT');
+        if (!db.checkPin(String(s.curPin || ''))) { au('PIN change refused (wrong current PIN)'); E('CURPIN'); }
+        db.setPin(String(s.newPin)); tok = db.newToken(); au('PIN changed, other sessions logged out');
+      }
+      tx(() => { const c = db.cfg(); Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) }); setCfg(c); });
+      au('Saved settings'); return { shop: pubShop(), tok };
     },
-    /* Runs daily: deletes documents 30 days after a job is completed. The approval copy and signature are kept. */
+    /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
+       Kept: request ID, name, mobile, service, dates, and the approval code (with a note that it matched at deletion time). */
     purgeOld() {
       const cut = db.now() - KEEP_DAYS * 864e5; let n = 0;
-      db.all().forEach(r => {
-        if (r.status === 'done' && r.doneAt && r.doneAt < cut && !r.purged) {
-          db.trash(r.id);
-          r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' })); r.preview = r.preview ? { name: r.preview.name, id: '' } : null; r.receipt = r.receipt ? { name: r.receipt.name, id: '' } : null; r.purged = true;
-          r.log.push({ t: db.now(), s: 'done', by: 'auto-delete' }); db.put(r); n++;
-        }
+      db.all().forEach(r0 => {
+        if (r0.status !== 'done' || !r0.doneAt || r0.doneAt >= cut || r0.purged) return;
+        db.trash(r0.id);
+        mut(r0.id, r => {
+          r.ackOkAtPurge = !!r.ack && code(r) === r.ack.code;
+          if (r.sign && r.sign.img) { drop([{ id: r.sign.img }]); r.sign.img = ''; }
+          r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' })); r.preview = r.preview ? { name: r.preview.name, id: '' } : null; r.receipt = r.receipt ? { name: r.receipt.name, id: '' } : null;
+          r.form = {}; if (r.ack) r.ack.form = {}; r.note = ''; r.purged = true;
+          r.log.push({ t: db.now(), s: 'done', by: 'auto-delete' }); return r;
+        });
+        n++;
       });
       return n;
     }
@@ -450,7 +521,7 @@ function mockDb() {
   if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
-  const TOK = {};
+  const TOK = {}, TRY = {};
   const db = {
     cfg: () => cp(D.cfg), setCfg: c => { D.cfg = cp(c); save(); },
     get: id => D.req[id] ? cp(D.req[id]) : null,
@@ -463,9 +534,14 @@ function mockDb() {
     fileUrl: () => '',
     trash: folder => { for (const k in D.files) if (D.files[k].folder === folder) delete D.files[k]; save(); },
     hash: s => { let a = 2166136261, b = 5381, c = 7; for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a ^ x, 16777619) >>> 0; b = (Math.imul(b, 33) ^ x) >>> 0; c = (Math.imul(c, 31) + x) >>> 0; } return [a, b, c].map(v => v.toString(16).padStart(8, '0')).join(''); },
-    now: () => Date.now(), locked: () => false, fail: () => {},
+    dropFile: id => { delete D.files[id]; save(); },
+    rand: () => { const a = new Uint32Array(4); crypto.getRandomValues(a); return Array.from(a).join('-'); },
+    tx: fn => fn(),
+    tries: k => (TRY[k] && Date.now() - TRY[k].t < 3600e3) ? TRY[k].n : 0,
+    bump: k => { const o = TRY[k] && Date.now() - TRY[k].t < 3600e3 ? TRY[k] : { n: 0, t: Date.now() }; o.n++; TRY[k] = o; },
+    now: () => Date.now(), locked: () => false, fail: () => {}, okLogin: () => {},
     // Demo only: anyone is 'owner' and the PIN is the public demo PIN 123456. The real site checks Google account + hashed PIN on the server.
-    isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; save(); },
+    isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; for (const t in TOK) delete TOK[t]; save(); },
     newToken: () => { const t = Math.random().toString(36).slice(2); TOK[t] = Date.now(); return t; },
     useToken: t => { if (!TOK[t] || Date.now() - TOK[t] > 15 * 60e3) return false; TOK[t] = Date.now(); return true; },
     dropToken: t => { delete TOK[t]; },
@@ -476,24 +552,31 @@ function mockDb() {
 }
 function mockSeed(core) {
   let PIN = '';
-  const b64 = s => btoa(unescape(encodeURIComponent(s)));
-  const doc = (label, t, c) => ({ label, name: t.toLowerCase().replace(/ /g, '-') + '.svg', type: 'image/svg+xml', data: 'data:image/svg+xml;base64,' + b64(`<svg xmlns="http://www.w3.org/2000/svg" width="420" height="270"><rect width="420" height="270" rx="16" fill="#fff"/><rect width="420" height="54" rx="16" fill="${c}"/><rect y="38" width="420" height="16" fill="${c}"/><text x="20" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">${t}</text><rect x="20" y="76" width="96" height="120" rx="8" fill="#e9dfe3"/><circle cx="68" cy="118" r="22" fill="#c9b5bd"/><rect x="40" y="148" width="56" height="34" rx="14" fill="#c9b5bd"/><g fill="#d8cbd0"><rect x="136" y="84" width="230" height="14" rx="7"/><rect x="136" y="112" width="180" height="14" rx="7"/><rect x="136" y="140" width="210" height="14" rx="7"/><rect x="136" y="168" width="140" height="14" rx="7"/></g><text x="20" y="246" font-family="sans-serif" font-size="16" fill="#999">SAMPLE DOCUMENT</text></svg>`) });
+  const doc = (label, t, c) => {
+    const k = document.createElement('canvas'); k.width = 420; k.height = 270; const x = k.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 420, 270); x.fillStyle = c; x.fillRect(0, 0, 420, 54);
+    x.fillStyle = '#fff'; x.font = 'bold 22px sans-serif'; x.fillText(t, 20, 36);
+    x.fillStyle = '#e9dfe3'; x.fillRect(20, 76, 96, 120); x.fillStyle = '#d8cbd0'; [[84, 230], [112, 180], [140, 210], [168, 140]].forEach(([y, w]) => x.fillRect(136, y, w, 14));
+    x.fillStyle = '#999'; x.font = '16px sans-serif'; x.fillText('SAMPLE DOCUMENT', 20, 246);
+    return { label, name: t.toLowerCase().replace(/ /g, '-') + '.png', type: 'image/png', data: k.toDataURL('image/png') };
+  };
   const sig = () => { const c = document.createElement('canvas'); c.width = 300; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 100); x.strokeStyle = '#1d1250'; x.lineWidth = 3; x.beginPath(); x.moveTo(20, 60); for (let i = 0; i < 24; i++) x.lineTo(20 + i * 11, 60 + Math.sin(i * .9) * 22); x.stroke(); return c.toDataURL('image/png'); };
   const ct = 'Sample consent';
   PIN = core.ownerLogin('123456');
-  const a = core.createRequest({ svc: 'college', name: 'Pooja Saini', mobile: '9000000003', note: 'B.A. first year', consent: true, consentText: ct, docs: [doc('10th marksheet', '10th Marksheet', '#2f6f8f'), doc('12th marksheet', '12th Marksheet', '#2f6f8f'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555'), doc('Jan Aadhaar card', 'Jan Aadhaar', '#b5541c')] }).id;
+  const ra = core.createRequest({ svc: 'college', name: 'Pooja Saini', mobile: '9000000003', note: 'B.A. first year', consent: true, consentText: ct, docs: [doc('10th marksheet', '10th Marksheet', '#2f6f8f'), doc('12th marksheet', '12th Marksheet', '#2f6f8f'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555'), doc('Jan Aadhaar card', 'Jan Aadhaar', '#b5541c')] }), a = ra.id;
   core.ownerAct(PIN, a, 'preview', { form: { 'Student name': 'Pooja Saini', 'Course': 'B.A. Part 1', 'Category': 'OBC' } });
-  core.custSign(a, '9000000003', { name: 'Pooja Saini', ok: true, img: sig(), consentText: ct });
-  core.custPaid(a, '9000000003', '634512987001');
+  core.custSign(a, '9000000003', ra.key, { name: 'Pooja Saini', ok: true, img: sig(), consentText: ct });
+  core.custPaid(a, '9000000003', ra.key, '634512987001');
   core.ownerAct(PIN, a, 'confirmPay'); core.ownerAct(PIN, a, 'submitted', { appNo: 'CLG/2026/58841' });
   core.createRequest({ svc: 'pan', name: 'Rahul Meena', mobile: '9000000002', note: 'Name spelling is wrong on PAN', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555')] });
-  const c = core.createRequest({ svc: 'aadhaar', name: 'Sunita Sharma', mobile: '9000000001', note: 'Address change after shifting house', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Proof of address (bill or bank passbook)', 'Bank Passbook', '#2f6f8f')] }).id;
+  const rc = core.createRequest({ svc: 'aadhaar', name: 'Sunita Sharma', mobile: '9000000001', note: 'Address change after shifting house', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Proof of address (bill or bank passbook)', 'Bank Passbook', '#2f6f8f')] }), c = rc.id;
   core.ownerAct(PIN, c, 'preview', { form: { 'Aadhaar number': 'XXXX XXXX 4821', 'Full name': 'Sunita Sharma', 'Father / husband name': 'Ramesh Sharma', 'Date of birth': '12-08-1988', 'New address': 'House 14, Gandhi Nagar, Ward 7', 'Mobile': '9000000001' }, msg: 'Please check the new address carefully.' });
   const d = new Date();
   core.ownerAddUpdate(PIN, { date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), en: 'Sample notice: the owner can post new form dates and shop timings here.', hi: 'नमूना सूचना: संचालक यहाँ नए फॉर्म की तारीखें और दुकान का समय डाल सकते हैं।' });
+  return { id: c, key: rc.key, mobile: '9000000001' };
 }
 
-(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{mockSeed(window.MOCK);localStorage.setItem('mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:'MC-1003',mobile:'9000000001',name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();
+(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();
 </script>
 <script>
 {
@@ -514,12 +597,18 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 /* ---------- server calls ---------- */
 const ERR = {
   PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
-  NOTFOUND: ['No request found with this ID and mobile.', 'इस संख्या और मोबाइल से कोई आवेदन नहीं मिला।'],
+  NOTFOUND: ['No request found. Check the request ID, mobile number and 6-digit code.', 'आवेदन नहीं मिला। आवेदन संख्या, मोबाइल नंबर और 6 अंकों का कोड जाँचें।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
   BIG: ['File too large.', 'फ़ाइल बहुत बड़ी है।'], STATE: ['This request has changed. Refreshing.', 'आवेदन बदल गया है। फिर से लोड हो रहा है।'],
   FULL: ['Demo storage is full in this browser. Use Owner > Settings > Reset demo.', 'इस ब्राउज़र में डेमो स्टोरेज भर गया।'],
-  PINFMT: ['PIN must be 6 to 10 digits.', 'PIN 6 से 10 अंकों का होना चाहिए।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
+  PINFMT: ['PIN must be 6 to 10 digits.', 'PIN 6 से 10 अंकों का होना चाहिए।'], CURPIN: ['Current PIN is wrong. PIN not changed.', 'मौजूदा PIN गलत है। PIN नहीं बदला।'],
+  TRIES: ['Too many wrong tries for this request. Please wait an hour or contact the shop.', 'इस आवेदन के लिए बहुत बार गलत जानकारी डाली गई। एक घंटे बाद कोशिश करें या दुकान से संपर्क करें।'],
+  FILE: ['Only photos (JPG, PNG) or PDF files can be uploaded.', 'केवल फोटो (JPG, PNG) या PDF फ़ाइल ही अपलोड हो सकती है।'],
+  SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
+  UTR: ['Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।'], MSG: ['Please write a message first.', 'पहले संदेश लिखें।'],
+  PAY: ['Confirm the payment first.', 'पहले भुगतान की पुष्टि करें।'], SERVICE: ['This service is not available right now. Please contact the shop.', 'यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+  NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
 const call = (fn, ...a) => new Promise((res, rej) => {
@@ -535,6 +624,7 @@ const fail = e => { const m = String(e && e.message || e); const k = Object.keys
 let P = null;    // public: shop, services, updates
 let R = null;    // customer's open request
 let RM = '';     // its mobile
+let RK = '';     // its 6-digit access code
 let O = null;    // owner: list + cfg
 let OR = null;   // owner's open request
 let pending = {};
@@ -552,10 +642,11 @@ const CONSENT_UP = ['My documents will be used only for this form and deleted 30
 /* ---------- files ---------- */
 const rawRead = f => new Promise((res, rej) => { if (f.size > 1.5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
 const readFile = f => new Promise((res, rej) => {
-  if (!/^image\//.test(f.type)) return rawRead(f).then(res, rej);
+  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }), rej);
+  if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
   const u = URL.createObjectURL(f), img = new Image();
   img.onload = () => { const m = 1400, s = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res({ name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: c.toDataURL('image/jpeg', .72) }); };
-  img.onerror = () => { URL.revokeObjectURL(u); rawRead(f).then(res, rej); }; img.src = u;
+  img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('FILE')); }; img.src = u;
 });
 function showFile(f, title, url) {
   if (!f || !f.data) return toast(L('This file was deleted.', 'यह फ़ाइल हटा दी गई है।'));
@@ -639,12 +730,13 @@ function vHome() {
   </div>${heroArt}</div></section>
   ${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
   <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
-  ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button>`).join('')}</div></div></section>` : ''}
+  ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<div class="mine"><button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}|${esc(m.key || '')}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button><button class="sm quiet forget" data-act="forget" data-arg="${esc(m.id)}" aria-label="${L('Remove from this device', 'इस डिवाइस से हटाएँ')}">✕</button></div>`).join('')}</div><p class="small muted" style="margin:10px 0 0">${L('Saved on this device only. On a shared or shop computer, remove them when you are done.', 'केवल इसी डिवाइस पर सेव है। साझा या दुकान के कंप्यूटर पर काम के बाद हटा दें।')} <button class="sm quiet" data-act="forget" data-arg="">${L('Remove all', 'सब हटाएँ')}</button></p></div></section>` : ''}
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2>
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
-  <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID we gave you and your mobile number.', 'हमारी दी हुई आवेदन संख्या और अपना मोबाइल नंबर डालें।')}</p>
-  <div class="row3"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: try MC-1003 with 9000000001', 'डेमो: MC-1003 और 9000000001 आज़माएँ')}</p>` : ''}</div></div></section>`;
+  <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.', 'आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
+  <div class="row4"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><input id="tkey" inputmode="numeric" maxlength="6" placeholder="${L('6-digit code', '6 अंकों का कोड')}" autocomplete="off"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
+  <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)', 'इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.', 'डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>` : ''}</div></div></section>`;
 }
 const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
 /* search: English, Hindi, common spellings and partial words */
@@ -702,7 +794,7 @@ function timeline(r) {
 }
 function vTrack() {
   const r = R; if (!r) return vHome();
-  const s = svcById(r.svc);
+  const s = { docs: r.svcDocs || (svcById(r.svc) || { docs: [] }).docs };
   let main = '';
   if (r.status === 'correction') {
     main = `<div class="card"><h3>${L('Please correct', 'कृपया सुधार करें')}</h3><div class="note bad">${esc(r.msg)}</div>${s ? docRows(s, true) : ''}<p></p><button class="pri big" data-act="resend">${L('Send again', 'फिर से भेजें')}</button></div>`;
@@ -716,7 +808,7 @@ function vTrack() {
     <p></p><div class="row"><button class="pri big" data-act="sign">${ic('pen')}${L('Approve and sign', 'स्वीकार करें और साइन करें')}</button><button class="bad" data-act="issue">${L('Something is wrong', 'कुछ गलत है')}</button></div>
     <div id="issueBox" hidden><label for="itext">${L('What should we change?', 'क्या बदलना है?')}</label><textarea id="itext"></textarea><p></p><button data-act="sendIssue">${L('Send to shop', 'दुकान को भेजें')}</button></div></div>`;
   } else if (r.status === 'signed') {
-    main = payCard(r);
+    main = (r.payBad ? `<div class="note bad"><b>${L('The shop could not find your payment', 'दुकान को आपका भुगतान नहीं मिला')}</b> (UTR ${esc(r.payBad.utr)})${r.payBad.why ? ': ' + esc(r.payBad.why) : ''}. ${L('Please check the UTR and try again, or contact the shop.', 'कृपया UTR जाँचकर फिर से भेजें, या दुकान से संपर्क करें।')}</div>` : '') + payCard(r);
   } else if (r.status === 'paid') {
     main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
@@ -724,7 +816,7 @@ function vTrack() {
   }
   return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r.status)}</div>
-  <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}</p></div>
+  <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}${RK ? ` · ${L('Code', 'कोड')} <b>${esc(RK)}</b>` : ''}</p></div>
   <div class="nextbox ${nextTone(r.status)}">${esc(L(...(r.status === 'paid' && r.pay && r.pay.ok ? ['Payment confirmed. We are submitting your form now.', 'भुगतान की पुष्टि हो गई। हम आपका फॉर्म जमा कर रहे हैं।'] : NEXT_C[r.status])))}</div>
   ${main}
   <div class="card"><h3>${L('Progress', 'प्रगति')}</h3>${timeline(r)}</div>
@@ -746,6 +838,7 @@ function payCard(r) {
   let qr = '';
   if (upi && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(link); q.make(); qr = `<div class="qr">${q.createSvgTag(5, 2)}</div>`; } catch (e) {} }
   if (!qr) qr = `<div class="qrph">${upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
+  if (!upi) return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.', 'कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone || '').trim() ? `<p class="small muted">${L('Shop phone', 'दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>` : ''}</div>`;
   return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi ? `<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app', 'UPI ऐप खोलें')}</a>` : ''}</div>
   <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
   <label for="utr">${L('UTR / transaction number (12 digits)', 'UTR / ट्रांज़ैक्शन नंबर (12 अंक)')}</label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid', 'मैंने भुगतान कर दिया')}</button>
@@ -800,7 +893,7 @@ function vReqs() {
 function vOReq() {
   const r = OR; if (!r) return vReqs();
   const s = svcById(r.svc) || { fields: [] };
-  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}`)}`;
+  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}${r.key ? ', ' + L('code', 'कोड') + ' ' + r.key : ''}`)}`;
   const editable = ['new', 'review', 'correction', 'preview'].includes(r.status);
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
@@ -815,7 +908,8 @@ function vOReq() {
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok;
     act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>UTR: <b>${esc(r.pay.utr)}</b> · ${esc(fmt(r.pay.at))}</p>${ok ? '' : `<p class="muted small">${L('Check this UTR in your bank or UPI app before confirming.', 'पुष्टि से पहले यह UTR अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
-    <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
+    <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
+    ${r.pay && !ok ? `<div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="payBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>` : ''}${r.payBad && !r.pay ? `<p class="small muted">${L('Last UTR was rejected', 'पिछला UTR अस्वीकार किया')}: ${esc(r.payBad.utr)}</p>` : ''}
     <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
   }
   if (r.status === 'submitted' || r.status === 'done') {
@@ -827,7 +921,7 @@ function vOReq() {
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({ id: r.svc }))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r.status)}</div>
   <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
   <div class="odet"><div class="omainc">
-  <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
+  <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key ? `<tr><td>${L('Customer code', 'ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>` : ''}${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
   <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `<div class="thumbs">${r.docs.map(d => fileTile(d, 'ofile', d.id)).join('')}</div>`}</div>
   ${!editable && Object.keys(r.form || {}).length ? `<div class="card"><h3>${L('Form details sent', 'भेजी गई फॉर्म जानकारी')}</h3>${formTable(r.form)}</div>` : ''}
   ${r.sign ? `<div class="card"><h3>${L('Customer signature', 'ग्राहक के हस्ताक्षर')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="small muted">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))} · ${L('ticked the confirmation box', 'पुष्टि बॉक्स पर टिक किया')}</p><div class="row">${r.ack ? `<button class="pri sm" data-act="viewAck">${L('Approval copy', 'स्वीकृति कॉपी')}</button>` : ''}${['signed', 'paid'].includes(r.status) ? `<button class="sm bad" data-act="reopen">${L('Reopen for changes', 'बदलाव के लिए खोलें')}</button>` : ''}</div><div id="reopenBox" hidden><label for="rreason">${L('Reason (customer will see this and must sign again)', 'कारण (ग्राहक देखेगा और दोबारा साइन करना होगा)')}</label><input id="rreason"><p></p><button class="bad" data-act="oact" data-arg="reopen">${L('Cancel this approval and edit', 'यह स्वीकृति रद्द करें और बदलें')}</button></div></div>` : ''}
@@ -862,7 +956,7 @@ function vSettings() {
   const f = (id, k, lab, extra = '') => `<label for="${id}">${lab}</label><input id="${id}" value="${esc(sh[k])}" ${extra}>`;
   return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${L('Shop', 'दुकान')}</h3>${f('gname', 'name', L('Shop name', 'दुकान का नाम'))}${f('gsub', 'sub', L('Second line', 'दूसरी लाइन'))}${f('gaddr', 'addr', L('Address', 'पता'))}${f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"')}</div>
   <div class="card"><h3>${L('Payments and login', 'भुगतान और लॉगिन')}</h3>${f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"')}<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
-  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits">
+  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" inputmode="numeric" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>
   <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
   <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
   <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
@@ -880,8 +974,16 @@ function render() {
   document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
   document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
   sigPad = null; const c = $('#sig'); if (c) sigPad = pad(c);
+  if (ui.role === 'owner' && ui.view === 'oreq') applyDraft();
 }
-const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); render(); window.scrollTo(0, 0); };
+// re-draw the page but keep what the person already typed or ticked (used after adding a photo or signature)
+function renderKeep() {
+  const keep = {}; document.querySelectorAll('#app input[id], #app textarea[id], #app select[id]').forEach(i => { if (i.type !== 'file') keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+  const y = window.scrollY; render();
+  for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
+  window.scrollTo(0, y);
+}
+const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); };
 function pad(c) {
   const x = c.getContext('2d'); let d = false, has = false;
   const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
@@ -898,7 +1000,7 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
-const remember = r => { ui.mine = [{ id: r.id, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
+const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin)]); O = { list, cfg }; };
 const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
@@ -907,9 +1009,10 @@ const A = {
   setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
-  open: async a => { const [id, m] = a.split('|'); try { R = await call('getRequest', id, m); RM = m; pending = {}; remember(R); go('track'); } catch (e) { fail(e); } },
-  refresh: async () => { try { R = await call('getRequest', R.id, RM); render(); } catch (e) { fail(e); } },
-  track: () => { const id = val('tid').toUpperCase().replace(/\s/g, ''), m = val('tmob'); if (!id || !m) return toast(L(...ERR.NOTFOUND)); A.open(id + '|' + m); },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); go('track'); } catch (e) { fail(e); } },
+  refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
+  track: () => { const id = val('tid').toUpperCase().replace(/\s/g, ''), m = val('tmob'), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
+  forget: a => { ui.mine = a ? ui.mine.filter(m => m.id !== a) : []; saveUi(); render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
   submitReq: async (a, b) => {
     const s = P.services.find(x => x.id === ui.svc), n = val('cn'), m = val('cm');
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
@@ -918,31 +1021,31 @@ const A = {
     b.disabled = true; b.textContent = L('Sending…', 'भेज रहे हैं…');
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
-      const { id } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs });
-      R = await call('getRequest', id, m); RM = m; remember(R); pending = {}; go('track');
-      openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p style="margin-top:12px">${L('Save this ID. We will check your documents and prepare the form. Come back here to check and sign it.', 'यह संख्या सँभाल कर रखें। हम दस्तावेज़ जाँचकर फॉर्म तैयार करेंगे। फिर यहीं आकर जाँचें और साइन करें।')}</p>`);
+      const { id, key } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs });
+      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; go('track');
+      openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
     } catch (e) { fail(e); b.disabled = false; b.textContent = L('Send documents', 'दस्तावेज़ भेजें'); }
   },
   resend: async () => {
-    const s = svcById(R.svc); const docs = Object.keys(pending).map(i => ({ ...pending[i], label: s.docs[i].en }));
+    const sd = R.svcDocs || (svcById(R.svc) || { docs: [] }).docs; const docs = Object.keys(pending).filter(i => sd[i]).map(i => ({ ...pending[i], label: sd[i].en }));
     if (!docs.length) return toast(L('Upload the corrected document first.', 'पहले सही दस्तावेज़ अपलोड करें।'));
-    try { R = await call('custResend', R.id, RM, docs); pending = {}; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
+    try { R = await call('custResend', R.id, RM, RK, docs); pending = {}; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
   },
   clearSig: () => sigPad && sigPad.clear(),
   issue: () => { const b = $('#issueBox'); b.hidden = !b.hidden; },
-  sendIssue: async () => { const t = val('itext'); if (!t) return; try { R = await call('custIssue', R.id, RM, t); render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { fail(e); } },
+  sendIssue: async () => { const t = val('itext'); if (!t) return; try { R = await call('custIssue', R.id, RM, RK, t); render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { fail(e); } },
   sign: async (a, b) => {
     const n = val('sname');
     if (!sigPad || !sigPad.has() || !n || !$('#sok').checked) return toast(L('Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
     b.disabled = true;
-    try { R = await call('custSign', R.id, RM, { name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
+    try { R = await call('custSign', R.id, RM, RK, { name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
     catch (e) { fail(e); b.disabled = false; }
   },
-  paid: async () => { const u = val('utr'); if (!/^\d{12}$/.test(u)) return toast(L('Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।')); try { R = await call('custPaid', R.id, RM, u); render(); } catch (e) { fail(e); } },
-  custFile: async w => { try { const f = await call('getFile', R.id, RM, w); showFile(f); } catch (e) { fail(e); } },
+  paid: async () => { const u = val('utr'); if (!/^\d{12}$/.test(u)) return toast(L('Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।')); try { R = await call('custPaid', R.id, RM, RK, u); render(); } catch (e) { fail(e); } },
+  custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w); showFile(f); } catch (e) { fail(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
   clearDsig: () => mPad && mPad.clear(),
-  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); render(); },
+  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); renderKeep(); },
   viewAck: () => { const r = ui.role === 'owner' ? OR : R; if (r && r.ack) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), ackHtml(r)); },
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
@@ -951,7 +1054,7 @@ const A = {
   logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
-  filter: a => { ui.filter = ui.filter === a && a !== 'open' ? 'open' : a; render(); },
+  filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
   findSvc: () => { A.toSvc(); const q = $('#q'); if (q) { q.focus({ preventScroll: true }); } },
@@ -966,14 +1069,16 @@ const A = {
     if (a === 'fix' && !p.msg) return toast(L('Write what the customer must fix in the message box.', 'संदेश बॉक्स में लिखें कि ग्राहक को क्या सुधारना है।'));
     if (a === 'submitted') p.appNo = val('appno');
     if (a === 'done') p.msg = val('dmsg');
+    if (a === 'payBad') p.msg = val('pbmsg');
     if (a === 'reopen') { p.why = val('rreason'); if (!p.why) return toast(L('Write a reason', 'कारण लिखें')); }
     b.disabled = true;
     try {
-      OR = await call('ownerAct', ui.pin, OR.id, a, p); render();
+      OR = await call('ownerAct', ui.pin, OR.id, a, p); if (['draft', 'preview', 'fix'].includes(a)) dropDraft(); render();
       toast({ preview: L('Preview sent. Send the customer a WhatsApp so they check it.', 'प्रीव्यू भेज दिया। ग्राहक को WhatsApp कर दें ताकि वे जाँच लें।'), reopen: L('Approval cancelled. Edit the form and send a new preview.', 'स्वीकृति रद्द। फॉर्म बदलें और नया प्रीव्यू भेजें।') }[a] || L('Saved', 'सेव हो गया'));
     } catch (e) { if (ownerErr(e) === 'STATE') A.oreq(OR.id); else b.disabled = false; }
   },
   reopen: () => { const b = $('#reopenBox'); b.hidden = !b.hidden; },
+  payBadBox: () => { const b = $('#payBadBox'); b.hidden = !b.hidden; },
   delReq: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { await call('ownerAct', ui.pin, OR.id, 'delete'); OR = null; await loadOwner(); go('reqs'); } catch (e) { ownerErr(e); } },
   editSvc: a => go('osvc', { svc: a }),
   saveSvc: async a => {
@@ -987,14 +1092,29 @@ const A = {
   cancelUp: () => { ui.editUp = null; render(); },
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
-    const np = val('gpin'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT));
-    try { O.cfg.shop = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np }); O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    const np = val('gpin'), cp = val('gcur'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
+    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
 
-let seen = Date.now();
-['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); }, true));
+let seen = Date.now(), lastPing = Date.now();
+// While the owner is busy (typing a long form), tell the server every few minutes so the login does not expire.
+const ping = () => { if (!ui.pin || Date.now() - lastPing < 4 * 60e3) return; lastPing = Date.now(); const ok = () => {}, bad = e => { if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) ownerErr(e); };
+  if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
+['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); ping(); }, true));
+// Unsaved owner form: kept in this browser until it is saved, so nothing is lost if the login runs out.
+const DKEY = 'mcc-odraft';
+const saveDraft = () => { if (ui.view !== 'oreq' || !OR) return; const d = { id: OR.id, f: {}, fee: val('ffee'), msg: val('fmsg') }; document.querySelectorAll('[data-field]').forEach(i => { d.f[i.dataset.field] = i.value; }); try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch (e) {} };
+const dropDraft = () => { try { localStorage.removeItem(DKEY); } catch (e) {} };
+const applyDraft = () => {
+  let d = null; try { d = JSON.parse(localStorage.getItem(DKEY) || 'null'); } catch (e) {}
+  if (!d || !OR || d.id !== OR.id || !$('[data-field]')) return;
+  let changed = false; document.querySelectorAll('[data-field]').forEach(i => { const v = d.f[i.dataset.field]; if (v != null && v !== i.value) { i.value = v; changed = true; } });
+  if ($('#ffee') && d.fee !== '' && d.fee !== $('#ffee').value) { $('#ffee').value = d.fee; changed = true; }
+  if ($('#fmsg') && d.msg && d.msg !== $('#fmsg').value) { $('#fmsg').value = d.msg; changed = true; }
+  if (changed) toast(L('Your unsaved changes were restored. Press Save draft or Send preview.', 'आपके बिना सेव किए बदलाव वापस लाए गए। ड्राफ़्ट सेव करें या प्रीव्यू भेजें।'));
+};
 setInterval(() => { if (ui.pin && Date.now() - seen > 15 * 60e3) { A.logout(); toast(L(...ERR.SESSION)); } }, 30e3);
 document.addEventListener('click', e => {
   if (e.target.id === 'modal') return A.closeModal();
@@ -1006,20 +1126,21 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click();
   if (e.key === 'Enter' && e.target.id === 'pin') A.login();
   if (e.key === 'Enter' && e.target.id === 'q') { e.preventDefault(); ui.q = e.target.value; $('#sgrid').innerHTML = svcCards(); e.target.blur(); $('#services').scrollIntoView({ behavior: 'smooth' }); }
-  if (e.key === 'Enter' && (e.target.id === 'tid' || e.target.id === 'tmob')) A.track();
+  if (e.key === 'Enter' && ['tid', 'tmob', 'tkey'].includes(e.target.id)) A.track();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { const was = !!ui.q.trim(); ui.q = e.target.value; if (ui.q.trim()) { ui.cat = 'all'; $('#chips').innerHTML = chips(); if (!was) $('#services').scrollIntoView({ behavior: 'smooth' }); } $('#sgrid').innerHTML = svcCards(); }
+  if (e.target.closest && e.target.closest('.actcard') && ui.view === 'oreq') saveDraft();
   if (e.target.id === 'oq') { ui.oq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#oq'); n.focus(); n.setSelectionRange(p, p); }
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
-  let d; try { d = await readFile(t.files[0]); } catch (err) { return toast(L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
-  if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; render(); return; }
+  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
+  if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; renderKeep(); return; }
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
     if (t.id === 'pvf') { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); }
-    try { OR = await call('ownerAct', ui.pin, OR.id, t.id === 'pvf' ? 'previewFile' : 'receipt', p); render(); toast(L('File saved', 'फ़ाइल सेव हो गई')); } catch (err) { ownerErr(err); }
+    try { OR = await call('ownerAct', ui.pin, OR.id, t.id === 'pvf' ? 'previewFile' : 'receipt', p); renderKeep(); toast(L('File saved', 'फ़ाइल सेव हो गई')); } catch (err) { ownerErr(err); }
   }
 });
 
