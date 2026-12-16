@@ -64,7 +64,23 @@ function makeCore(db) {
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
   const svcDocs = r => { const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
-  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi }; };
+  /* Shop hours (Indian time). When "on", the chat tells visitors when the shop is closed and when it opens again. */
+  const hoursOf = h => {
+    h = h || {}; const tm = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '';
+    return { on: !!h.on, open: tm(h.open) || '10:00', close: tm(h.close) || '19:00',
+      days: Array.isArray(h.days) ? [...new Set(h.days.map(Number).filter(d => d >= 0 && d <= 6))].sort() : [1, 2, 3, 4, 5, 6], msg: T(h.msg, 200) };
+  };
+  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours) }; };
+  const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false });
+  // Ready-made chat replies for the owner (editable in Chats > Edit quick replies)
+  const QUICK0 = ['Namaste! Thank you for your message. I will reply shortly.',
+    'Please choose your service on this website and upload the documents. I will prepare the form and send it to you to check and sign.',
+    'Your form is ready. Please open your request on this website, check it and sign.',
+    'Your work is done. You can see the receipt on this website under your request.',
+    'Please come to the shop with your original documents.',
+    'नमस्ते! संदेश के लिए धन्यवाद। जल्दी ही जवाब दिया जाएगा।',
+    'कृपया इस वेबसाइट पर अपनी सेवा चुनें और दस्तावेज़ अपलोड करें। फॉर्म तैयार करके आपको जाँचने और साइन करने के लिए भेजा जाएगा।'];
+  const quickOf = c => Array.isArray(c.quick) ? c.quick : QUICK0;
   const forCustomer = r => ({
     id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
     form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
@@ -101,6 +117,21 @@ function makeCore(db) {
     if (by === 'v') c.unreadO = (c.unreadO || 0) + 1; else c.unreadV = (c.unreadV || 0) + 1;
   };
   const chatText = t => { t = T(t, CHAT_TEXT); return t || E('MSG'); };
+  /* Email alert to the shop's Google account for a new chat message: at most one email per chat every 30 minutes,
+     at most 20 an hour for the whole site. A failed email never stops the chat. */
+  const MAIL_GAP = 30 * 60e3;
+  const chatMail = (c, text, first) => {
+    if (!db.notify || cfg().shop.chatEmail === false) return;
+    if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
+    const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
+    try {
+      db.notify((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
+        'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
+        '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
+        '\n\nवेबसाइट चैट पर नया संदेश। जवाब देने के लिए संचालक लिंक खोलें और चैट में जाएँ।');
+      if (db.bump) db.bump('chatmail');
+    } catch (e) {}
+  };
 
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
@@ -190,9 +221,10 @@ function makeCore(db) {
       if ((db.tries ? db.tries('chatnew') : 0) >= 30) E('BUSY');
       if (db.bump) db.bump('chatnew');
       const c = { id: 'CH-' + db.hash(db.rand() + ':' + db.now()).slice(0, 8).toUpperCase(), key: (db.hash(db.rand() + '|k1') + db.hash(db.rand() + '|k2')).slice(0, 32),
-        name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, msgs: [] };
+        name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, mailAt: db.now(), msgs: [] };
       addMsg(c, 'v', text);
       tx(() => db.chatPut(c));
+      chatMail(c, text, true);
       return { id: c.id, key: c.key, chat: forVisitor(c) };
     },
     chatGet(id, key) {
@@ -202,11 +234,16 @@ function makeCore(db) {
     },
     chatSend(id, key, text) {
       const c0 = chatOf(id, key), t = chatText(text);
-      return forVisitor(chatMut(c0.id, c => {
+      let mail = false;
+      const c = chatMut(c0.id, c => {
         // at most 8 messages a minute from one visitor
         if (c.msgs.filter(m => m.by === 'v' && m.t > db.now() - 60e3).length >= 8) E('SLOW');
-        addMsg(c, 'v', t); c.unreadV = 0; return c;
-      }));
+        addMsg(c, 'v', t); c.unreadV = 0;
+        if (!c.mailAt || db.now() - c.mailAt >= MAIL_GAP) { c.mailAt = db.now(); mail = true; }
+        return c;
+      });
+      if (mail) chatMail(c, t, false);
+      return forVisitor(c);
     },
 
     // ---- chat: owner side ----
@@ -221,6 +258,18 @@ function makeCore(db) {
       owner(tok); const t = chatText(text);
       const c = chatMut(id, c => { addMsg(c, 'o', t); c.unreadO = 0; return c; });
       return Object.assign(chatSum(c), { msgs: c.msgs, seenByVisitor: !c.unreadV });
+    },
+    ownerSaveQuick(tok, list) {
+      owner(tok);
+      const q = (Array.isArray(list) ? list : []).map(x => T(x, CHAT_TEXT)).filter(Boolean).slice(0, 20);
+      tx(() => { const c = db.cfg(); c.quick = q; setCfg(c); });
+      au('Saved quick replies'); return q;
+    },
+    ownerTestEmail(tok) {
+      owner(tok);
+      if (!db.notify) E('MAIL');
+      try { db.notify('Test: eMitra chat email alerts', 'This is a test. Chat email alerts from your eMitra website reach this inbox.\n\nयह जाँच के लिए भेजा गया ईमेल है।'); } catch (e) { E('MAIL'); }
+      au('Sent test email'); return db.mailTo ? db.mailTo() : '';
     },
     ownerChatDel(tok, id) { owner(tok); tx(() => { db.chatGet(id) || E('CHAT'); db.chatDel(id); }); au('Deleted chat ' + id); return true; },
 
@@ -240,7 +289,7 @@ function makeCore(db) {
       owner(pin);
       return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
     },
-    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: pubShop(), services: c.services, updates: c.updates }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -316,14 +365,23 @@ function makeCore(db) {
     ownerDelUpdate(pin, uid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); setCfg(c); return c.updates; }); au('Removed update'); return out; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
+      // shop hours: closing time must be after opening time, and at least one day open
+      const hrs = s.hours ? hoursOf(s.hours) : null;
+      if (hrs && hrs.on && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
       let tok = '';
       if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
         if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT');
         if (!db.checkPin(String(s.curPin || ''))) { au('PIN change refused (wrong current PIN)'); E('CURPIN'); }
         db.setPin(String(s.newPin)); tok = db.newToken(); au('PIN changed, other sessions logged out');
       }
-      tx(() => { const c = db.cfg(); Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) }); setCfg(c); });
-      au('Saved settings'); return { shop: pubShop(), tok };
+      tx(() => {
+        const c = db.cfg();
+        Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
+        if (s.chatEmail !== undefined) c.shop.chatEmail = !!s.chatEmail;
+        if (hrs) c.shop.hours = hrs;
+        setCfg(c);
+      });
+      au('Saved settings'); return { shop: ownShop(), tok };
     },
     /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
        Also deletes chats 30 days after their last message.

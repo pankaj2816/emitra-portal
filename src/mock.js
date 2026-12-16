@@ -4,7 +4,7 @@ function mockDb() {
   let D = null;
   try { D = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { D = null; }
   const fresh = !D;
-  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
+  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' } }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
   const TOK = {}, TRY = {};
@@ -35,6 +35,9 @@ function mockDb() {
     chatPut: c => { (D.chats = D.chats || {})[c.id] = cp(c); save(); },
     chatDel: id => { if (D.chats) delete D.chats[id]; save(); },
     dropToken: t => { delete TOK[t]; },
+    // Demo: no email is really sent; alerts are only listed here
+    mailTo: () => 'demo (no email is sent)',
+    notify: (subject, body) => { (D.mails = D.mails || []).unshift({ t: Date.now(), subject, body }); D.mails = D.mails.slice(0, 20); save(); },
     audit: what => { (D.audit = D.audit || []).unshift({ t: Date.now(), who: 'demo', what }); D.audit = D.audit.slice(0, 50); save(); },
     auditList: () => cp(D.audit || [])
   };

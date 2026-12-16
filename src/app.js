@@ -31,6 +31,8 @@ const ERR = {
   CHATDETAILS: ['Please write your name. The mobile number is optional, but must be 10 digits.', 'कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
   SLOW: ['You are sending messages too fast. Please wait a minute.', 'आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
   BUSY: ['Chat is busy right now. Please try again later, or call the shop.', 'चैट अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
+  HOURS: ['Check the shop hours: closing time must be after opening time, and tick at least one day.', 'दुकान का समय जाँचें: बंद होने का समय खुलने के बाद का हो, और कम से कम एक दिन चुनें।'],
+  MAIL: ['The test email could not be sent. In Apps Script, run testEmail once and allow the email permission.', 'जाँच ईमेल नहीं गया। Apps Script में testEmail एक बार चलाएँ और ईमेल की अनुमति दें।'],
   NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
@@ -378,12 +380,21 @@ function vUpdates() {
   <div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div></div></div></section>`;
 }
 function vSettings() {
-  const sh = O.cfg.shop;
+  const sh = O.cfg.shop, hr = sh.hours || { on: false, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' };
   const f = (id, k, lab, extra = '') => `<label for="${id}">${lab}</label><input id="${id}" value="${esc(sh[k])}" ${extra}>`;
   return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${L('Shop', 'दुकान')}</h3>${f('gname', 'name', L('Shop name', 'दुकान का नाम'))}${f('gsub', 'sub', L('Second line', 'दूसरी लाइन'))}${f('gaddr', 'addr', L('Address', 'पता'))}${f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"')}</div>
   <div class="card"><h3>${L('Payments and login', 'भुगतान और लॉगिन')}</h3>${f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"')}<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
   <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" inputmode="numeric" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>
   <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
+  <div class="card"><h3>${L('Chat', 'चैट')}</h3>
+  <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me when a visitor writes in chat', 'चैट में कोई लिखे तो मुझे ईमेल भेजें')}</span></label>
+  <p class="muted small">${L('Goes to', 'ईमेल जाएगा')}: ${esc(O.cfg.mailTo || L('the shop Google account', 'दुकान का Google खाता'))}. ${L('At most one email per chat every 30 minutes.', 'हर चैट के लिए 30 मिनट में ज़्यादा से ज़्यादा एक ईमेल।')}</p>
+  <button class="sm" data-act="testMail">${L('Send a test email', 'जाँच ईमेल भेजें')}</button>
+  <label class="chk" style="margin-top:16px"><input type="checkbox" id="hon" ${hr.on ? 'checked' : ''}><span>${L('Show a "shop closed" message in chat outside shop hours', 'दुकान के समय के बाहर चैट में "दुकान बंद" संदेश दिखाएँ')}</span></label>
+  <div class="two"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
+  <p class="small" style="margin:10px 0 4px">${L('Open on', 'खुले रहने के दिन')}</p><div class="row hdays">${DAYN.map((d, i) => `<label class="chk"><input type="checkbox" data-day="${i}" ${hr.days.includes(i) ? 'checked' : ''}><span>${L(...d)}</span></label>`).join('')}</div>
+  <label for="hmsg">${L('Your own closed message (optional)', 'बंद होने पर आपका अपना संदेश (वैकल्पिक)')}</label><textarea id="hmsg" maxlength="200" rows="2" placeholder="${L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।')}">${esc(hr.msg)}</textarea>
+  <p class="muted small">${L('Times are Indian time. Visitors also see when the shop opens next.', 'समय भारतीय समय में है। लोगों को यह भी दिखेगा कि दुकान अगली बार कब खुलेगी।')}</p></div>
   <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
   <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
 }
@@ -521,7 +532,9 @@ const A = {
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
     const np = val('gpin'), cp = val('gcur'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
-    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    const hours = { on: !!($('#hon') && $('#hon').checked), open: val('hopen'), close: val('hclose'), days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => Number(x.dataset.day)), msg: val('hmsg') };
+    if (hours.on && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
+    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
@@ -585,6 +598,31 @@ const BASE_TITLE = document.title;
 const setTitle = () => { const n = ui.role === 'owner' && O ? (O.chats || []).filter(c => c.unread).length : (CHD && CHD.unread) || 0; document.title = (n ? '(' + n + ') ' : '') + BASE_TITLE; };
 const CHAT_SAFE = ['Please do not send Aadhaar numbers, OTPs, passwords or document photos in chat. To send documents, choose a service.', 'कृपया चैट में आधार नंबर, OTP, पासवर्ड या दस्तावेज़ की फोटो न भेजें। दस्तावेज़ भेजने के लिए सेवा चुनें।'];
 
+/* Shop hours, always in Indian time (IST) whatever the visitor's phone clock zone */
+const DAYN = [['Sun', 'रवि'], ['Mon', 'सोम'], ['Tue', 'मंगल'], ['Wed', 'बुध'], ['Thu', 'गुरु'], ['Fri', 'शुक्र'], ['Sat', 'शनि']];
+const DAYF = [['Sunday', 'रविवार'], ['Monday', 'सोमवार'], ['Tuesday', 'मंगलवार'], ['Wednesday', 'बुधवार'], ['Thursday', 'गुरुवार'], ['Friday', 'शुक्रवार'], ['Saturday', 'शनिवार']];
+const hm = t => { let [h, m] = String(t || '0:0').split(':').map(Number); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return h + ':' + String(m).padStart(2, '0') + ' ' + ap; };
+const daysText = days => {   // [1,2,3,4,5,6] -> "Mon to Sat"
+  const d = [...days].sort((a, b) => a - b), out = []; let i = 0;
+  while (i < d.length) { let j = i; while (j + 1 < d.length && d[j + 1] === d[j] + 1) j++; out.push(j - i >= 2 ? L(...DAYN[d[i]]) + ' ' + L('to', 'से') + ' ' + L(...DAYN[d[j]]) : d.slice(i, j + 1).map(x => L(...DAYN[x])).join(', ')); i = j + 1; }
+  return out.join(', ');
+};
+const hoursText = h => daysText(h.days) + ', ' + hm(h.open) + ' ' + L('to', 'से') + ' ' + hm(h.close);
+function shopState(h, now = Date.now()) {
+  if (!h || !h.on) return null;
+  const d = new Date(now + 330 * 60e3), day = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const m = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), o = m(h.open), c = m(h.close);
+  if (h.days.includes(day) && min >= o && min < c) return { open: true };
+  for (let i = 0; i < 8; i++) { const dd = (day + i) % 7; if (h.days.includes(dd) && (i > 0 || min < o)) return { open: false, when: i === 0 ? L('today', 'आज') : i === 1 ? L('tomorrow', 'कल') : L(...DAYF[dd]), at: hm(h.open) }; }
+  return { open: false };
+}
+const closedNote = () => {
+  const h = P && P.shop.hours, st = shopState(h);
+  if (!st || st.open) return '';
+  const next = st.when ? L(`We open ${st.when} at ${st.at}.`, `दुकान ${st.when} ${st.at} बजे खुलेगी।`) : '';
+  return `<div class="cclosed" role="status"><b>${L('The shop is closed right now.', 'अभी दुकान बंद है।')}</b> ${esc(h.msg || L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।'))} ${next}</div>`;
+};
+
 function paintChat() {
   const box = $('#chat'); if (!box) return;
   if (ui.role !== 'customer' || !P) { box.innerHTML = ''; return; }
@@ -596,7 +634,7 @@ function paintChat() {
   const head = `<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0]) || 'M')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
   if (!CH) {
     const me = ui.mine[0] || {};
-    box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}<div class="cbody">
+    box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody">
     <p style="margin-top:0">${L('Ask us anything: documents needed, fees, timings or your request. The owner will reply here.', 'कुछ भी पूछें: ज़रूरी दस्तावेज़, शुल्क, समय या आपका आवेदन। संचालक यहीं जवाब देंगे।')}</p>
     <label for="chn">${L('Your name', 'आपका नाम')}</label><input id="chn" autocomplete="name" maxlength="60" value="${esc(me.name || '')}">
     <label for="chm">${L('Mobile number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="numeric" maxlength="10" autocomplete="tel" value="${esc(me.mobile || '')}">
@@ -606,9 +644,10 @@ function paintChat() {
     <button class="pri big" data-act="chatStart" style="width:100%">${ic('send')}${L('Start chat', 'चैट शुरू करें')}</button></div></div>`;
     return;
   }
-  box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}<div class="cbody" id="cmsgs-wrap"><div class="cmsgs" id="cmsgs">${chatMsgs()}</div></div>
+  const h = P.shop.hours;
+  box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody" id="cmsgs-wrap"><div class="cmsgs" id="cmsgs">${chatMsgs()}</div></div>
   <div class="cin"><textarea id="ctext" maxlength="400" rows="1" placeholder="${L('Type a message', 'संदेश लिखें')}" aria-label="${L('Message', 'संदेश')}"></textarea><button class="pri" data-act="chatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>
-  <div class="cfoot"><span>${L('The owner replies here, usually during shop hours.', 'संचालक यहीं जवाब देंगे, आमतौर पर दुकान के समय में।')}</span><button data-act="chatForget">${L('End chat on this device', 'इस डिवाइस पर चैट बंद करें')}</button></div></div>`;
+  <div class="cfoot"><span>${h && h.on ? esc(L('Shop hours: ', 'दुकान का समय: ') + hoursText(h)) : L('The owner replies here, usually during shop hours.', 'संचालक यहीं जवाब देंगे, आमतौर पर दुकान के समय में।')}</span><button data-act="chatForget">${L('End chat on this device', 'इस डिवाइस पर चैट बंद करें')}</button></div></div>`;
   toBottom('#cmsgs-wrap');
 }
 function chatMsgs() {
@@ -644,8 +683,12 @@ function chatThread() {
   <h3 style="margin:10px 0 0">${esc(c.name)}</h3><p class="muted small" style="margin:0">${m ? esc(m) + ' · ' : ''}${L('Started', 'शुरू')} ${esc(fmt(c.created))}</p>
   ${m ? `<div class="row" style="margin-top:8px"><a class="btn sm" href="https://wa.me/91${esc(m)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn sm" href="tel:+91${esc(m)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="small muted" style="margin:6px 0 0">${L('No mobile number given. Reply here; they see it when they open the website on the same device.', 'मोबाइल नंबर नहीं दिया। यहीं जवाब दें; वे उसी डिवाइस पर वेबसाइट खोलेंगे तो दिखेगा।')}</p>`}</div>
   <div class="cbody" id="omsgs"><div class="cmsgs">${bubbles(c.msgs, 'o')}</div>${last && last.by === 'o' ? `<p class="small muted" style="text-align:end;margin:4px 0 0">${c.seenByVisitor ? '✓ ' + L('Seen', 'देख लिया') : L('Not seen yet', 'अभी नहीं देखा')}</p>` : ''}</div>
+  <div class="qrep" aria-label="${L('Quick replies', 'तुरंत जवाब')}">${quickChips()}</div>
   <div class="cin"><textarea id="otext" maxlength="400" rows="1" placeholder="${L('Type your reply', 'जवाब लिखें')}" aria-label="${L('Reply', 'जवाब')}"></textarea><button class="pri" data-act="ochatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>`;
 }
+// Quick replies: a tap puts the text in the reply box (it is not sent until the owner presses Send)
+const quickList = () => { const q = (O && O.cfg.quick || []).slice(); const h = P && P.shop.hours; if (h && h.on) q.unshift(L('Shop hours: ', 'दुकान का समय: ') + hoursText(h) + '.'); return q; };
+const quickChips = () => quickList().map((q, i) => `<button class="sm" data-act="oquick" data-arg="${i}" title="${esc(q)}">${esc(q.length > 34 ? q.slice(0, 32) + '…' : q)}</button>`).join('') + `<button class="sm qedit" data-act="oquickEdit">${L('Edit quick replies', 'तुरंत जवाब बदलें')}</button>`;
 // update the chat screen without touching what the owner is typing
 const paintOwnerChats = () => {
   if (ui.view !== 'chats' || !O) return;
@@ -691,6 +734,21 @@ Object.assign(A, {
   chatForget: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to end chat', 'चैट बंद करने के लिए फिर दबाएँ'); return; } CH = null; CHD = null; saveCH(); paintChat(); setTitle(); },
   ochat: async a => { try { OC = await call('ownerChat', ui.pin, a); const s = (O.chats || []).find(c => c.id === a); if (s) s.unread = 0; render(); toBottom('#omsgs'); const o = $('#otext'); if (o && window.matchMedia && window.matchMedia('(min-width:761px)').matches) o.focus(); } catch (e) { if (ownerErr(e) === 'CHAT') { OC = null; A.ov('chats'); } } },
   ochatBack: () => { OC = null; render(); },
+  oquick: a => {
+    const q = quickList()[Number(a)], t = $('#otext'); if (!q || !t) return;
+    t.value = t.value.trim() ? t.value.trimEnd() + ' ' + q : q;
+    t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  },
+  oquickEdit: () => openModal(L('Quick replies', 'तुरंत जवाब'), `<p class="muted small" style="margin-top:0">${L('One reply per line, up to 20. In a chat, tap a reply to put it in the box, change it if needed, then press Send. The shop hours reply is added by itself when shop hours are on in Settings.', 'हर लाइन में एक जवाब, 20 तक। चैट में जवाब दबाएँ, ज़रूरत हो तो बदलें, फिर भेजें दबाएँ। सेटिंग्स में दुकान का समय चालू हो तो समय वाला जवाब अपने आप जुड़ जाता है।')}</p><textarea id="qlist" rows="10" style="width:100%">${esc((O.cfg.quick || []).join('\n'))}</textarea><p></p><button class="pri" data-act="saveQuick">${L('Save', 'सेव करें')}</button>`),
+  saveQuick: async () => {
+    const list = ($('#qlist') ? $('#qlist').value : '').split('\n').map(x => x.trim()).filter(Boolean);
+    try { O.cfg.quick = await call('ownerSaveQuick', ui.pin, list); A.closeModal(); paintOwnerChats(); toast(L('Quick replies saved', 'तुरंत जवाब सेव हो गए')); } catch (e) { ownerErr(e); }
+  },
+  testMail: async (a, b) => {
+    b.disabled = true;
+    try { const to = await call('ownerTestEmail', ui.pin); toast(DEMO ? L('Demo: no real email is sent. On the real site it goes to the shop Google account.', 'डेमो: असली ईमेल नहीं जाता। असली साइट पर दुकान के Google खाते में जाएगा।') : L('Test email sent to ', 'जाँच ईमेल भेजा: ') + to); } catch (e) { ownerErr(e); }
+    finally { b.disabled = false; }
+  },
   ochatSend: async (a, b) => {
     const t = $('#otext'), text = (t && t.value || '').trim(); if (!text || !OC) return;
     b.disabled = true;

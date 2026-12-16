@@ -119,10 +119,21 @@ function gdb_() {
       if (i > 1) sh.getRange(i, 1, 1, 6).setValues([vals]); else sh.appendRow(vals);
     },
     chatDel: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    // Chat email alerts go to the shop's Google account (the account that owns this script)
+    mailTo: () => Session.getEffectiveUser().getEmail(),
+    notify: (subject, body) => MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website' }),
     // Owner activity log: sheet "Owner log" in the same private spreadsheet
     audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(Session.getActiveUser().getEmail() || '(not signed in)'), safe(String(what))]); },
     auditList: () => { const sh = ss.getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
   };
+}
+
+// Run this once from the editor (select "testEmail" and press Run) so Google asks for the email permission.
+// After that, chat email alerts work. It sends one test email to the shop's Google account.
+function testEmail() {
+  const to = Session.getEffectiveUser().getEmail();
+  MailApp.sendEmail({ to: to, subject: 'Test: eMitra chat email alerts', body: 'Chat email alerts from your eMitra website will reach this inbox.', name: 'eMitra website' });
+  return 'Test email sent to ' + to;
 }
 
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
@@ -164,5 +175,7 @@ function chatSend(id, k, t) { return run_('chatSend', [id, k, t]); }
 function ownerChats(t, peek) { return run_('ownerChats', [t, peek]); }
 function ownerChat(t, id, peek) { return run_('ownerChat', [t, id, peek]); }
 function ownerChatSend(t, id, x) { return run_('ownerChatSend', [t, id, x]); }
+function ownerSaveQuick(t, l) { return run_('ownerSaveQuick', [t, l]); }
+function ownerTestEmail(t) { return run_('ownerTestEmail', [t]); }
 function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
 function purgeOld() { return run_('purgeOld', []); }

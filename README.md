@@ -1,6 +1,6 @@
 # eMitra Service Portal — Mohit Cyber Cafe
 
-Online service request portal for an eMitra Kendra: customers pick a service, upload documents, sign the approval, pay by UPI, track their request and chat privately with the owner; the owner manages requests, chats, services, fees and updates from a dashboard that opens only for the shop's Google account plus a PIN (stored hashed, never in the code). Hindi + English.
+Online service request portal for an eMitra Kendra: customers pick a service, upload documents, sign the approval, pay by UPI, track their request and chat privately with the owner (with email alerts, quick replies and a closed-hours message); the owner manages requests, chats, services, fees and updates from a dashboard that opens only for the shop's Google account plus a PIN (stored hashed, never in the code). Hindi + English.
 
 ## Files
 

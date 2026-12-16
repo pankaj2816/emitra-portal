@@ -56,6 +56,13 @@ Please do these once:
 - Customers are reminded not to send Aadhaar numbers, OTPs or document photos in chat. Documents still go through a service request.
 - Limits against spam: 400 characters a message, 8 messages a minute per customer, 30 new chats an hour for the whole site.
 
+### Chat extras
+
+- **Email alert:** Mohit gets an email at the shop's Google account when a visitor starts a chat, and again if they write after 30 minutes or more. At most one email per chat every 30 minutes, and at most 20 an hour for the whole site. It is on by default; turn it off in **Owner → Settings → Chat**.
+  - **One-time step:** in the Apps Script editor, choose **testEmail** in the function list and press **Run**. Google asks for permission to send email as you: allow it. A test email arrives. Without this step the chat still works, but no emails are sent. **Settings → Send a test email** checks it any time.
+- **Quick replies:** in a chat, tap a ready-made reply under the messages to put it in the reply box, change it if needed, then press Send. Nothing is sent by the tap alone. **Edit quick replies** changes the list (one per line, up to 20).
+- **Closed hours message:** in **Owner → Settings → Chat**, tick the "shop closed" option and set the opening time, closing time and open days (Indian time). Outside those hours the chat tells visitors the shop is closed and when it opens next; they can still leave a message. You can write your own closed message. The shop hours also appear as the first quick reply. It is off until you turn it on.
+
 ## Later
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.
@@ -96,5 +103,7 @@ Please do these once:
 **ग्राहक की गोपनीयता:** दस्तावेज़ भेजने पर ग्राहक को **आवेदन संख्या और 6 अंकों का कोड** मिलता है। आवेदन देखने के लिए संख्या, मोबाइल नंबर और कोड तीनों चाहिए। कोड मोहित को आवेदन पेज पर दिखता है और वहाँ से भेजे WhatsApp संदेश में भी जाता है। एक आवेदन पर 8 बार गलत कोशिश होने पर वह एक घंटे के लिए बंद हो जाता है। केवल फोटो (JPG, PNG) और PDF स्वीकार होते हैं। काम पूरा होने के 30 दिन बाद दस्तावेज़, साइन की फोटो और फॉर्म की जानकारी हट जाती है। भुगतान खाते में न आए तो आवेदन खोलकर **भुगतान नहीं मिला** दबाएँ। ग्राहक को संदेश दिखेगा और वह फिर से भुगतान कर सकेगा।
 
 **ग्राहकों से चैट:** हर ग्राहक पेज पर **हमसे चैट करें** बटन है। कोई भी मोहित से निजी चैट शुरू कर सकता है (नाम और संदेश ज़रूरी, मोबाइल नंबर वैकल्पिक)। मोहित **संचालक → चैट** में जवाब देते हैं; नए संदेशों की गिनती मेनू और ब्राउज़र टैब पर दिखती है। हर चैट केवल मोहित और वही ग्राहक देख सकते हैं। चैट उसी Sheet के **Chats** टैब में रहती है (पहली चैट पर अपने आप बनता है) और आखिरी संदेश के 30 दिन बाद हट जाती है। ग्राहकों को याद दिलाया जाता है कि चैट में आधार नंबर, OTP या दस्तावेज़ की फोटो न भेजें।
+
+**चैट की नई सुविधाएँ:** (1) **ईमेल अलर्ट:** कोई चैट शुरू करे, या 30 मिनट बाद फिर लिखे, तो दुकान के Google खाते में ईमेल आता है। इसे चालू करने के लिए Apps Script editor में **testEmail** चुनकर एक बार **Run** दबाएँ और ईमेल भेजने की अनुमति दें। **संचालक → सेटिंग्स → चैट** में इसे बंद कर सकते हैं। (2) **तुरंत जवाब:** चैट में तैयार जवाब दबाएँ, वह जवाब के बॉक्स में आ जाएगा; बदलकर भेजें दबाएँ। **तुरंत जवाब बदलें** से सूची बदलें। (3) **दुकान बंद का संदेश:** सेटिंग्स → चैट में दुकान का समय और दिन चुनें। समय के बाहर चैट में दिखेगा कि दुकान बंद है और कब खुलेगी; लोग फिर भी संदेश छोड़ सकते हैं।
 
 **ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।
