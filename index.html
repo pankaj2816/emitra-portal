@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#7a1636">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>eMitra service portal</title>
 <meta name="claude:search" content="A bilingual Hindi and English service portal for a cyber cafe and eMitra centre. Customers pick a government service such as Aadhaar update, PAN card or a college form, see the documents needed, upload them, review the filled form, sign with a finger, keep a locked approval copy with a verification code, and pay by UPI QR. Signature documents can be signed on screen. The owner side lists requests, shows documents, sends a form preview, confirms payment and manages services and notices. Deep maroon and marigold look, like a service desk or application tracker.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -251,6 +255,117 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .cthread .cbody{height:min(56vh,520px)}
 @media(max-width:760px){.chatwrap{grid-template-columns:minmax(0,1fr)}.chatwrap.open .clist,.chatwrap:not(.open) .cthread{display:none}.cthread .cbody{height:calc(100vh - 360px);min-height:240px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ===== v3 design system: one set of sizes, colours and shapes for every page ===== */
+:root{
+ --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+ --r1:8px;--r2:12px;--r3:16px;--r4:22px;
+ --fs-sm:14px;--fs-md:16px;--fs-lg:18px;--fs-h3:19px;--fs-h2:clamp(24px,3vw,30px);--fs-h1:clamp(28px,4.2vw,40px);
+ --sh1:0 1px 2px rgba(40,10,20,.06),0 2px 8px rgba(40,10,20,.05);--sh2:0 6px 24px rgba(40,10,20,.12);
+ --ok:light-dark(#1d7a46,#5fd08f);--warn:light-dark(#9a5b00,#ffc76a);
+ --line2:light-dark(#e3cbbf,#4a2e3b);
+}
+body{font-size:var(--fs-md);-webkit-font-smoothing:antialiased}
+h1{font-size:var(--fs-h1);letter-spacing:-.01em}h2{font-size:var(--fs-h2);letter-spacing:-.005em}h3{font-size:var(--fs-h3);display:flex;align-items:center;gap:var(--s2)}
+h3 .ic{color:var(--rani2)}
+.small{font-size:var(--fs-sm)}
+/* buttons: primary, secondary, gold, danger, quiet; sizes sm / normal / big */
+button,.btn{border-radius:var(--r2);border-width:1.5px;transition:background .15s,border-color .15s,box-shadow .15s,transform .05s}
+button:not(:disabled):active,.btn:active{transform:translateY(1px)}
+button:not(.pri):not(.gold):not(.bad):not(.quiet):not(.ghostw):not(.svc):not(.kpi):not(.stat):not(.rcard):not(.crow):not(.thumb):not(.hsearch):not([data-act=vday]):not([data-act=vtime]):hover,.btn:not(.pri):hover{background:var(--soft)}
+button.pri:hover,.btn.pri:hover{background:color-mix(in srgb,var(--rani) 88%,#000)}
+button.bad:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
+button.quiet,.btn.quiet{border-color:transparent;color:var(--mut)}
+button.quiet:hover{color:var(--ink);background:var(--soft)}
+button.sm,.btn.sm{min-height:38px;border-radius:var(--r1);font-size:15px}
+.wide{width:100%}
+/* forms */
+label{font-size:15px;margin:var(--s4) 0 6px;color:var(--ink)}
+.lab{font-weight:600;font-size:15px;margin:var(--s4) 0 var(--s2)}
+input,textarea,select{border-radius:var(--r2);border-color:var(--line2);transition:border-color .15s,box-shadow .15s}
+input:hover,textarea:hover,select:hover{border-color:color-mix(in srgb,var(--rani2) 40%,var(--line2))}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--rani2);box-shadow:0 0 0 3px color-mix(in srgb,var(--rani2) 18%,transparent)}
+input[type=checkbox]:focus{box-shadow:none}
+.chk{margin:var(--s3) 0 0}
+/* cards and page structure */
+.card{border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--sh1);padding:clamp(16px,2.6vw,24px);margin-bottom:var(--s4)}
+.card>h3:first-child{margin-bottom:var(--s3)}
+.card>h3+p.muted{margin-top:calc(-1*var(--s2))}
+.pagehead{margin-bottom:var(--s5);gap:var(--s3)}
+.pagehead h1{margin:0}
+.pagehead p{margin:var(--s1) 0 0;max-width:46em}
+.bandhead{margin-bottom:var(--s4)}.bandhead h2{display:flex;align-items:center;gap:var(--s2);margin:0}.bandhead h2 .ic{width:28px;height:28px;color:var(--rani2)}.bandhead p{margin:var(--s1) 0 0}
+.two{gap:var(--s4)}.two.tight{gap:var(--s3)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s3)}@media(max-width:600px){.three{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:0}
+.note{border-radius:var(--r2);padding:var(--s3) var(--s4);border:1px solid var(--line)}
+.note.warn{background:color-mix(in srgb,var(--gold) 22%,transparent);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
+.note.warn button{margin-left:var(--s2)}
+hr{margin:var(--s5) 0}
+/* status chips: same colours everywhere */
+.chip{border-radius:99px;padding:3px 10px;font-size:13px;font-weight:700;letter-spacing:.01em}
+.chip.paid,.chip.submitted{background:color-mix(in srgb,var(--rani2) 14%,var(--card));color:var(--rani2)}
+.chip.done,.chip.v-done{background:color-mix(in srgb,var(--ok) 16%,var(--card));color:var(--ok)}
+.chip.v-booked{background:color-mix(in srgb,var(--gold) 30%,var(--card));color:light-dark(#6b3d00,#ffd48a)}
+.chip.v-noshow,.chip.v-cancelled{background:var(--soft);color:var(--mut)}
+/* lists, rows, tiles */
+.svc,.rcard,.how4 li,.kpi,.stat,.nomatch{border-width:1px;box-shadow:var(--sh1)}
+.svc:hover,.rcard:hover{box-shadow:var(--sh2);border-color:color-mix(in srgb,var(--rani2) 50%,var(--line))}
+.kpi,.how4 li,.rcard,.svc{border-radius:var(--r3)}
+.sico{border-radius:var(--r2)}
+.doc{padding:var(--s3) 0}
+/* header */
+header{box-shadow:0 2px 12px rgba(0,0,0,.12)}
+header nav.links button{border-radius:var(--r1)}
+/* modal and toast */
+#modal{backdrop-filter:blur(2px)}
+#modal .box{border-radius:var(--r3);padding:var(--s5);box-shadow:var(--sh2);width:min(520px,100%)}
+#modal .box:has(img){width:auto}
+#modal .box>.row:first-child b{font-size:var(--fs-lg)}
+#toast{border-radius:var(--r2);box-shadow:var(--sh2)}
+.okbig{display:grid;place-items:center;margin:var(--s3) auto}.okbig .ic{width:56px;height:56px;color:var(--ok);stroke-width:2.4}
+ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2)}
+/* owner settings */
+.set .sethead{display:flex;gap:var(--s3);align-items:flex-start;margin-bottom:var(--s2)}
+.set .sethead>.ic{width:40px;height:40px;padding:9px;border-radius:var(--r2);background:var(--soft);color:var(--rani2);flex:none}
+.set .sethead h3{margin:0 0 2px}.set .sethead p{margin:0}
+.daypick{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.daypick label{margin:0;position:relative}.daypick input{position:absolute;opacity:0;width:1px;height:1px}
+.daypick span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line2);font-weight:600;cursor:pointer;background:var(--card)}
+.daypick input:checked+span{background:var(--rani);border-color:var(--rani);color:#fff}
+.daypick input:focus-visible+span{outline:3px solid var(--gold);outline-offset:2px}
+.savebar{position:sticky;bottom:var(--s3);z-index:3;display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r3);padding:var(--s3);box-shadow:var(--sh2);margin-top:var(--s2)}
+.savebar .pri{flex:1 1 220px}
+@media(max-width:760px){.savebar{bottom:76px}}
+/* last dates */
+.datesband{padding-bottom:0}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--s3)}
+.dcard{display:flex;gap:var(--s3);align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
+.dcard.soon{border-left-color:var(--bad)}
+.dleft{width:58px;flex:none;text-align:center;line-height:1}.dleft b{display:block;font-size:30px;font-weight:800;color:var(--rani2)}.dcard.soon .dleft b{color:var(--bad)}.dleft small{color:var(--mut);font-size:13px}
+.dbody{flex:1;display:flex;flex-direction:column;gap:2px;align-items:flex-start}.dbody b{font-size:17px;line-height:1.25}.dbody small{color:var(--mut)}.dbody button{margin-top:6px}
+/* app card and review card */
+.appcard{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 26%,var(--card)),var(--card));border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
+.appcard>.ic{width:40px;height:40px;color:var(--rani2)}
+.appcard>div:not(.row){flex:1 1 220px;display:flex;flex-direction:column}.appcard small{color:var(--mut)}
+.reviewcard{display:flex;gap:var(--s3);align-items:flex-start;border-color:color-mix(in srgb,var(--gold) 60%,var(--line));background:color-mix(in srgb,var(--gold) 10%,var(--card))}
+.reviewcard>.ic{width:34px;height:34px;color:var(--warn);flex:none}
+/* visit booking */
+.daychips{display:flex;gap:var(--s2);overflow-x:auto;padding-bottom:var(--s1);scrollbar-width:thin}
+.daychips button{flex:none;flex-direction:column;gap:2px;min-width:76px;min-height:62px;border-radius:var(--r2);border-color:var(--line2);color:var(--ink);background:var(--card)}
+.daychips button b{font-size:15px}.daychips button small{font-size:13px;color:var(--mut);font-weight:400}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:var(--s2)}
+.slots button{border-color:var(--line2);color:var(--ink);background:var(--card);flex-direction:column;gap:0;border-radius:var(--r2)}
+.slots button small{font-size:12px;font-weight:400}
+.daychips button.on,.slots button.on{background:var(--rani);border-color:var(--rani);color:#fff}.daychips button.on small{color:#fff;opacity:.85}
+.daychips button:not(.on):not(:disabled):hover,.slots button:not(.on):not(:disabled):hover{border-color:var(--rani2)}
+.vrow{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;padding:var(--s3) 0;border-bottom:1px solid var(--line)}.vrow:last-child{border:0;padding-bottom:0}
+.vrow.cancelled .vbody,.vrow.noshow .vbody{opacity:.65}
+.vtime{width:84px;flex:none;line-height:1.15}.vtime b{display:block;font-size:17px;color:var(--rani2)}.vtime small{color:var(--mut);font-size:13px}
+.vbody{flex:1 1 180px;display:flex;flex-direction:column}.vbody small{color:var(--mut)}.vnote{font-style:italic}
+.vact{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+@media(max-width:600px){.vact{justify-content:flex-start;margin-left:96px}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--sh1:0 1px 2px rgba(0,0,0,.3);--sh2:0 8px 28px rgba(0,0,0,.45)}}
+
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -343,7 +458,11 @@ function makeCore(db) {
     return { on: !!h.on, open: tm(h.open) || '10:00', close: tm(h.close) || '19:00',
       days: Array.isArray(h.days) ? [...new Set(h.days.map(Number).filter(d => d >= 0 && d <= 6))].sort() : [1, 2, 3, 4, 5, 6], msg: T(h.msg, 200) };
   };
-  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours) }; };
+  // Visit booking settings: slot length in minutes, people per slot, days ahead customers can book
+  const visitsOf = v => { v = v || {}; const n = (x, ok, d) => ok.includes(Number(x)) ? Number(x) : d;
+    return { on: !!v.on, slot: n(v.slot, [15, 20, 30, 60], 30), per: Math.min(10, Math.max(1, Math.round(Number(v.per)) || 2)), ahead: n(v.ahead, [3, 7, 14, 30], 7) }; };
+  const okLink = u => /^https:\/\/[^\s<>"'`]{4,300}$/.test(u || '');
+  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours), review: okLink(s.review) ? s.review : '', visits: visitsOf(s.visits) }; };
   const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false });
   // Ready-made chat replies for the owner (editable in Chats > Edit quick replies)
   const QUICK0 = ['Namaste! Thank you for your message. I will reply shortly.',
@@ -393,23 +512,118 @@ function makeCore(db) {
   /* Email alert to the shop's Google account for a new chat message: at most one email per chat every 30 minutes,
      at most 20 an hour for the whole site. A failed email never stops the chat. */
   const MAIL_GAP = 30 * 60e3;
-  const chatMail = (c, text, first) => {
+  const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
+  const mailOwner = (subject, body) => {
     if (!db.notify || cfg().shop.chatEmail === false) return;
     if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
-    const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
-    try {
-      db.notify((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
-        'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
-        '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
-        '\n\nवेबसाइट चैट पर नया संदेश। जवाब देने के लिए संचालक लिंक खोलें और चैट में जाएँ।');
-      if (db.bump) db.bump('chatmail');
-    } catch (e) {}
+    try { db.notify(subject, body); if (db.bump) db.bump('chatmail'); } catch (e) {}
+  };
+  const chatMail = (c, text, first) => mailOwner((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
+    'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
+    '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
+    '\n\nवेबसाइट चैट पर नया संदेश। जवाब देने के लिए संचालक लिंक खोलें और चैट में जाएँ।');
+
+  /* Dates in Indian time (the shop's time), as text like 2026-12-16 and 10:30 */
+  const istOf = t => new Date(t + 330 * 60e3);
+  const dayStr = t => istOf(t).toISOString().slice(0, 10);
+  const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+  const toMin = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const toHM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+  /* Last dates for forms and exams, shown on the home page with days left */
+  const datesOf = c => (Array.isArray(c.dates) ? c.dates : []);
+  const pubDates = () => { const t = dayStr(db.now()); return datesOf(cfg()).filter(d => d.date >= t).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 8); };
+
+  /* Visit booking: customers pick a time to come to the shop, inside the shop hours.
+     The visitor's browser keeps the booking ID and a secret key, so only they (and the owner) can see or cancel it. */
+  const visitOf = (id, key) => {
+    id = T(id, 20).toUpperCase(); const k = 'visit:' + id;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    const v = db.visitGet(id);
+    if (!v || !key || v.key !== T(key, 64)) { if (db.bump) db.bump(k); E('VISIT'); }
+    return v;
+  };
+  const forBooker = v => ({ id: v.id, name: v.name, mobile: v.mobile, date: v.date, time: v.time, svcName: v.svcName || null, note: v.note, status: v.status });
+  const slotsFrom = (list, now) => {
+    const sh = cfg().shop, h = hoursOf(sh.hours), vs = visitsOf(sh.visits), o = toMin(h.open), c = toMin(h.close);
+    const taken = {}; list.filter(v => v.status === 'booked').forEach(v => { taken[v.date + ' ' + v.time] = (taken[v.date + ' ' + v.time] || 0) + 1; });
+    const today = dayStr(now), nowMin = istOf(now).getUTCHours() * 60 + istOf(now).getUTCMinutes(), days = [];
+    for (let i = 0; i < vs.ahead; i++) {
+      const d = istOf(now + i * 864e5), date = d.toISOString().slice(0, 10), wd = d.getUTCDay();
+      if (!h.days.includes(wd)) continue;
+      const slots = [];
+      for (let m = o; m + vs.slot <= c; m += vs.slot) {
+        if (date === today && m < nowMin + 30) continue;   // at least 30 minutes from now
+        const t = toHM(m); slots.push({ t, free: Math.max(0, vs.per - (taken[date + ' ' + t] || 0)) });
+      }
+      if (slots.length) days.push({ date, wd, slots });
+    }
+    return { on: vs.on, slot: vs.slot, days };
   };
 
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
-    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5) }; },
+    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
+
+    // ---- visit booking: customer side ----
+    visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.visitAll(), db.now()); },
+    visitBook(p) {
+      p = p || {};
+      if (!visitsOf(cfg().shop.visits).on) E('NOVISIT');
+      if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
+      const name = T(p.name, 60), mobile = T(p.mobile, 10), date = T(p.date, 10), time = T(p.time, 5);
+      if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
+      const s = p.svc ? cfg().services.find(x => x.id === p.svc && x.active) : null;
+      if ((db.tries ? db.tries('visitnew') : 0) >= 40) E('BUSY');
+      const v = tx(() => {
+        const all = db.visitAll(), today = dayStr(db.now());
+        const day = slotsFrom(all, db.now()).days.find(d => d.date === date), slot = day && day.slots.find(x => x.t === time);
+        if (!slot) E('SLOT'); if (slot.free < 1) E('SLOTFULL');
+        // at most 2 upcoming visits for one mobile number
+        if (all.filter(x => x.mobile === mobile && x.status === 'booked' && x.date >= today).length >= 2) E('VISITMAX');
+        if (db.bump) db.bump('visitnew');
+        const v = { id: 'V-' + db.hash(db.rand() + ':' + db.now()).slice(0, 6).toUpperCase(), key: (db.hash(db.rand() + '|v1') + db.hash(db.rand() + '|v2')).slice(0, 32),
+          name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
+        db.visitPut(v); return v;
+      });
+      mailOwner('Visit booked: ' + one(name).slice(0, 60) + ', ' + date + ' ' + time,
+        'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
+        (s ? '\nFor: ' + s.en : '') + (v.note ? '\nNote: ' + v.note : '') + '\n\nSee all visits in your owner link under Visits.\n\nवेबसाइट पर दुकान आने का समय बुक हुआ। संचालक लिंक में "विज़िट" देखें।');
+      return { id: v.id, key: v.key, visit: forBooker(v) };
+    },
+    visitGet(id, key) { return forBooker(visitOf(id, key)); },
+    visitCancel(id, key) {
+      const v0 = visitOf(id, key);
+      return forBooker(tx(() => { const v = db.visitGet(v0.id) || E('VISIT'); if (v.status !== 'booked') E('STATE'); v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); return v; }));
+    },
+
+    // ---- visit booking: owner side ----
+    ownerVisits(tok, peek) { owner(tok, peek); return db.visitAll().map(v => { const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o; }).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1)); },
+    ownerVisitAct(tok, id, a) {
+      owner(tok);
+      if (!['done', 'noshow', 'cancelled', 'booked'].includes(a)) E('ACTION');
+      const v = tx(() => { const v = db.visitGet(id) || E('VISIT'); v.status = a; if (a === 'cancelled') v.by = 'owner'; db.visitPut(v); return v; });
+      au('Visit ' + id + ': ' + a); const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o;
+    },
+
+    // ---- last dates (owner) ----
+    ownerSaveDate(tok, d) {
+      owner(tok); d = d || {};
+      const en = T(d.en, 120) || E('NAME'), date = T(d.date, 10);
+      if (!okDate(date)) E('DATE');
+      const svc = d.svc && cfg().services.some(x => x.id === d.svc) ? T(d.svc, 40) : '';
+      const out = tx(() => {
+        const c = db.cfg(); c.dates = datesOf(c);
+        const old = d.id ? c.dates.find(x => String(x.id) === String(d.id)) : null;
+        if (old) Object.assign(old, { en, hi: T(d.hi, 120), date, svc });
+        else { if (c.dates.length >= 30) E('DATEMAX'); c.dates.push({ id: 'd' + db.hash(db.rand() + ':' + db.now()).slice(0, 10), en, hi: T(d.hi, 120), date, svc }); }
+        c.dates.sort((a, b) => a.date < b.date ? -1 : 1);
+        setCfg(c); return c.dates;
+      });
+      au('Saved last date: ' + en); return out;
+    },
+    ownerDelDate(tok, id) { owner(tok); const out = tx(() => { const c = db.cfg(); c.dates = datesOf(c).filter(x => String(x.id) !== String(id)); setCfg(c); return c.dates; }); au('Removed last date'); return out; },
 
     createRequest(p) {
       p = p || {};
@@ -562,7 +776,7 @@ function makeCore(db) {
       owner(pin);
       return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
     },
-    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -639,8 +853,10 @@ function makeCore(db) {
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       // shop hours: closing time must be after opening time, and at least one day open
-      const hrs = s.hours ? hoursOf(s.hours) : null;
-      if (hrs && hrs.on && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
+      const hrs = s.hours ? hoursOf(s.hours) : null, vis = s.visits ? visitsOf(s.visits) : null;
+      if (hrs && (hrs.on || (vis && vis.on)) && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
+      const review = s.review === undefined ? undefined : T(s.review, 300);
+      if (review && !okLink(review)) E('LINK');
       let tok = '';
       if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
         if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT');
@@ -652,12 +868,14 @@ function makeCore(db) {
         Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
         if (s.chatEmail !== undefined) c.shop.chatEmail = !!s.chatEmail;
         if (hrs) c.shop.hours = hrs;
+        if (vis) c.shop.visits = vis;
+        if (review !== undefined) c.shop.review = review;
         setCfg(c);
       });
       au('Saved settings'); return { shop: ownShop(), tok };
     },
     /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
-       Also deletes chats 30 days after their last message.
+       Also deletes chats 30 days after their last message, and visit bookings 30 days after the visit date.
        Kept: request ID, name, mobile, service, dates, and the approval code (with a note that it matched at deletion time). */
     purgeOld() {
       const cut = db.now() - KEEP_DAYS * 864e5; let n = 0;
@@ -675,6 +893,9 @@ function makeCore(db) {
       });
       // chats: deleted 30 days after the last message
       if (db.chatAll) db.chatAll().forEach(c => { if (c.last < cut) { tx(() => db.chatDel(c.id)); n++; } });
+      // visit bookings: deleted 30 days after the visit date
+      const dcut = dayStr(cut);
+      if (db.visitAll) db.visitAll().forEach(v => { if (v.date < dcut) { tx(() => db.visitDel(v.id)); n++; } });
       return n;
     }
   };
@@ -687,7 +908,7 @@ function mockDb() {
   let D = null;
   try { D = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { D = null; }
   const fresh = !D;
-  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' } }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
+  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, visits: { on: true, slot: 30, per: 2, ahead: 7 }, review: '' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
   const TOK = {}, TRY = {};
@@ -717,6 +938,10 @@ function mockDb() {
     chatAll: () => Object.values(D.chats || {}).map(cp),
     chatPut: c => { (D.chats = D.chats || {})[c.id] = cp(c); save(); },
     chatDel: id => { if (D.chats) delete D.chats[id]; save(); },
+    visitGet: id => D.visits && D.visits[id] ? cp(D.visits[id]) : null,
+    visitAll: () => Object.values(D.visits || {}).map(cp),
+    visitPut: v => { (D.visits = D.visits || {})[v.id] = cp(v); save(); },
+    visitDel: id => { if (D.visits) delete D.visits[id]; save(); },
     dropToken: t => { delete TOK[t]; },
     // Demo: no email is really sent; alerts are only listed here
     mailTo: () => 'demo (no email is sent)',
@@ -750,6 +975,11 @@ function mockSeed(core) {
   const ch = core.chatStart({ name: 'Anil Kumar', mobile: '9000000004', text: 'Namaste, is the shop open on Sunday? I need a caste certificate.' });
   core.ownerChatSend(PIN, ch.id, 'Namaste Anil ji. Yes, open 10 am to 2 pm on Sunday. Please bring your Aadhaar and Jan Aadhaar.');
   core.chatSend(ch.id, ch.key, 'Thank you, I will come.');
+  // sample last dates and a sample visit booking
+  const dd = n => new Date(Date.now() + 330 * 60e3 + n * 864e5).toISOString().slice(0, 10);
+  core.ownerSaveDate(PIN, { en: 'Sample: scholarship form last date', hi: 'नमूना: छात्रवृत्ति फॉर्म की आखिरी तारीख', date: dd(3), svc: 'scholarship' });
+  core.ownerSaveDate(PIN, { en: 'Sample: college admission form last date', hi: 'नमूना: कॉलेज प्रवेश फॉर्म की आखिरी तारीख', date: dd(12), svc: 'college' });
+  try { const sl = core.visitSlots(), day = sl.days[0]; if (day) core.visitBook({ name: 'Kavita Jain', mobile: '9000000005', date: day.date, time: day.slots[0].t, svc: 'income', note: 'Sample booking' }); } catch (e) {}
   const d = new Date();
   core.ownerAddUpdate(PIN, { date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), en: 'Sample notice: the owner can post new form dates and shop timings here.', hi: 'नमूना सूचना: संचालक यहाँ नए फॉर्म की तारीखें और दुकान का समय डाल सकते हैं।' });
   return { id: c, key: rc.key, mobile: '9000000001' };
@@ -770,6 +1000,9 @@ const L = (en, hi) => ui.lang === 'hi' && hi ? hi : en;
 const nm = o => o ? (ui.lang === 'hi' && o.hi ? o.hi : o.en) : '';
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const fmt = ts => new Date(ts).toLocaleString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const istToday = () => new Date(Date.now() + 330 * 60e3).toISOString().slice(0, 10);
+const fdate = (d, long) => new Date(d + 'T00:00:00Z').toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: long ? 'long' : 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const daysLeft = d => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(istToday() + 'T00:00:00Z')) / 864e5);
 const rupee = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3500); };
 
@@ -793,6 +1026,14 @@ const ERR = {
   BUSY: ['Chat is busy right now. Please try again later, or call the shop.', 'चैट अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
   HOURS: ['Check the shop hours: closing time must be after opening time, and tick at least one day.', 'दुकान का समय जाँचें: बंद होने का समय खुलने के बाद का हो, और कम से कम एक दिन चुनें।'],
   MAIL: ['The test email could not be sent. In Apps Script, run testEmail once and allow the email permission.', 'जाँच ईमेल नहीं गया। Apps Script में testEmail एक बार चलाएँ और ईमेल की अनुमति दें।'],
+  VISIT: ['This visit booking was not found. You can book a new visit.', 'यह विज़िट बुकिंग नहीं मिली। आप नई विज़िट बुक कर सकते हैं।'],
+  NOVISIT: ['Visit booking is turned off right now. Please call or chat with the shop.', 'विज़िट बुकिंग अभी बंद है। दुकान पर कॉल या चैट करें।'],
+  SLOTFULL: ['Sorry, that time just got full. Please pick another time.', 'माफ़ करें, यह समय अभी भर गया। दूसरा समय चुनें।'],
+  SLOT: ['Please pick a day and time from the list.', 'कृपया सूची से दिन और समय चुनें।'],
+  VISITMAX: ['This mobile number already has 2 upcoming visits. Cancel one to book another.', 'इस मोबाइल नंबर पर पहले से 2 विज़िट बुक हैं। नई बुक करने के लिए एक रद्द करें।'],
+  DATEMAX: ['You can keep up to 30 last dates. Remove old ones first.', 'आप 30 तक आखिरी तारीखें रख सकते हैं। पहले पुरानी हटाएँ।'],
+  DATE: ['Please choose a valid date.', 'कृपया सही तारीख चुनें।'],
+  LINK: ['The review link must start with https://', 'रिव्यू लिंक https:// से शुरू होना चाहिए।'],
   NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
@@ -869,7 +1110,11 @@ const IC = {
   file: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
   chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
-  send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>'
+  send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  app: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || IC.file}</svg>`;
 const CATS = [['all', 'All', 'सभी'], ['id', 'ID & Aadhaar', 'पहचान व आधार'], ['cert', 'Certificates', 'प्रमाण पत्र'], ['edu', 'Education & jobs', 'पढ़ाई व नौकरी'], ['bill', 'Bills', 'बिल'], ['other', 'Other', 'अन्य']];
@@ -884,7 +1129,8 @@ const nextTone = s => ({ correction: 'warn', preview: 'gold', signed: 'gold' })[
 function top() {
   const s = (P && P.shop) || { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra' };
   const cust = ui.role === 'customer';
-  const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ['help', 'help', 'Help', 'मदद']] : [];
+  const vOn = !!(P && P.shop.visits && P.shop.visits.on);
+  const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
   $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'M')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button><button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button></div>`;
@@ -894,11 +1140,12 @@ function top() {
   const db = $('#demobar'); if (DEMO) { db.hidden = false; db.textContent = L('Preview only: documents uploaded here are NOT sent to the shop. For real work, please visit the shop.', 'केवल प्रीव्यू: यहाँ अपलोड किए दस्तावेज़ दुकान तक नहीं पहुँचते। असली काम के लिए कृपया दुकान पर आएँ।'); }
   // bottom bar for phones
   const owner = ui.role === 'owner' && ui.pin && O;
-  const items = cust ? [['home', 'home', 'Home', 'होम', ui.view === 'home'], ['toSvc', 'grid', 'Services', 'सेवाएँ', ui.view === 'service'], ['toTrack', 'track', 'Track', 'आवेदन', ui.view === 'track'], ['help', 'help', 'Help', 'मदद', ui.view === 'help']]
-    : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:chats', 'chat', 'Chats', 'चैट', ui.view === 'chats'], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
+  const items = cust ? [['home', 'home', 'Home', 'होम', ui.view === 'home'], ['toSvc', 'grid', 'Services', 'सेवाएँ', ui.view === 'service'], ['toTrack', 'track', 'Track', 'आवेदन', ui.view === 'track'], ...(vOn ? [['visit', 'cal', 'Visit', 'विज़िट', ui.view === 'visit']] : []), ['help', 'help', 'Help', 'मदद', ui.view === 'help']]
+    : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:chats', 'chat', 'Chats', 'चैट', ui.view === 'chats'], ['ov:visits', 'cal', 'Visits', 'विज़िट', ui.view === 'visits'], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
   const unreadChats = owner ? (O.chats || []).filter(c => c.unread).length : 0;
-  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
-  $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
+  const todayVisits = owner ? (O.visits || []).filter(v => v.status === 'booked' && v.date === istToday()).length : 0;
+  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
+  $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
 }
 
 /* ---------- customer views ---------- */
@@ -908,6 +1155,18 @@ const heroArt = `<svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200"
 <g transform="translate(232 96)"><rect width="120" height="190" rx="18" fill="#2b0a17"/><rect x="8" y="14" width="104" height="160" rx="10" fill="#fff"/><g fill="#7a1636"><rect x="24" y="36" width="20" height="20"/><rect x="76" y="36" width="20" height="20"/><rect x="24" y="88" width="20" height="20"/><rect x="52" y="62" width="10" height="10"/><rect x="66" y="76" width="10" height="10"/><rect x="80" y="92" width="14" height="14"/><rect x="52" y="40" width="10" height="10"/><rect x="38" y="66" width="10" height="10"/></g><rect x="24" y="128" width="72" height="26" rx="8" fill="#ffb02e"/><text x="60" y="146" text-anchor="middle" font-family="Mukta,sans-serif" font-weight="800" font-size="14" fill="#2a1300">UPI</text></g></svg>`;
 const HOW = [['grid', 'Choose a service', 'सेवा चुनें', 'Aadhaar, PAN, certificates, forms and more.', 'आधार, पैन, प्रमाण पत्र, फॉर्म और बहुत कुछ।'], ['cam', 'Upload documents', 'दस्तावेज़ भेजें', 'Take a photo with your phone. No visit needed.', 'फ़ोन से फोटो लें। दुकान आने की ज़रूरत नहीं।'], ['pen', 'Check and sign', 'जाँचें और साइन करें', 'See your filled form and sign with your finger.', 'भरा फॉर्म देखें और उंगली से साइन करें।'], ['check', 'Pay and relax', 'भुगतान करें', 'Pay by UPI. We submit and keep you updated.', 'UPI से भुगतान करें। बाकी हम करेंगे।']];
 
+function lastDates() {
+  const list = (P.dates || []).filter(d => daysLeft(d.date) >= 0);
+  if (!list.length) return '';
+  return `<section class="band datesband"><div class="wrap"><div class="bandhead"><h2>${ic('flag')}${L('Last dates', 'आखिरी तारीखें')}</h2><p class="muted">${L('Apply before the last date. We can fill these forms for you.', 'आखिरी तारीख से पहले आवेदन करें। ये फॉर्म हम आपके लिए भर सकते हैं।')}</p></div>
+  <div class="dgrid">${list.map(d => { const n = daysLeft(d.date), sv = d.svc && P.services.find(x => x.id === d.svc);
+    const left = n === 0 ? L('Last day today', 'आज आखिरी दिन') : n === 1 ? L('1 day left', '1 दिन बाकी') : L(n + ' days left', n + ' दिन बाकी');
+    return `<div class="dcard ${n <= 3 ? 'soon' : ''}"><div class="dleft"><b>${n}</b><small>${n === 1 ? L('day', 'दिन') : L('days', 'दिन')}</small></div><div class="dbody"><b>${esc(nm(d))}</b><small>${esc(fdate(d.date))} · ${esc(left)}</small>${sv ? `<button class="sm pri" data-act="svc" data-arg="${esc(sv.id)}">${L('Apply now', 'अभी आवेदन करें')}</button>` : ''}</div></div>`; }).join('')}</div></div></section>`;
+}
+function appCard() {
+  if (!showApp()) return '';
+  return `<div class="appcard">${ic('app')}<div><b>${L('Use this website like an app', 'इस वेबसाइट को ऐप की तरह इस्तेमाल करें')}</b><small>${L('Add it to your phone home screen and open it in one tap.', 'इसे फ़ोन की होम स्क्रीन पर जोड़ें और एक टैप में खोलें।')}</small></div><div class="row"><button class="sm pri" data-act="install">${L('Add to phone', 'फ़ोन में जोड़ें')}</button><button class="sm quiet" data-act="appNo" aria-label="${L('Hide', 'छिपाएँ')}">✕</button></div></div>`;
+}
 function vHome() {
   const ups = P.updates.slice(0, 3);
   return `<section class="hero band"><div class="wrap"><div>
@@ -917,8 +1176,10 @@ function vHome() {
   <div class="row heroBtns"><button class="gold big" data-act="toSvc">${ic('grid')}${L('Choose a service', 'सेवा चुनें')}</button><button class="ghostw big" data-act="toTrack">${ic('track')}${L('Track my request', 'मेरा आवेदन देखें')}</button></div>
   </div>${heroArt}</div></section>
   ${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
+  ${lastDates()}
   <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
   ${ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<div class="mine"><button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}|${esc(m.key || '')}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button><button class="sm quiet forget" data-act="forget" data-arg="${esc(m.id)}" aria-label="${L('Remove from this device', 'इस डिवाइस से हटाएँ')}">✕</button></div>`).join('')}</div><p class="small muted" style="margin:10px 0 0">${L('Saved on this device only. On a shared or shop computer, remove them when you are done.', 'केवल इसी डिवाइस पर सेव है। साझा या दुकान के कंप्यूटर पर काम के बाद हटा दें।')} <button class="sm quiet" data-act="forget" data-arg="">${L('Remove all', 'सब हटाएँ')}</button></p></div></section>` : ''}
+  ${appCard() ? `<div class="wrap" style="margin-top:8px">${appCard()}</div>` : ''}
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services', 'सेवाएँ')}</h2>
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
@@ -1000,7 +1261,7 @@ function vTrack() {
   } else if (r.status === 'paid') {
     main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
-    main = `<div class="card">${r.appNo ? `<p class="muted" style="margin:0">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
+    main = (r.status === 'done' && P.shop.review ? `<div class="card reviewcard">${ic('star')}<div><b>${L('Happy with our service?', 'हमारी सेवा पसंद आई?')}</b><p class="muted small" style="margin:2px 0 8px">${L('Please rate us on Google. It takes one minute and helps other people find us.', 'कृपया Google पर हमें रेटिंग दें। एक मिनट लगेगा और दूसरों को हमें ढूँढने में मदद मिलेगी।')}</p><a class="btn pri sm" href="${esc(P.shop.review)}" target="_blank" rel="noopener">${ic('star')}${L('Rate us on Google', 'Google पर रेटिंग दें')}</a></div></div>` : '') + `<div class="card">${r.appNo ? `<p class="muted" style="margin:0">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
   }
   return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r.status)}</div>
@@ -1015,7 +1276,7 @@ function vTrack() {
 function vHelp() {
   const ph = (P.shop.phone || '').replace(/\D/g, '').slice(-10);
   const FAQ = [['How long does it take?', 'कितना समय लगता है?', 'Most forms are prepared the same or next working day. Government processing time is separate.', 'ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'], ['Are my documents safe?', 'क्या मेरे दस्तावेज़ सुरक्षित हैं?', 'They are used only for your form, kept privately, and deleted 30 days after the work is completed.', 'ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'], ['I lost my request ID', 'आवेदन संख्या खो गई', 'Call or WhatsApp us with your mobile number and we will find it.', 'अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'], ['Can I pay in cash?', 'क्या नकद दे सकते हैं?', 'Yes, you can pay at the shop.', 'हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
-  return `<section class="band"><div class="wrap narrow"><h1>${L('Help', 'मदद')}</h1>
+  return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Help', 'मदद')}</h1><p class="muted">${L('Call, WhatsApp or read the common questions.', 'कॉल करें, WhatsApp करें या आम सवाल पढ़ें।')}</p></div>
   <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here', 'यहीं हमसे चैट करें')}</button></div>
   <div class="card"><h3>${L('Common questions', 'आम सवाल')}</h3>${FAQ.map(([q, qh, a, ah]) => `<details class="faq"><summary>${L(q, qh)}</summary><p>${L(a, ah)}</p></details>`).join('')}</div></div></section>`;
 }
@@ -1071,7 +1332,7 @@ function vReqs() {
   const list = O.list.filter(r => (ui.filter === 'all' || GROUPS[ui.filter || 'open'].includes(grp(r))) && (!q || (r.id + ' ' + r.name + ' ' + r.mobile).toLowerCase().includes(q))).sort((a, b) => order[grp(a)] - order[grp(b)] || b.created - a.created);
   const K = [['open', 'Needs your work', 'आपका काम बाकी', cnt('open'), 'hot'], ['pay', 'Payments to confirm', 'भुगतान पुष्टि', cnt('pay'), cnt('pay') ? 'hot' : ''], ['wait', 'Waiting for customer', 'ग्राहक की प्रतीक्षा', cnt('wait'), ''], ['sub', 'Submitted', 'जमा हुए', cnt('sub'), ''], ['done', 'Completed', 'पूरे हुए', cnt('done'), '']];
   return `<section class="band"><div class="wrap">
-  <div class="row sp"><div><h1 style="margin:0">${L('Namaste', 'नमस्ते')} 🙏</h1><p class="muted" style="margin:2px 0 0">${esc(now.toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))} · ${newToday} ${L('new today', 'आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  <div class="pagehead row sp"><div><h1>${L('Namaste', 'नमस्ते')} 🙏</h1><p class="muted">${esc(now.toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))} · ${newToday} ${L('new today', 'आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="kpis">${K.map(([g, e, h, n, cls]) => `<button class="kpi ${cls} ${ui.filter === g ? 'on' : ''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e, h)}</button>`).join('')}<div class="kpi money"><b>${rupee(money)}</b>${L('Collected this month', 'इस महीने मिला')}</div></div>
   <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({ open: ['Needs your work', 'आपका काम बाकी'], pay: ['Payments to confirm', 'भुगतान पुष्टि'], wait: ['Waiting for customer', 'ग्राहक की प्रतीक्षा'], sub: ['Submitted', 'जमा हुए'], done: ['Completed', 'पूरे हुए'], all: ['All requests', 'सभी आवेदन'] })[ui.filter || 'open'])))}</h2>
   <div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile', 'नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter === 'all' ? 'pri' : ''}" data-act="filter" data-arg="all">${L('All', 'सभी')}</button></div></div>
@@ -1081,7 +1342,7 @@ function vReqs() {
 function vOReq() {
   const r = OR; if (!r) return vReqs();
   const s = svcById(r.svc) || { fields: [] };
-  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}${r.key ? ', ' + L('code', 'कोड') + ' ' + r.key : ''}`)}`;
+  const wa = `https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID', 'आवेदन संख्या')} ${r.id}${r.key ? ', ' + L('code', 'कोड') + ' ' + r.key : ''}${r.status === 'done' && P.shop.review ? '. ' + L('If you are happy with our service, please rate us on Google: ', 'हमारी सेवा पसंद आई हो तो Google पर रेटिंग दें: ') + P.shop.review : ''}`)}`;
   const editable = ['new', 'review', 'correction', 'preview'].includes(r.status);
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
@@ -1120,7 +1381,7 @@ function vOReq() {
 }
 
 function vServices() {
-  return `<section class="band"><div class="wrap">${onav()}<div class="card"><div class="row sp"><h3 style="margin:0">${L('Services', 'सेवाएँ')}</h3><button class="pri sm" data-act="editSvc" data-arg="">+ ${L('Add service', 'सेवा जोड़ें')}</button></div><p class="muted small" style="margin-top:8px">${L('Fees and document lists are samples. Set your real ones.', 'शुल्क और दस्तावेज़ सूची नमूना हैं। अपनी असली जानकारी डालें।')}</p>
+  return `<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services', 'सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.', 'ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service', 'सेवा जोड़ें')}</button></div><div class="card">
   <table class="stack"><thead><tr><th>${L('Service', 'सेवा')}</th><th>${L('Fee', 'शुल्क')}</th><th>${L('Documents', 'दस्तावेज़')}</th><th>${L('Shown', 'दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s => `<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active ? L('Yes', 'हाँ') : L('Hidden', 'छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
 }
 function vOSvc() {
@@ -1136,27 +1397,37 @@ function vOSvc() {
 }
 function vUpdates() {
   const eu = ui.editUp ? O.cfg.updates.find(u => String(u.id) === String(ui.editUp)) : null;
-  return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${ui.editUp ? L('Edit update', 'सूचना बदलें') : L('Post an update', 'सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.', 'ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu ? eu.en : '')}</textarea><label for="uhi">हिंदी (${L('optional', 'वैकल्पिक')})</label><textarea id="uhi">${esc(eu ? eu.hi : '')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu ? L('Save changes', 'बदलाव सेव करें') : L('Post', 'डालें')}</button>${eu ? `<button data-act="cancelUp">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>
-  <div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div></div></div></section>`;
+  return `<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h1>${L('Updates and last dates', 'सूचनाएँ और आखिरी तारीखें')}</h1><p class="muted">${L('News and deadlines shown to customers on the home page.', 'होम पेज पर ग्राहकों को दिखने वाली खबरें और आखिरी तारीखें।')}</p></div><div class="two"><div class="card"><h3>${ui.editUp ? L('Edit update', 'सूचना बदलें') : L('Post an update', 'सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.', 'ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu ? eu.en : '')}</textarea><label for="uhi">हिंदी (${L('optional', 'वैकल्पिक')})</label><textarea id="uhi">${esc(eu ? eu.hi : '')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu ? L('Save changes', 'बदलाव सेव करें') : L('Post', 'डालें')}</button>${eu ? `<button data-act="cancelUp">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>
+  <div class="col"><div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div>${datesCard()}</div></div></div></section>`;
 }
 function vSettings() {
-  const sh = O.cfg.shop, hr = sh.hours || { on: false, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' };
+  const sh = O.cfg.shop, hr = sh.hours || { on: false, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, vs = sh.visits || { on: false, slot: 30, per: 2, ahead: 7 };
   const f = (id, k, lab, extra = '') => `<label for="${id}">${lab}</label><input id="${id}" value="${esc(sh[k])}" ${extra}>`;
-  return `<section class="band"><div class="wrap">${onav()}<div class="two"><div class="card"><h3>${L('Shop', 'दुकान')}</h3>${f('gname', 'name', L('Shop name', 'दुकान का नाम'))}${f('gsub', 'sub', L('Second line', 'दूसरी लाइन'))}${f('gaddr', 'addr', L('Address', 'पता'))}${f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"')}</div>
-  <div class="card"><h3>${L('Payments and login', 'भुगतान और लॉगिन')}</h3>${f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"')}<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
-  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" inputmode="numeric" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>
-  <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
-  <div class="card"><h3>${L('Chat', 'चैट')}</h3>
-  <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me when a visitor writes in chat', 'चैट में कोई लिखे तो मुझे ईमेल भेजें')}</span></label>
+  const sel = (id, lab, opts, cur) => `<div><label for="${id}">${lab}</label><select id="${id}">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
+  const sec = (icn, title, sub, body) => `<div class="card set"><div class="sethead">${ic(icn)}<div><h3>${title}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div></div>${body}</div>`;
+  return `<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h1>${L('Settings', 'सेटिंग्स')}</h1><p class="muted">${L('Changes show on the website after you press Save settings at the bottom.', 'नीचे सेटिंग्स सेव करें दबाने के बाद बदलाव वेबसाइट पर दिखेंगे।')}</p></div>
+  <div class="two">
+  ${sec('home', L('Shop', 'दुकान'), '', f('gname', 'name', L('Shop name', 'दुकान का नाम')) + f('gsub', 'sub', L('Second line', 'दूसरी लाइन')) + f('gaddr', 'addr', L('Address', 'पता')) + f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"'))}
+  ${sec('lock', L('Payments and login', 'भुगतान और लॉगिन'), '', f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"') + `<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
+  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" inputmode="numeric" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>`)}
+  ${sec('track', L('Shop hours', 'दुकान का समय'), L('Indian time. Used for the "shop closed" message in chat and for visit times.', 'भारतीय समय। चैट में "दुकान बंद" संदेश और विज़िट के समय के लिए।'), `
+  <div class="two tight"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
+  <p class="lab">${L('Open on', 'खुले रहने के दिन')}</p><div class="daypick">${DAYN.map((d, i) => `<label><input type="checkbox" data-day="${i}" ${hr.days.includes(i) ? 'checked' : ''}><span>${L(...d)}</span></label>`).join('')}</div>
+  <label class="chk" style="margin-top:14px"><input type="checkbox" id="hon" ${hr.on ? 'checked' : ''}><span>${L('Show a "shop closed" message in chat outside these hours', 'इस समय के बाहर चैट में "दुकान बंद" संदेश दिखाएँ')}</span></label>
+  <label for="hmsg">${L('Your own closed message (optional)', 'बंद होने पर आपका अपना संदेश (वैकल्पिक)')}</label><textarea id="hmsg" maxlength="200" rows="2" placeholder="${L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।')}">${esc(hr.msg)}</textarea>`)}
+  ${sec('cal', L('Visit booking', 'विज़िट बुकिंग'), L('Customers pick a time to come to the shop, inside your shop hours. You see bookings under Visits.', 'ग्राहक दुकान के समय में आने का समय चुनते हैं। बुकिंग विज़िट में दिखती हैं।'), `
+  <label class="chk"><input type="checkbox" id="von" ${vs.on ? 'checked' : ''}><span>${L('Let customers book a visit', 'ग्राहकों को विज़िट बुक करने दें')}</span></label>
+  <div class="three">${sel('vslot', L('Each visit', 'हर विज़िट'), [[15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hour']], vs.slot)}${sel('vper', L('People at a time', 'एक समय में लोग'), [1, 2, 3, 4, 5, 6, 8, 10].map(n => [n, String(n)]), vs.per)}${sel('vahead', L('Book up to', 'कितने दिन आगे'), [[3, L('3 days', '3 दिन')], [7, L('7 days', '7 दिन')], [14, L('14 days', '14 दिन')], [30, L('30 days', '30 दिन')]], vs.ahead)}</div>`)}
+  ${sec('chat', L('Chat and email alerts', 'चैट और ईमेल अलर्ट'), '', `
+  <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me about new chat messages and visit bookings', 'नए चैट संदेश और विज़िट बुकिंग पर मुझे ईमेल भेजें')}</span></label>
   <p class="muted small">${L('Goes to', 'ईमेल जाएगा')}: ${esc(O.cfg.mailTo || L('the shop Google account', 'दुकान का Google खाता'))}. ${L('At most one email per chat every 30 minutes.', 'हर चैट के लिए 30 मिनट में ज़्यादा से ज़्यादा एक ईमेल।')}</p>
-  <button class="sm" data-act="testMail">${L('Send a test email', 'जाँच ईमेल भेजें')}</button>
-  <label class="chk" style="margin-top:16px"><input type="checkbox" id="hon" ${hr.on ? 'checked' : ''}><span>${L('Show a "shop closed" message in chat outside shop hours', 'दुकान के समय के बाहर चैट में "दुकान बंद" संदेश दिखाएँ')}</span></label>
-  <div class="two"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
-  <p class="small" style="margin:10px 0 4px">${L('Open on', 'खुले रहने के दिन')}</p><div class="row hdays">${DAYN.map((d, i) => `<label class="chk"><input type="checkbox" data-day="${i}" ${hr.days.includes(i) ? 'checked' : ''}><span>${L(...d)}</span></label>`).join('')}</div>
-  <label for="hmsg">${L('Your own closed message (optional)', 'बंद होने पर आपका अपना संदेश (वैकल्पिक)')}</label><textarea id="hmsg" maxlength="200" rows="2" placeholder="${L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।')}">${esc(hr.msg)}</textarea>
-  <p class="muted small">${L('Times are Indian time. Visitors also see when the shop opens next.', 'समय भारतीय समय में है। लोगों को यह भी दिखेगा कि दुकान अगली बार कब खुलेगी।')}</p></div>
-  <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
-  <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
+  <button class="sm" data-act="testMail">${L('Send a test email', 'जाँच ईमेल भेजें')}</button>`)}
+  ${sec('star', L('Google reviews', 'Google रिव्यू'), L('When a job is done, the customer sees a "Rate us on Google" button. It is also added to the WhatsApp message and to your quick replies.', 'काम पूरा होने पर ग्राहक को "Google पर रेटिंग दें" बटन दिखता है। यह WhatsApp संदेश और तुरंत जवाब में भी जुड़ जाता है।'), `
+  <label for="grev">${L('Your Google review link', 'आपका Google रिव्यू लिंक')}</label><input id="grev" value="${esc(sh.review || '')}" placeholder="https://g.page/r/..." inputmode="url" autocomplete="off">
+  <p class="muted small">${L('To get it: open your shop on Google Maps or your Google Business Profile, choose "Ask for reviews" or "Share review form", and copy the link. Leave empty to hide the button.', 'लिंक पाने के लिए: Google Maps या Google Business Profile में अपनी दुकान खोलें, "Ask for reviews" या "Share review form" चुनें और लिंक कॉपी करें। खाली छोड़ें तो बटन नहीं दिखेगा।')}</p>`)}
+  </div>
+  ${sec('list', L('Owner activity', 'संचालक गतिविधि'), L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।'), (O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`)}
+  <div class="savebar"><button class="pri big" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
 }
 
 /* ---------- render ---------- */
@@ -1165,8 +1436,8 @@ function render() {
   top();
   if (!P) return;
   let h;
-  if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings, chats: vChats }[ui.view] || vReqs)();
-  else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp }[ui.view] || vHome)();
+  if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings, chats: vChats, visits: vVisits }[ui.view] || vReqs)();
+  else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp, visit: vVisit }[ui.view] || vHome)();
   $('#app').innerHTML = h;
   document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
   document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
@@ -1200,7 +1471,7 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
-const loadOwner = async () => { const [list, cfg, chats] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin)]); O = { list, cfg, chats }; };
+const loadOwner = async () => { const [list, cfg, chats, visits] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin), call('ownerVisits', ui.pin)]); O = { list, cfg, chats, visits }; };
 const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
@@ -1252,7 +1523,7 @@ const A = {
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
   logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
-  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'chats') { O.chats = await call('ownerChats', ui.pin); if (OC) OC = await call('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
+  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'chats') { O.chats = await call('ownerChats', ui.pin); if (OC) OC = await call('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await call('ownerLog', ui.pin); if (a === 'visits') O.visits = await call('ownerVisits', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
   filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
@@ -1293,8 +1564,10 @@ const A = {
   saveSet: async () => {
     const np = val('gpin'), cp = val('gcur'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
     const hours = { on: !!($('#hon') && $('#hon').checked), open: val('hopen'), close: val('hclose'), days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => Number(x.dataset.day)), msg: val('hmsg') };
-    if (hours.on && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
-    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    const visits = { on: !!($('#von') && $('#von').checked), slot: val('vslot'), per: val('vper'), ahead: val('vahead') };
+    if ((hours.on || visits.on) && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
+    if (val('grev') && !/^https:\/\/\S+$/.test(val('grev'))) return toast(L(...ERR.LINK));
+    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
@@ -1426,8 +1699,8 @@ async function pollVisitor() {
 }
 
 function vChats() {
-  return `<section class="band"><div class="wrap"><div class="row sp"><div><h1 style="margin:0">${L('Chats', 'चैट')}</h1><p class="muted" style="margin:2px 0 0">${L('Messages from website visitors. Only you and that visitor can see a chat. Chats are deleted 30 days after the last message.', 'वेबसाइट पर आए लोगों के संदेश। हर चैट केवल आप और वही व्यक्ति देख सकते हैं। आखिरी संदेश के 30 दिन बाद चैट हट जाती है।')}</p></div><button class="sm" data-act="ov" data-arg="chats">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
-  <div class="chatwrap ${OC ? 'open' : ''}" style="margin-top:16px"><div class="card clist" id="clist">${chatList()}</div><div class="card cthread" id="cthread">${chatThread()}</div></div></div></section>`;
+  return `<section class="band"><div class="wrap"><div class="pagehead row sp"><div><h1>${L('Chats', 'चैट')}</h1><p class="muted">${L('Messages from website visitors. Only you and that visitor can see a chat. Chats are deleted 30 days after the last message.', 'वेबसाइट पर आए लोगों के संदेश। हर चैट केवल आप और वही व्यक्ति देख सकते हैं। आखिरी संदेश के 30 दिन बाद चैट हट जाती है।')}</p></div><button class="sm" data-act="ov" data-arg="chats">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  <div class="chatwrap ${OC ? 'open' : ''}"><div class="card clist" id="clist">${chatList()}</div><div class="card cthread" id="cthread">${chatThread()}</div></div></div></section>`;
 }
 function chatList() {
   const list = O.chats || [];
@@ -1447,7 +1720,7 @@ function chatThread() {
   <div class="cin"><textarea id="otext" maxlength="400" rows="1" placeholder="${L('Type your reply', 'जवाब लिखें')}" aria-label="${L('Reply', 'जवाब')}"></textarea><button class="pri" data-act="ochatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>`;
 }
 // Quick replies: a tap puts the text in the reply box (it is not sent until the owner presses Send)
-const quickList = () => { const q = (O && O.cfg.quick || []).slice(); const h = P && P.shop.hours; if (h && h.on) q.unshift(L('Shop hours: ', 'दुकान का समय: ') + hoursText(h) + '.'); return q; };
+const quickList = () => { const q = (O && O.cfg.quick || []).slice(); const h = P && P.shop.hours; if (P && P.shop.review) q.unshift(L('Thank you! If you are happy with our service, please rate us on Google: ', 'धन्यवाद! हमारी सेवा पसंद आई हो तो Google पर रेटिंग दें: ') + P.shop.review); if (h && h.on) q.unshift(L('Shop hours: ', 'दुकान का समय: ') + hoursText(h) + '.'); return q; };
 const quickChips = () => quickList().map((q, i) => `<button class="sm" data-act="oquick" data-arg="${i}" title="${esc(q)}">${esc(q.length > 34 ? q.slice(0, 32) + '…' : q)}</button>`).join('') + `<button class="sm qedit" data-act="oquickEdit">${L('Edit quick replies', 'तुरंत जवाब बदलें')}</button>`;
 // update the chat screen without touching what the owner is typing
 const paintOwnerChats = () => {
@@ -1525,6 +1798,116 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'ctext' || e.target.id === 'otext') { e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; } });
 if (CH) setTimeout(pollVisitor, 1500);
+
+/* ---------- visit booking: customer ---------- */
+const VKEY = 'mcc-visits';
+let VS = null, MV = [];   // free slots, this device's visits
+const myVisitKeys = () => { try { return JSON.parse(localStorage.getItem(VKEY) || '[]').filter(x => x && x.id && x.key); } catch (e) { return []; } };
+const saveVisitKeys = l => { try { localStorage.setItem(VKEY, JSON.stringify(l.slice(0, 6))); } catch (e) {} };
+const VST = { booked: ['Booked', 'बुक है'], done: ['Visited', 'आ गए'], noshow: ['Did not come', 'नहीं आए'], cancelled: ['Cancelled', 'रद्द'] };
+const vchip = s => `<span class="chip v-${esc(s)}">${esc(L(...(VST[s] || [s])))}</span>`;
+async function loadMyVisits() {
+  const keys = myVisitKeys(), out = [], keep = [];
+  for (const k of keys) { try { const v = await call('visitGet', k.id, k.key); out.push(Object.assign(v, { key: k.key })); keep.push(k); } catch (e) { if (!/\bVISIT\b/.test(String(e && e.message || e))) keep.push(k); } }
+  if (keep.length !== keys.length) saveVisitKeys(keep);
+  MV = out.filter(v => v.status === 'booked' ? v.date >= istToday() : daysLeft(v.date) >= -3);
+}
+function vVisit() {
+  const h = P.shop.hours || {}, s = VS || { days: [] }, d = s.days.find(x => x.date === ui.vday) || s.days[0];
+  if (d && ui.vday !== d.date) { ui.vday = d.date; ui.vtime = ''; }
+  const mine = MV.length ? `<div class="card"><h3>${L('Your visits', 'आपकी विज़िट')}</h3>${MV.map(v => `<div class="vrow"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b>${v.svcName ? `<small>${esc(nm(v.svcName))}</small>` : ''}<small>${L('Booking ID', 'बुकिंग ID')}: ${esc(v.id)}</small></div><div class="vact">${vchip(v.status)}${v.status === 'booked' ? `<button class="sm bad" data-act="visitCancel" data-arg="${esc(v.id)}">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>`).join('')}<p class="small muted" style="margin:10px 0 0">${L('Saved on this device only.', 'केवल इसी डिवाइस पर सेव है।')}</p></div>` : '';
+  if (!P.shop.visits || !P.shop.visits.on) return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit', 'विज़िट बुक करें')}</h1></div>${mine}<div class="card"><p class="muted" style="margin:0">${L('Visit booking is not open right now. Please call or come to the shop.', 'अभी विज़िट बुकिंग बंद है। कृपया फ़ोन करें या दुकान पर आएँ।')}</p></div></div></section>`;
+  const days = s.days.length ? `<p class="lab">${L('Choose a day', 'दिन चुनें')}</p><div class="daychips" role="group">${s.days.map(x => { const free = x.slots.reduce((n, t) => n + t.free, 0); return `<button class="${x.date === ui.vday ? 'on' : ''}" data-act="vday" data-arg="${esc(x.date)}" ${free ? '' : 'disabled'}><b>${esc(x.date === istToday() ? L('Today', 'आज') : L(...DAYN[x.wd]))}</b><small>${esc(fdate(x.date).replace(/^\S+\s/, ''))}</small></button>`; }).join('')}</div>
+  <p class="lab">${L('Choose a time', 'समय चुनें')}</p><div class="slots" role="group">${d.slots.map(t => `<button class="${t.t === ui.vtime ? 'on' : ''}" data-act="vtime" data-arg="${esc(t.t)}" ${t.free ? '' : 'disabled'}>${esc(hm(t.t))}${t.free ? '' : `<small>${L('Full', 'भरा')}</small>`}</button>`).join('')}</div>`
+    : `<p class="muted">${L('No free times in the next few days. Please call the shop.', 'अगले कुछ दिनों में कोई समय खाली नहीं। कृपया दुकान पर फ़ोन करें।')}</p>`;
+  return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit', 'विज़िट बुक करें')}</h1><p class="muted">${L('Pick a time to come to the shop, so you do not have to wait.', 'दुकान आने का समय चुनें, ताकि आपको इंतज़ार न करना पड़े।')}${h.days ? ' ' + L('Shop hours', 'दुकान का समय') + ': ' + esc(hoursText(h)) + '.' : ''}</p></div>
+  ${mine}
+  <div class="card"><h3>${L('When', 'कब')}</h3>${days}</div>
+  ${s.days.length ? `<div class="card"><h3>${L('Your details', 'आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name', 'आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="vmob" inputmode="numeric" maxlength="10" autocomplete="tel-national"></div></div>
+  <label for="vsvc">${L('What is it for? (optional)', 'किस काम के लिए? (वैकल्पिक)')}</label><select id="vsvc"><option value="">${L('Not sure / something else', 'पता नहीं / कुछ और')}</option>${P.services.map(x => `<option value="${esc(x.id)}">${esc(nm(x))}</option>`).join('')}</select>
+  <label for="vnote">${L('Note for the shop (optional)', 'दुकान के लिए नोट (वैकल्पिक)')}</label><input id="vnote" maxlength="200">
+  <input id="vweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
+  <p class="small muted" style="margin:12px 0">${L('Please bring your original documents. Do not share OTPs or passwords with anyone.', 'कृपया अपने मूल दस्तावेज़ साथ लाएँ। OTP या पासवर्ड किसी को न बताएँ।')}</p>
+  <button class="pri big wide" data-act="visitBook">${ic('cal')}${ui.vtime ? L('Book ', 'बुक करें: ') + esc(fdate(ui.vday)) + ', ' + esc(hm(ui.vtime)) : L('Book visit', 'विज़िट बुक करें')}</button></div>` : ''}</div></section>`;
+}
+
+/* ---------- visit booking: owner ---------- */
+function vVisits() {
+  const all = O.visits || [], t = istToday(), on = O.cfg.shop.visits && O.cfg.shop.visits.on;
+  const row = v => { const m = (v.mobile || '').replace(/\D/g, ''), msg = L(`Hello ${v.name}, your visit to ${O.cfg.shop.name} is booked for ${fdate(v.date, true)} at ${hm(v.time)}. Please bring your original documents.`, `नमस्ते ${v.name}, ${O.cfg.shop.name} पर आपकी विज़िट ${fdate(v.date, true)} को ${hm(v.time)} बजे बुक है। कृपया अपने मूल दस्तावेज़ साथ लाएँ।`);
+    return `<div class="vrow ${v.status}"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b><small>${esc(m)}${v.svcName ? ' · ' + esc(nm(v.svcName)) : ''}</small>${v.note ? `<small class="vnote">${esc(v.note)}</small>` : ''}${v.status === 'cancelled' ? `<small>${v.by === 'customer' ? L('Cancelled by customer', 'ग्राहक ने रद्द किया') : L('Cancelled by you', 'आपने रद्द किया')}</small>` : ''}</div>
+    <div class="vact">${vchip(v.status)}${m ? `<a class="btn sm" href="https://wa.me/91${esc(m)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a><a class="btn sm" href="tel:+91${esc(m)}" aria-label="${L('Call', 'कॉल करें')}">${ic('phone')}</a>` : ''}
+    ${v.status === 'booked' ? `<button class="sm pri" data-act="ovisit" data-arg="${esc(v.id)}|done">${L('Came', 'आ गए')}</button><button class="sm" data-act="ovisit" data-arg="${esc(v.id)}|noshow">${L('Did not come', 'नहीं आए')}</button><button class="sm bad" data-act="ovisit" data-arg="${esc(v.id)}|cancelled">${L('Cancel', 'रद्द')}</button>` : `<button class="sm quiet" data-act="ovisit" data-arg="${esc(v.id)}|booked">${L('Undo', 'वापस लें')}</button>`}</div></div>`; };
+  const grpV = (title, list, empty) => `<div class="card"><h3>${title} <span class="muted small">(${list.length})</span></h3>${list.length ? list.map(row).join('') : `<p class="muted" style="margin:0">${empty}</p>`}</div>`;
+  const today = all.filter(v => v.date === t), next = all.filter(v => v.date > t), past = all.filter(v => v.date < t).reverse().slice(0, 30);
+  return `<section class="band"><div class="wrap"><div class="pagehead row sp"><div><h1>${L('Visits', 'विज़िट')}</h1><p class="muted">${L('Customers who booked a time to come to the shop.', 'जिन ग्राहकों ने दुकान आने का समय बुक किया है।')}</p></div><button class="sm" data-act="ov" data-arg="visits">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  ${on ? '' : `<div class="note warn">${L('Visit booking is off, so customers cannot book. Turn it on in Settings.', 'विज़िट बुकिंग बंद है, इसलिए ग्राहक बुक नहीं कर सकते। सेटिंग्स में चालू करें।')} <button class="sm" data-act="ov" data-arg="settings">${L('Open settings', 'सेटिंग्स खोलें')}</button></div>`}
+  ${grpV(L('Today', 'आज'), today, L('No visits today.', 'आज कोई विज़िट नहीं।'))}
+  ${grpV(L('Coming up', 'आगे की'), next, L('No visits booked yet.', 'अभी कोई विज़िट बुक नहीं।'))}
+  ${past.length ? grpV(L('Earlier', 'पहले की'), past, '') : ''}
+  <p class="small muted">${L('Visits are deleted 30 days after the visit date.', 'विज़िट की तारीख के 30 दिन बाद रिकॉर्ड हट जाता है।')}</p></div></section>`;
+}
+
+/* ---------- last dates: owner card on the Updates page ---------- */
+function datesCard() {
+  const list = O.cfg.dates || [], ed = ui.editDate ? list.find(d => String(d.id) === String(ui.editDate)) : null;
+  return `<div class="card"><h3>${ic('flag')}${L('Last dates', 'आखिरी तारीखें')}</h3><p class="muted small">${L('Shown on the home page with a countdown until the date passes. Link a service to show an "Apply now" button.', 'होम पेज पर तारीख निकलने तक उलटी गिनती के साथ दिखेगी। "अभी आवेदन करें" बटन के लिए सेवा जोड़ें।')}</p>
+  <div class="two"><div><label for="den">${L('What (English)', 'क्या (अंग्रेज़ी)')}</label><input id="den" maxlength="120" value="${esc(ed ? ed.en : '')}" placeholder="${L('e.g. Scholarship form', 'जैसे Scholarship form')}"></div><div><label for="dhi">${L('What (Hindi, optional)', 'क्या (हिंदी, वैकल्पिक)')}</label><input id="dhi" maxlength="120" value="${esc(ed ? ed.hi : '')}"></div></div>
+  <div class="two"><div><label for="ddate">${L('Last date', 'आखिरी तारीख')}</label><input id="ddate" type="date" value="${esc(ed ? ed.date : '')}" min="${istToday()}"></div><div><label for="dsvc">${L('Service (optional)', 'सेवा (वैकल्पिक)')}</label><select id="dsvc"><option value="">${L('None', 'कोई नहीं')}</option>${O.cfg.services.map(s => `<option value="${esc(s.id)}" ${ed && ed.svc === s.id ? 'selected' : ''}>${esc(nm(s))}</option>`).join('')}</select></div></div>
+  <div class="row" style="margin-top:12px"><button class="pri" data-act="saveDate">${ed ? L('Save changes', 'बदलाव सेव करें') : L('Add last date', 'तारीख जोड़ें')}</button>${ed ? `<button data-act="editDate" data-arg="">${L('Cancel', 'रद्द करें')}</button>` : ''}</div>
+  ${list.length ? `<hr>${list.map(d => `<div class="doc"><div class="n"><b>${esc(fdate(d.date))}</b>${daysLeft(d.date) < 0 ? ` <span class="muted small">(${L('passed, hidden', 'निकल गई, छिपी')})</span>` : ''}<br>${esc(nm(d))}</div><div class="row"><button class="sm" data-act="editDate" data-arg="${esc(d.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delDate" data-arg="${esc(d.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('')}` : ''}</div>`;
+}
+
+/* ---------- phone app icon ---------- */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.role === 'customer' && ui.view === 'home') render(); });
+const isStandalone = () => !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
+const showApp = () => { if (isStandalone()) return false; try { return localStorage.getItem('mcc-appno') !== '1'; } catch (e) { return true; } };
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+if (DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
+Object.assign(A, {
+  visit: async () => { if (ui.role !== 'customer') ui.role = 'customer'; try { [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); } catch (e) { fail(e); } go('visit'); },
+  vday: a => { ui.vday = a; ui.vtime = ''; renderKeep(); },
+  vtime: a => { ui.vtime = a; renderKeep(); },
+  visitBook: async (a, b) => {
+    const name = val('vname'), mobile = val('vmob').replace(/\D/g, '');
+    if (!ui.vtime) return toast(L('Please choose a time.', 'कृपया समय चुनें।'));
+    if (!name || !/^[6-9]\d{9}$/.test(mobile)) return toast(L('Please enter your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर लिखें।'));
+    b.disabled = true;
+    try {
+      const r = await call('visitBook', { name, mobile, date: ui.vday, time: ui.vtime, svc: val('vsvc'), note: val('vnote'), website: val('vweb') });
+      saveVisitKeys([{ id: r.id, key: r.key }, ...myVisitKeys().filter(x => x.id !== r.id)]);
+      const v = r.visit; ui.vtime = '';
+      [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); render();
+      openModal(L('Visit booked', 'विज़िट बुक हो गई'), `<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date, true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr ? '<br><span class="muted small">' + esc(P.shop.addr) + '</span>' : ''}</p><p class="muted small" style="text-align:center">${L('Booking ID', 'बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.', 'इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
+    } catch (e) { b.disabled = false; const k = fail(e); if (k === 'SLOT' || k === 'SLOTFULL') { ui.vtime = ''; try { VS = await call('visitSlots'); } catch (x) {} renderKeep(); } }
+  },
+  visitCancel: async (a, b) => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to cancel', 'रद्द करने के लिए फिर दबाएँ'); return; }
+    const k = myVisitKeys().find(x => x.id === a); if (!k) return;
+    try { await call('visitCancel', k.id, k.key); [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); renderKeep(); toast(L('Visit cancelled', 'विज़िट रद्द हो गई')); } catch (e) { fail(e); }
+  },
+  ovisit: async (a, b) => {
+    const [id, act] = a.split('|');
+    if (act === 'cancelled' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; }
+    try { const v = await call('ownerVisitAct', ui.pin, id, act); O.visits = (O.visits || []).map(x => x.id === id ? v : x); render(); } catch (e) { ownerErr(e); }
+  },
+  editDate: a => { ui.editDate = a || null; render(); if (a) $('#den') && $('#den').focus(); },
+  saveDate: async () => {
+    const en = val('den'), date = val('ddate');
+    if (!en || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast(L('Enter what it is and the last date.', 'क्या है और आखिरी तारीख लिखें।'));
+    try { O.cfg.dates = await call('ownerSaveDate', ui.pin, { id: ui.editDate || '', en, hi: val('dhi'), date, svc: val('dsvc') }); ui.editDate = null; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+  },
+  delDate: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; } try { O.cfg.dates = await call('ownerDelDate', ui.pin, a); if (String(ui.editDate) === String(a)) ui.editDate = null; P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
+  install: async () => {
+    if (installEvt) { installEvt.prompt(); try { const r = await installEvt.userChoice; if (r && r.outcome === 'accepted') A.appNo(); } catch (e) {} installEvt = null; return; }
+    const steps = isIOS() ? [L('Open this website in Safari.', 'यह वेबसाइट Safari में खोलें।'), L('Tap the Share button (square with an arrow).', 'शेयर बटन (तीर वाला चौकोर) दबाएँ।'), L('Choose "Add to Home Screen", then Add.', '"Add to Home Screen" चुनें, फिर Add दबाएँ।')]
+      : [L('Open this website in Chrome.', 'यह वेबसाइट Chrome में खोलें।'), L('Tap the menu ⋮ at the top right.', 'ऊपर दाईं ओर मेन्यू ⋮ दबाएँ।'), L('Choose "Add to Home screen" or "Install app", then Add.', '"Add to Home screen" या "Install app" चुनें, फिर Add दबाएँ।')];
+    openModal(L('Add to your phone', 'फ़ोन में जोड़ें'), `<ol class="howto">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${L('The icon opens this website directly. Nothing extra is downloaded.', 'आइकन से यह वेबसाइट सीधे खुलेगी। कुछ अलग डाउनलोड नहीं होता।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
+  },
+  appNo: () => { try { localStorage.setItem('mcc-appno', '1'); } catch (e) {} render(); }
+});
 
 (async () => {
   try { P = await call('getPublic'); render(); }

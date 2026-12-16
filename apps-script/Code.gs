@@ -119,6 +119,17 @@ function gdb_() {
       if (i > 1) sh.getRange(i, 1, 1, 6).setValues([vals]); else sh.appendRow(vals);
     },
     chatDel: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    // Visit bookings: sheet "Visits" in the same private spreadsheet (made the first time someone books)
+    visitGet: id => { const sh = ss.getSheetByName('Visits'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 7).getValue()) : null; },
+    visitAll: () => { const sh = ss.getSheetByName('Visits'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    visitPut: v => {
+      let sh = ss.getSheetByName('Visits');
+      if (!sh) { sh = ss.insertSheet('Visits'); sh.appendRow(['Visit ID', 'Date', 'Time', 'Name', 'Mobile', 'Status', 'Data (do not edit)']); sh.setFrozenRows(1); sh.getRange('B:C').setNumberFormat('@'); }
+      const vals = [safe(v.id), v.date, v.time, safe(v.name), safe(v.mobile), safe(v.status), JSON.stringify(v)];
+      const i = chatRow(sh, v.id);
+      if (i > 1) sh.getRange(i, 1, 1, 7).setValues([vals]); else sh.appendRow(vals);
+    },
+    visitDel: id => { const sh = ss.getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
     // Chat email alerts go to the shop's Google account (the account that owns this script)
     mailTo: () => Session.getEffectiveUser().getEmail(),
     notify: (subject, body) => MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website' }),
@@ -177,5 +188,13 @@ function ownerChat(t, id, peek) { return run_('ownerChat', [t, id, peek]); }
 function ownerChatSend(t, id, x) { return run_('ownerChatSend', [t, id, x]); }
 function ownerSaveQuick(t, l) { return run_('ownerSaveQuick', [t, l]); }
 function ownerTestEmail(t) { return run_('ownerTestEmail', [t]); }
+function visitSlots() { return run_('visitSlots', []); }
+function visitBook(p) { return run_('visitBook', [p]); }
+function visitGet(id, k) { return run_('visitGet', [id, k]); }
+function visitCancel(id, k) { return run_('visitCancel', [id, k]); }
+function ownerVisits(t, peek) { return run_('ownerVisits', [t, peek]); }
+function ownerVisitAct(t, id, a) { return run_('ownerVisitAct', [t, id, a]); }
+function ownerSaveDate(t, d) { return run_('ownerSaveDate', [t, d]); }
+function ownerDelDate(t, id) { return run_('ownerDelDate', [t, id]); }
 function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
 function purgeOld() { return run_('purgeOld', []); }

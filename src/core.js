@@ -70,7 +70,11 @@ function makeCore(db) {
     return { on: !!h.on, open: tm(h.open) || '10:00', close: tm(h.close) || '19:00',
       days: Array.isArray(h.days) ? [...new Set(h.days.map(Number).filter(d => d >= 0 && d <= 6))].sort() : [1, 2, 3, 4, 5, 6], msg: T(h.msg, 200) };
   };
-  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours) }; };
+  // Visit booking settings: slot length in minutes, people per slot, days ahead customers can book
+  const visitsOf = v => { v = v || {}; const n = (x, ok, d) => ok.includes(Number(x)) ? Number(x) : d;
+    return { on: !!v.on, slot: n(v.slot, [15, 20, 30, 60], 30), per: Math.min(10, Math.max(1, Math.round(Number(v.per)) || 2)), ahead: n(v.ahead, [3, 7, 14, 30], 7) }; };
+  const okLink = u => /^https:\/\/[^\s<>"'`]{4,300}$/.test(u || '');
+  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours), review: okLink(s.review) ? s.review : '', visits: visitsOf(s.visits) }; };
   const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false });
   // Ready-made chat replies for the owner (editable in Chats > Edit quick replies)
   const QUICK0 = ['Namaste! Thank you for your message. I will reply shortly.',
@@ -120,23 +124,118 @@ function makeCore(db) {
   /* Email alert to the shop's Google account for a new chat message: at most one email per chat every 30 minutes,
      at most 20 an hour for the whole site. A failed email never stops the chat. */
   const MAIL_GAP = 30 * 60e3;
-  const chatMail = (c, text, first) => {
+  const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
+  const mailOwner = (subject, body) => {
     if (!db.notify || cfg().shop.chatEmail === false) return;
     if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
-    const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
-    try {
-      db.notify((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
-        'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
-        '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
-        '\n\nवेबसाइट चैट पर नया संदेश। जवाब देने के लिए संचालक लिंक खोलें और चैट में जाएँ।');
-      if (db.bump) db.bump('chatmail');
-    } catch (e) {}
+    try { db.notify(subject, body); if (db.bump) db.bump('chatmail'); } catch (e) {}
+  };
+  const chatMail = (c, text, first) => mailOwner((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
+    'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
+    '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
+    '\n\nवेबसाइट चैट पर नया संदेश। जवाब देने के लिए संचालक लिंक खोलें और चैट में जाएँ।');
+
+  /* Dates in Indian time (the shop's time), as text like 2026-12-16 and 10:30 */
+  const istOf = t => new Date(t + 330 * 60e3);
+  const dayStr = t => istOf(t).toISOString().slice(0, 10);
+  const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d + 'T00:00:00Z')) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+  const toMin = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const toHM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+  /* Last dates for forms and exams, shown on the home page with days left */
+  const datesOf = c => (Array.isArray(c.dates) ? c.dates : []);
+  const pubDates = () => { const t = dayStr(db.now()); return datesOf(cfg()).filter(d => d.date >= t).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 8); };
+
+  /* Visit booking: customers pick a time to come to the shop, inside the shop hours.
+     The visitor's browser keeps the booking ID and a secret key, so only they (and the owner) can see or cancel it. */
+  const visitOf = (id, key) => {
+    id = T(id, 20).toUpperCase(); const k = 'visit:' + id;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    const v = db.visitGet(id);
+    if (!v || !key || v.key !== T(key, 64)) { if (db.bump) db.bump(k); E('VISIT'); }
+    return v;
+  };
+  const forBooker = v => ({ id: v.id, name: v.name, mobile: v.mobile, date: v.date, time: v.time, svcName: v.svcName || null, note: v.note, status: v.status });
+  const slotsFrom = (list, now) => {
+    const sh = cfg().shop, h = hoursOf(sh.hours), vs = visitsOf(sh.visits), o = toMin(h.open), c = toMin(h.close);
+    const taken = {}; list.filter(v => v.status === 'booked').forEach(v => { taken[v.date + ' ' + v.time] = (taken[v.date + ' ' + v.time] || 0) + 1; });
+    const today = dayStr(now), nowMin = istOf(now).getUTCHours() * 60 + istOf(now).getUTCMinutes(), days = [];
+    for (let i = 0; i < vs.ahead; i++) {
+      const d = istOf(now + i * 864e5), date = d.toISOString().slice(0, 10), wd = d.getUTCDay();
+      if (!h.days.includes(wd)) continue;
+      const slots = [];
+      for (let m = o; m + vs.slot <= c; m += vs.slot) {
+        if (date === today && m < nowMin + 30) continue;   // at least 30 minutes from now
+        const t = toHM(m); slots.push({ t, free: Math.max(0, vs.per - (taken[date + ' ' + t] || 0)) });
+      }
+      if (slots.length) days.push({ date, wd, slots });
+    }
+    return { on: vs.on, slot: vs.slot, days };
   };
 
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
-    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5) }; },
+    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
+
+    // ---- visit booking: customer side ----
+    visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.visitAll(), db.now()); },
+    visitBook(p) {
+      p = p || {};
+      if (!visitsOf(cfg().shop.visits).on) E('NOVISIT');
+      if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
+      const name = T(p.name, 60), mobile = T(p.mobile, 10), date = T(p.date, 10), time = T(p.time, 5);
+      if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
+      const s = p.svc ? cfg().services.find(x => x.id === p.svc && x.active) : null;
+      if ((db.tries ? db.tries('visitnew') : 0) >= 40) E('BUSY');
+      const v = tx(() => {
+        const all = db.visitAll(), today = dayStr(db.now());
+        const day = slotsFrom(all, db.now()).days.find(d => d.date === date), slot = day && day.slots.find(x => x.t === time);
+        if (!slot) E('SLOT'); if (slot.free < 1) E('SLOTFULL');
+        // at most 2 upcoming visits for one mobile number
+        if (all.filter(x => x.mobile === mobile && x.status === 'booked' && x.date >= today).length >= 2) E('VISITMAX');
+        if (db.bump) db.bump('visitnew');
+        const v = { id: 'V-' + db.hash(db.rand() + ':' + db.now()).slice(0, 6).toUpperCase(), key: (db.hash(db.rand() + '|v1') + db.hash(db.rand() + '|v2')).slice(0, 32),
+          name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
+        db.visitPut(v); return v;
+      });
+      mailOwner('Visit booked: ' + one(name).slice(0, 60) + ', ' + date + ' ' + time,
+        'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
+        (s ? '\nFor: ' + s.en : '') + (v.note ? '\nNote: ' + v.note : '') + '\n\nSee all visits in your owner link under Visits.\n\nवेबसाइट पर दुकान आने का समय बुक हुआ। संचालक लिंक में "विज़िट" देखें।');
+      return { id: v.id, key: v.key, visit: forBooker(v) };
+    },
+    visitGet(id, key) { return forBooker(visitOf(id, key)); },
+    visitCancel(id, key) {
+      const v0 = visitOf(id, key);
+      return forBooker(tx(() => { const v = db.visitGet(v0.id) || E('VISIT'); if (v.status !== 'booked') E('STATE'); v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); return v; }));
+    },
+
+    // ---- visit booking: owner side ----
+    ownerVisits(tok, peek) { owner(tok, peek); return db.visitAll().map(v => { const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o; }).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1)); },
+    ownerVisitAct(tok, id, a) {
+      owner(tok);
+      if (!['done', 'noshow', 'cancelled', 'booked'].includes(a)) E('ACTION');
+      const v = tx(() => { const v = db.visitGet(id) || E('VISIT'); v.status = a; if (a === 'cancelled') v.by = 'owner'; db.visitPut(v); return v; });
+      au('Visit ' + id + ': ' + a); const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o;
+    },
+
+    // ---- last dates (owner) ----
+    ownerSaveDate(tok, d) {
+      owner(tok); d = d || {};
+      const en = T(d.en, 120) || E('NAME'), date = T(d.date, 10);
+      if (!okDate(date)) E('DATE');
+      const svc = d.svc && cfg().services.some(x => x.id === d.svc) ? T(d.svc, 40) : '';
+      const out = tx(() => {
+        const c = db.cfg(); c.dates = datesOf(c);
+        const old = d.id ? c.dates.find(x => String(x.id) === String(d.id)) : null;
+        if (old) Object.assign(old, { en, hi: T(d.hi, 120), date, svc });
+        else { if (c.dates.length >= 30) E('DATEMAX'); c.dates.push({ id: 'd' + db.hash(db.rand() + ':' + db.now()).slice(0, 10), en, hi: T(d.hi, 120), date, svc }); }
+        c.dates.sort((a, b) => a.date < b.date ? -1 : 1);
+        setCfg(c); return c.dates;
+      });
+      au('Saved last date: ' + en); return out;
+    },
+    ownerDelDate(tok, id) { owner(tok); const out = tx(() => { const c = db.cfg(); c.dates = datesOf(c).filter(x => String(x.id) !== String(id)); setCfg(c); return c.dates; }); au('Removed last date'); return out; },
 
     createRequest(p) {
       p = p || {};
@@ -289,7 +388,7 @@ function makeCore(db) {
       owner(pin);
       return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
     },
-    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -366,8 +465,10 @@ function makeCore(db) {
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       // shop hours: closing time must be after opening time, and at least one day open
-      const hrs = s.hours ? hoursOf(s.hours) : null;
-      if (hrs && hrs.on && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
+      const hrs = s.hours ? hoursOf(s.hours) : null, vis = s.visits ? visitsOf(s.visits) : null;
+      if (hrs && (hrs.on || (vis && vis.on)) && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
+      const review = s.review === undefined ? undefined : T(s.review, 300);
+      if (review && !okLink(review)) E('LINK');
       let tok = '';
       if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
         if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT');
@@ -379,12 +480,14 @@ function makeCore(db) {
         Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
         if (s.chatEmail !== undefined) c.shop.chatEmail = !!s.chatEmail;
         if (hrs) c.shop.hours = hrs;
+        if (vis) c.shop.visits = vis;
+        if (review !== undefined) c.shop.review = review;
         setCfg(c);
       });
       au('Saved settings'); return { shop: ownShop(), tok };
     },
     /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
-       Also deletes chats 30 days after their last message.
+       Also deletes chats 30 days after their last message, and visit bookings 30 days after the visit date.
        Kept: request ID, name, mobile, service, dates, and the approval code (with a note that it matched at deletion time). */
     purgeOld() {
       const cut = db.now() - KEEP_DAYS * 864e5; let n = 0;
@@ -402,6 +505,9 @@ function makeCore(db) {
       });
       // chats: deleted 30 days after the last message
       if (db.chatAll) db.chatAll().forEach(c => { if (c.last < cut) { tx(() => db.chatDel(c.id)); n++; } });
+      // visit bookings: deleted 30 days after the visit date
+      const dcut = dayStr(cut);
+      if (db.visitAll) db.visitAll().forEach(v => { if (v.date < dcut) { tx(() => db.visitDel(v.id)); n++; } });
       return n;
     }
   };

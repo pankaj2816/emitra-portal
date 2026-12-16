@@ -4,7 +4,7 @@ function mockDb() {
   let D = null;
   try { D = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { D = null; }
   const fresh = !D;
-  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' } }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
+  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, visits: { on: true, slot: 30, per: 2, ahead: 7 }, review: '' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
   const TOK = {}, TRY = {};
@@ -34,6 +34,10 @@ function mockDb() {
     chatAll: () => Object.values(D.chats || {}).map(cp),
     chatPut: c => { (D.chats = D.chats || {})[c.id] = cp(c); save(); },
     chatDel: id => { if (D.chats) delete D.chats[id]; save(); },
+    visitGet: id => D.visits && D.visits[id] ? cp(D.visits[id]) : null,
+    visitAll: () => Object.values(D.visits || {}).map(cp),
+    visitPut: v => { (D.visits = D.visits || {})[v.id] = cp(v); save(); },
+    visitDel: id => { if (D.visits) delete D.visits[id]; save(); },
     dropToken: t => { delete TOK[t]; },
     // Demo: no email is really sent; alerts are only listed here
     mailTo: () => 'demo (no email is sent)',
@@ -67,6 +71,11 @@ function mockSeed(core) {
   const ch = core.chatStart({ name: 'Anil Kumar', mobile: '9000000004', text: 'Namaste, is the shop open on Sunday? I need a caste certificate.' });
   core.ownerChatSend(PIN, ch.id, 'Namaste Anil ji. Yes, open 10 am to 2 pm on Sunday. Please bring your Aadhaar and Jan Aadhaar.');
   core.chatSend(ch.id, ch.key, 'Thank you, I will come.');
+  // sample last dates and a sample visit booking
+  const dd = n => new Date(Date.now() + 330 * 60e3 + n * 864e5).toISOString().slice(0, 10);
+  core.ownerSaveDate(PIN, { en: 'Sample: scholarship form last date', hi: 'नमूना: छात्रवृत्ति फॉर्म की आखिरी तारीख', date: dd(3), svc: 'scholarship' });
+  core.ownerSaveDate(PIN, { en: 'Sample: college admission form last date', hi: 'नमूना: कॉलेज प्रवेश फॉर्म की आखिरी तारीख', date: dd(12), svc: 'college' });
+  try { const sl = core.visitSlots(), day = sl.days[0]; if (day) core.visitBook({ name: 'Kavita Jain', mobile: '9000000005', date: day.date, time: day.slots[0].t, svc: 'income', note: 'Sample booking' }); } catch (e) {}
   const d = new Date();
   core.ownerAddUpdate(PIN, { date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), en: 'Sample notice: the owner can post new form dates and shop timings here.', hi: 'नमूना सूचना: संचालक यहाँ नए फॉर्म की तारीखें और दुकान का समय डाल सकते हैं।' });
   return { id: c, key: rc.key, mobile: '9000000001' };
