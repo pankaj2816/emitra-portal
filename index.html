@@ -375,6 +375,7 @@ function makeCore(db) {
             preview: r.preview ? r.preview.name : '', consent: T(p.consentText, 400), signName: n, at, shop: cfg().shop.name };
           r.ack.code = code(r);
           mark(r, 'signed', 'customer');
+          if (r.pay) mark(r, 'paid', 'customer');   // already paid before a reopen: go straight back to paid
           return r;
         }));
       } catch (e) { drop([{ id: img }]); throw e; }
