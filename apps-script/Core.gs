@@ -24,8 +24,10 @@ function makeCore(db) {
   const KEEP_DAYS = 30;
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
-  // Owner check happens only here, on the server: right Google account (real site) + PIN (stored hashed, never sent to the browser)
-  const owner = pin => { if (!db.isOwner()) E('NOTOWNER'); if (db.locked()) E('LOCKED'); if (!db.checkPin(String(pin || ''))) { db.fail(); E('PIN'); } };
+  // Owner check happens only here, on the server, on every call: the shop's Google account (real site) + a login session.
+  // The PIN is sent once at login, checked against a hash, and swapped for a session that ends after 15 minutes without use.
+  const owner = tok => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''))) E('SESSION'); };
+  const au = what => { try { db.audit(what); } catch (e) {} };
   const cust = (id, mobile) => {
     const r = db.get(T(id, 20).toUpperCase().replace(/\s/g, ''));
     if (!r || r.mobile !== T(mobile, 10)) E('NOTFOUND');
@@ -118,8 +120,15 @@ function makeCore(db) {
     },
 
     ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
-    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); return true; },
-    ownerLogin(pin) { owner(pin); return true; },
+    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); au('PIN created, logged in'); return db.newToken(); },
+    ownerLogin(pin) {
+      if (!db.isOwner()) E('NOTOWNER');
+      if (db.locked()) { au('Login blocked (too many wrong PINs)'); E('LOCKED'); }
+      if (!db.checkPin(String(pin || ''))) { db.fail(); au('Wrong PIN'); E('PIN'); }
+      au('Logged in'); return db.newToken();
+    },
+    ownerLogout(tok) { db.dropToken(String(tok || '')); au('Logged out'); return true; },
+    ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);
       return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r.svc), status: r.status, created: r.created })).sort((a, b) => b.created - a.created);
@@ -158,10 +167,10 @@ function makeCore(db) {
           (r.voided = r.voided || []).push({ code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
           r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
         }
-        case 'delete': db.trash(r.id); db.del(r.id); return null;
+        case 'delete': db.trash(r.id); db.del(r.id); au('Deleted ' + r.id); return null;
         default: E('ACTION');
       }
-      db.put(r); return forOwner(r);
+      au(a + ' ' + r.id); db.put(r); return forOwner(r);
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
@@ -171,25 +180,25 @@ function makeCore(db) {
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
       const i = c.services.findIndex(x => x.id === o.id);
       if (i >= 0) c.services[i] = o; else c.services.push(o);
-      db.setCfg(c); return c.services;
+      au('Saved service: ' + o.en); db.setCfg(c); return c.services;
     },
-    ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); db.setCfg(c); return c.services; },
+    ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); au('Deleted service ' + sid); db.setCfg(c); return c.services; },
     ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
       const c = db.cfg(); const en = T(u.en, 300) || E('MSG');
       const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
       if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
       else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
-      db.setCfg(c); return c.updates;
+      au('Saved update'); db.setCfg(c); return c.updates;
     },
     ownerAddUpdate(pin, u) { return api.ownerSaveUpdate(pin, Object.assign({}, u, { id: '' })); },
-    ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); db.setCfg(c); return c.updates; },
+    ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); au('Removed update'); db.setCfg(c); return c.updates; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       const c = db.cfg();
       Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
-      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); }
-      db.setCfg(c); return pubShop();
+      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); au('PIN changed'); }
+      au('Saved settings'); db.setCfg(c); return pubShop();
     },
     /* Runs daily: deletes documents 30 days after a job is completed. The approval copy and signature are kept. */
     purgeOld() {

@@ -77,7 +77,14 @@ function gdb_() {
     isOwner: () => { const a = Session.getActiveUser().getEmail(); return !!a && a === Session.getEffectiveUser().getEmail(); },
     hasPin: () => !!props.getProperty('PIN_HASH'),
     checkPin: p => { const salt = props.getProperty('PIN_SALT'), h = props.getProperty('PIN_HASH'); return !!h && sha_(salt + ':' + p) === h; },
-    setPin: p => { const salt = Utilities.getUuid(); props.setProperties({ PIN_SALT: salt, PIN_HASH: sha_(salt + ':' + p) }); cache.remove('pinFails'); }
+    setPin: p => { const salt = Utilities.getUuid(); props.setProperties({ PIN_SALT: salt, PIN_HASH: sha_(salt + ':' + p) }); cache.remove('pinFails'); },
+    // Login sessions: random token, tied to the signed-in Google account, ends after 15 minutes without use
+    newToken: () => { const t = Utilities.getUuid(); cache.put('tok:' + t, Session.getActiveUser().getEmail(), 900); return t; },
+    useToken: t => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== Session.getActiveUser().getEmail()) return false; cache.put('tok:' + t, v, 900); return true; },
+    dropToken: t => { if (t) cache.remove('tok:' + t); },
+    // Owner activity log: sheet "Owner log" in the same private spreadsheet
+    audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), Session.getActiveUser().getEmail() || '(not signed in)', what]); },
+    auditList: () => { const sh = ss.getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
   };
 }
 
@@ -102,6 +109,8 @@ function custPaid(id, m, u) { return run_('custPaid', [id, m, u]); }
 function ownerStatus() { return run_('ownerStatus', []); }
 function ownerSetPin(pin) { return run_('ownerSetPin', [pin]); }
 function ownerLogin(pin) { return run_('ownerLogin', [pin]); }
+function ownerLogout(t) { return run_('ownerLogout', [t]); }
+function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(pin) { return run_('ownerList', [pin]); }
 function ownerCfg(pin) { return run_('ownerCfg', [pin]); }
 function ownerGet(pin, id) { return run_('ownerGet', [pin, id]); }

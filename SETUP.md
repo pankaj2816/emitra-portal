@@ -24,6 +24,20 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
 7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (6 to 10 digits). Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
 8. Share the **customer link** with customers: WhatsApp status, Google Business profile, or print it as a QR code at the counter.
 
+## Keep the admin page for Mohit only
+
+The site already does this on its own:
+- Owner tools open **only for the shop's Google account**, checked by Google's server on every action.
+- The PIN is asked once, then the login **ends by itself after 15 minutes without use**.
+- **5 wrong PINs** block owner login for 15 minutes.
+- Every login, wrong PIN and change is written to **Owner activity** (Owner → Settings) and to the "Owner log" tab of the Sheet.
+
+Please do these once:
+1. Turn on **2-Step Verification** for the shop's Google account: myaccount.google.com → Security → 2-Step Verification. Then nobody can open the Google account (or the owner page) without Mohit's phone.
+2. Give the **owner link** and the PIN **only to Mohit**. Customers get the customer link.
+3. On a shared cafe computer, don't stay signed in to the shop Google account. Press **Log out** on the owner page and sign out of Google when you're done, or use the owner link only on Mohit's own phone.
+4. Look at **Owner activity** now and then. If you see something you didn't do, change the PIN (Settings) and the Google password.
+
 ## Later
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.
@@ -56,5 +70,7 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
    - **संचालक लिंक:** फिर से **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Only myself** → Deploy। यह लिंक किसी को न दें, दुकान के Google खाते वाले फ़ोन/PC में बुकमार्क करें।
 7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 10 अंक)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
 8. **ग्राहक लिंक** ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
+
+**सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें।
 
 **ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।

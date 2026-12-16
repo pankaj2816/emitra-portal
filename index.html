@@ -125,8 +125,10 @@ function makeCore(db) {
   const KEEP_DAYS = 30;
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
-  // Owner check happens only here, on the server: right Google account (real site) + PIN (stored hashed, never sent to the browser)
-  const owner = pin => { if (!db.isOwner()) E('NOTOWNER'); if (db.locked()) E('LOCKED'); if (!db.checkPin(String(pin || ''))) { db.fail(); E('PIN'); } };
+  // Owner check happens only here, on the server, on every call: the shop's Google account (real site) + a login session.
+  // The PIN is sent once at login, checked against a hash, and swapped for a session that ends after 15 minutes without use.
+  const owner = tok => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''))) E('SESSION'); };
+  const au = what => { try { db.audit(what); } catch (e) {} };
   const cust = (id, mobile) => {
     const r = db.get(T(id, 20).toUpperCase().replace(/\s/g, ''));
     if (!r || r.mobile !== T(mobile, 10)) E('NOTFOUND');
@@ -219,8 +221,15 @@ function makeCore(db) {
     },
 
     ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
-    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); return true; },
-    ownerLogin(pin) { owner(pin); return true; },
+    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); au('PIN created, logged in'); return db.newToken(); },
+    ownerLogin(pin) {
+      if (!db.isOwner()) E('NOTOWNER');
+      if (db.locked()) { au('Login blocked (too many wrong PINs)'); E('LOCKED'); }
+      if (!db.checkPin(String(pin || ''))) { db.fail(); au('Wrong PIN'); E('PIN'); }
+      au('Logged in'); return db.newToken();
+    },
+    ownerLogout(tok) { db.dropToken(String(tok || '')); au('Logged out'); return true; },
+    ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);
       return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r.svc), status: r.status, created: r.created })).sort((a, b) => b.created - a.created);
@@ -259,10 +268,10 @@ function makeCore(db) {
           (r.voided = r.voided || []).push({ code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
           r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
         }
-        case 'delete': db.trash(r.id); db.del(r.id); return null;
+        case 'delete': db.trash(r.id); db.del(r.id); au('Deleted ' + r.id); return null;
         default: E('ACTION');
       }
-      db.put(r); return forOwner(r);
+      au(a + ' ' + r.id); db.put(r); return forOwner(r);
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
@@ -272,25 +281,25 @@ function makeCore(db) {
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
       const i = c.services.findIndex(x => x.id === o.id);
       if (i >= 0) c.services[i] = o; else c.services.push(o);
-      db.setCfg(c); return c.services;
+      au('Saved service: ' + o.en); db.setCfg(c); return c.services;
     },
-    ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); db.setCfg(c); return c.services; },
+    ownerDelService(pin, sid) { owner(pin); const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); au('Deleted service ' + sid); db.setCfg(c); return c.services; },
     ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
       const c = db.cfg(); const en = T(u.en, 300) || E('MSG');
       const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
       if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
       else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
-      db.setCfg(c); return c.updates;
+      au('Saved update'); db.setCfg(c); return c.updates;
     },
     ownerAddUpdate(pin, u) { return api.ownerSaveUpdate(pin, Object.assign({}, u, { id: '' })); },
-    ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); db.setCfg(c); return c.updates; },
+    ownerDelUpdate(pin, uid) { owner(pin); const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); au('Removed update'); db.setCfg(c); return c.updates; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       const c = db.cfg();
       Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
-      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); }
-      db.setCfg(c); return pubShop();
+      if (s.newPin) { if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT'); db.setPin(String(s.newPin)); au('PIN changed'); }
+      au('Saved settings'); db.setCfg(c); return pubShop();
     },
     /* Runs daily: deletes documents 30 days after a job is completed. The approval copy and signature are kept. */
     purgeOld() {
@@ -317,6 +326,7 @@ function mockDb() {
   if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
+  const TOK = {};
   const db = {
     cfg: () => cp(D.cfg), setCfg: c => { D.cfg = cp(c); save(); },
     get: id => D.req[id] ? cp(D.req[id]) : null,
@@ -331,16 +341,22 @@ function mockDb() {
     hash: s => { let a = 2166136261, b = 5381, c = 7; for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a ^ x, 16777619) >>> 0; b = (Math.imul(b, 33) ^ x) >>> 0; c = (Math.imul(c, 31) + x) >>> 0; } return [a, b, c].map(v => v.toString(16).padStart(8, '0')).join(''); },
     now: () => Date.now(), locked: () => false, fail: () => {},
     // Demo only: anyone is 'owner' and the PIN is the public demo PIN 123456. The real site checks Google account + hashed PIN on the server.
-    isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; save(); }
+    isOwner: () => true, hasPin: () => true, checkPin: p => p === D.cfg.shop.pin, setPin: p => { D.cfg.shop.pin = p; save(); },
+    newToken: () => { const t = Math.random().toString(36).slice(2); TOK[t] = Date.now(); return t; },
+    useToken: t => { if (!TOK[t] || Date.now() - TOK[t] > 15 * 60e3) return false; TOK[t] = Date.now(); return true; },
+    dropToken: t => { delete TOK[t]; },
+    audit: what => { (D.audit = D.audit || []).unshift({ t: Date.now(), who: 'demo', what }); D.audit = D.audit.slice(0, 50); save(); },
+    auditList: () => cp(D.audit || [])
   };
   return { db, fresh };
 }
 function mockSeed(core) {
-  const PIN = '123456';
+  let PIN = '';
   const b64 = s => btoa(unescape(encodeURIComponent(s)));
   const doc = (label, t, c) => ({ label, name: t.toLowerCase().replace(/ /g, '-') + '.svg', type: 'image/svg+xml', data: 'data:image/svg+xml;base64,' + b64(`<svg xmlns="http://www.w3.org/2000/svg" width="420" height="270"><rect width="420" height="270" rx="16" fill="#fff"/><rect width="420" height="54" rx="16" fill="${c}"/><rect y="38" width="420" height="16" fill="${c}"/><text x="20" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#fff">${t}</text><rect x="20" y="76" width="96" height="120" rx="8" fill="#e9dfe3"/><circle cx="68" cy="118" r="22" fill="#c9b5bd"/><rect x="40" y="148" width="56" height="34" rx="14" fill="#c9b5bd"/><g fill="#d8cbd0"><rect x="136" y="84" width="230" height="14" rx="7"/><rect x="136" y="112" width="180" height="14" rx="7"/><rect x="136" y="140" width="210" height="14" rx="7"/><rect x="136" y="168" width="140" height="14" rx="7"/></g><text x="20" y="246" font-family="sans-serif" font-size="16" fill="#999">SAMPLE DOCUMENT</text></svg>`) });
   const sig = () => { const c = document.createElement('canvas'); c.width = 300; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 100); x.strokeStyle = '#1d1250'; x.lineWidth = 3; x.beginPath(); x.moveTo(20, 60); for (let i = 0; i < 24; i++) x.lineTo(20 + i * 11, 60 + Math.sin(i * .9) * 22); x.stroke(); return c.toDataURL('image/png'); };
   const ct = 'Sample consent';
+  PIN = core.ownerLogin('123456');
   const a = core.createRequest({ svc: 'college', name: 'Pooja Saini', mobile: '9000000003', note: 'B.A. first year', consent: true, consentText: ct, docs: [doc('10th marksheet', '10th Marksheet', '#2f6f8f'), doc('12th marksheet', '12th Marksheet', '#2f6f8f'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555'), doc('Jan Aadhaar card', 'Jan Aadhaar', '#b5541c')] }).id;
   core.ownerAct(PIN, a, 'preview', { form: { 'Student name': 'Pooja Saini', 'Course': 'B.A. Part 1', 'Category': 'OBC' } });
   core.custSign(a, '9000000003', { name: 'Pooja Saini', ok: true, img: sig(), consentText: ct });
@@ -373,7 +389,7 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 
 /* ---------- server calls ---------- */
 const ERR = {
-  PIN: ['Wrong PIN', 'गलत PIN'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
+  PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
   NOTFOUND: ['No request found with this ID and mobile.', 'इस संख्या और मोबाइल से कोई आवेदन नहीं मिला।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
@@ -612,6 +628,7 @@ function vSettings() {
   <div class="card"><h3>${L('Payments and login', 'भुगतान और लॉगिन')}</h3>${f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"')}<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
   <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="6-10 digits">
   <div class="note small">${L('Online gateway (Razorpay, cards and netbanking) can be added later. It needs a Razorpay or Cashfree account.', 'ऑनलाइन गेटवे (Razorpay, कार्ड, नेटबैंकिंग) बाद में जोड़ सकते हैं। इसके लिए Razorpay या Cashfree खाता चाहिए।')}</div></div></div>
+  <div class="card"><h3>${L('Owner activity', 'संचालक गतिविधि')}</h3><p class="muted small">${L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.', 'हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।')}</p>${(O.log || []).length ? `<ul class="log">${O.log.slice(0, 20).map(l => `<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>` : `<p class="muted">${L('Nothing yet.', 'अभी कुछ नहीं।')}</p>`}</div>
   <div class="row"><button class="pri" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
 }
 
@@ -645,11 +662,11 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 const val = id => ($('#' + id)?.value || '').trim();
 const remember = r => { ui.mine = [{ id: r.id, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin)]); O = { list, cfg }; };
-const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
+const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
   role: async a => { ui.role = a; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
-  setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; ui.pin = a; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
+  setPin: async () => { const a = val('np1'); if (!/^\d{6,10}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
   open: async a => { const [id, m] = a.split('|'); try { R = await call('getRequest', id, m); RM = m; pending = {}; remember(R); go('track'); } catch (e) { fail(e); } },
@@ -692,10 +709,10 @@ const A = {
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
 
-  login: async () => { const p = val('pin'); if (!p) return; try { await call('ownerLogin', p); ui.pin = p; await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
+  login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
+  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
-  ov: async a => { if (a === 'reqs') { try { await loadOwner(); } catch (e) { return ownerErr(e); } } go(a); },
+  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'settings') O.log = await call('ownerLog', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
   filter: a => { ui.filter = a; render(); },
   oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); } catch (e) { ownerErr(e); } },
   ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await call('ownerFile', ui.pin, OR.id, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
@@ -727,11 +744,14 @@ const A = {
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
     const np = val('gpin'); if (np && !/^\d{6,10}$/.test(np)) return toast(L(...ERR.PINFMT));
-    try { O.cfg.shop = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np }); if (np) ui.pin = np; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    try { O.cfg.shop = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np }); O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
 
+let seen = Date.now();
+['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); }, true));
+setInterval(() => { if (ui.pin && Date.now() - seen > 15 * 60e3) { A.logout(); toast(L(...ERR.SESSION)); } }, 30e3);
 document.addEventListener('click', e => {
   if (e.target.id === 'modal') return A.closeModal();
   const b = e.target.closest('[data-act]'); if (!b) return;
