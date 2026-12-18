@@ -84,9 +84,9 @@ const CONSENT_SIGN = ['I have checked all details above. They are correct and I 
 const CONSENT_UP = ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 
 /* ---------- files ---------- */
-const rawRead = f => new Promise((res, rej) => { if (f.size > 1.5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
+const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 1.5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
 const readFile = f => new Promise((res, rej) => {
-  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }), rej);
+  if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => /;base64,JVBER/.test(d.data) ? res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }) : rej(new Error('FILE')), rej);
   if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
   const u = URL.createObjectURL(f), img = new Image();
   img.onload = () => { const m = 1400, s = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res({ name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: c.toDataURL('image/jpeg', .72) }); };
@@ -202,7 +202,7 @@ function vHome() {
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
   <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.', 'आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
-  <div class="row4"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="numeric" maxlength="10" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><input id="tkey" inputmode="numeric" maxlength="6" placeholder="${L('6-digit code', '6 अंकों का कोड')}" autocomplete="off"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
+  <div class="row4"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="tel" maxlength="16" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><input id="tkey" inputmode="numeric" maxlength="9" placeholder="${L('6-digit code', '6 अंकों का कोड')}" autocomplete="off"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)', 'इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.', 'डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>` : ''}</div></div></section>`;
 }
 const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
@@ -247,7 +247,7 @@ function vService() {
   <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
   <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
   <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
-  <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="numeric" maxlength="10" autocomplete="tel">
+  <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
   <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
   <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
   <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
@@ -471,7 +471,28 @@ function renderKeep() {
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
   window.scrollTo(0, y);
 }
-const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); };
+const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(); };
+/* Phone Back button and page refresh: each customer page has its own address (#svc=..., #req=..., #help, #visit).
+   Only on sugamseva.com and the demo; the Google Apps Script page does not use this. */
+const HIST = !!(API || DEMO);
+let sending = false;
+const keepCur = () => { try { sessionStorage.setItem('ss-cur', JSON.stringify({ id: R.id, m: RM, k: RK })); } catch (e) {} };
+const viewHash = () => ui.role !== 'customer' ? '' : ui.view === 'service' && ui.svc ? '#svc=' + ui.svc : ui.view === 'track' && R ? '#req=' + R.id : ['help', 'visit'].includes(ui.view) ? '#' + ui.view : '';
+const pushView = () => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history.pushState(null, '', h || location.pathname + location.search); } catch (e) {} };
+const fromHash = async () => {
+  const h = decodeURIComponent(location.hash || ''); let v = 'home', extra = {};
+  if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; if (ui.svc !== h.slice(5)) pending = {}; extra.svc = h.slice(5); }
+  else if (h.startsWith('#req=')) {
+    const id = h.slice(5);
+    if (!(R && R.id === id)) { let c = null; try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {} if (!c || c.id !== id) { const m = ui.mine.find(x => x.id === id); if (m) c = { id, m: m.mobile, k: m.key }; }
+      if (c) { try { R = await call('getRequest', c.id, c.m, c.k || ''); RM = c.m; RK = c.k || ''; } catch (e) { R = null; } } }
+    if (R && R.id === id) v = 'track';
+  } else if (h === '#help' || h === '#visit') v = h.slice(1);
+  Object.assign(ui, extra, { role: 'customer', view: v }); render(); window.scrollTo(0, 0);
+};
+if (HIST) window.addEventListener('popstate', () => { if (ui.role === 'customer') fromHash(); });
+// leaving the page while documents are chosen but not sent: ask first
+window.addEventListener('beforeunload', e => { if (ui.view === 'service' && Object.keys(pending).length && !sending) { e.preventDefault(); e.returnValue = ''; } });
 function pad(c) {
   const x = c.getContext('2d'); let d = false, has = false;
   const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
@@ -488,6 +509,10 @@ function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHT
 
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
+// mobile typed as "98290 12345", "+91 98290 12345" or "098290..." -> 10 digits
+const mob = v => { const d = String(v || '').replace(/\D/g, ''); return d.length > 10 ? d.slice(-10) : d; };
+// request number typed as "1001", "mc1001" or "MC 1001" -> "MC-1001"
+const rid = v => { const x = String(v || '').toUpperCase().replace(/[\s_]/g, ''); const m = x.match(/^(?:MC-?)?(\d+)$/); return m ? 'MC-' + m[1] : x; };
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg, chats, visits] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin), call('ownerVisits', ui.pin)]); O = { list, cfg, chats, visits }; };
 const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
@@ -495,24 +520,28 @@ const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
   role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\S{6,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
+  reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
-  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); go('track'); } catch (e) { fail(e); } },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { fail(e); } },
   refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
-  track: () => { const id = val('tid').toUpperCase().replace(/\s/g, ''), m = val('tmob'), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
+  track: () => { const id = rid(val('tid')), m = mob(val('tmob')), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
   forget: a => { ui.mine = a ? ui.mine.filter(m => m.id !== a) : []; saveUi(); render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
   submitReq: async (a, b) => {
-    const s = P.services.find(x => x.id === ui.svc), n = val('cn'), m = val('cm');
+    if (sending) return;
+    const s = P.services.find(x => x.id === ui.svc), n = val('cn'), m = mob(val('cm'));
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
     if (s.docs.some((d, i) => !d.opt && !pending[i])) return toast(L(...ERR.DOCS));
     if (!$('#cok').checked) return toast(L(...ERR.CONSENT));
-    b.disabled = true; b.textContent = L('Sending…', 'भेज रहे हैं…');
+    // one send at a time: both Send buttons (card and bottom bar) are locked until it finishes
+    sending = true; const btns = [...document.querySelectorAll('[data-act="submitReq"]')]; btns.forEach(x => { x.disabled = true; x.textContent = L('Sending…', 'भेज रहे हैं…'); });
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
       const { id, key } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs, website: val('cweb') });
-      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; go('track');
+      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; keepCur(); go('track');
       openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
-    } catch (e) { fail(e); b.disabled = false; b.textContent = L('Send documents', 'दस्तावेज़ भेजें'); }
+      sending = false;
+    } catch (e) { sending = false; fail(e); document.querySelectorAll('[data-act="submitReq"]').forEach(x => { x.disabled = false; x.textContent = x.closest('.actionbar') ? L('Send', 'भेजें') : L('Send documents', 'दस्तावेज़ भेजें'); }); }
   },
   resend: async () => {
     const sd = R.svcDocs || (svcById(R.svc) || { docs: [] }).docs; const docs = Object.keys(pending).filter(i => sd[i]).map(i => ({ ...pending[i], label: sd[i].en }));
@@ -627,7 +656,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
-  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
+  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
   if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; renderKeep(); return; }
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
@@ -688,7 +717,7 @@ function paintChat() {
     box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody">
     <p style="margin-top:0">${L('Ask us anything: documents needed, fees, timings or your request. The owner will reply here.', 'कुछ भी पूछें: ज़रूरी दस्तावेज़, शुल्क, समय या आपका आवेदन। संचालक यहीं जवाब देंगे।')}</p>
     <label for="chn">${L('Your name', 'आपका नाम')}</label><input id="chn" autocomplete="name" maxlength="60" value="${esc(me.name || '')}">
-    <label for="chm">${L('Mobile number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="numeric" maxlength="10" autocomplete="tel" value="${esc(me.mobile || '')}">
+    <label for="chm">${L('Mobile number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="tel" maxlength="16" autocomplete="tel" value="${esc(me.mobile || '')}">
     <div class="hp" aria-hidden="true"><label for="chw">Website</label><input id="chw" tabindex="-1" autocomplete="off"></div>
     <label for="chq">${L('Your message', 'आपका संदेश')}</label><textarea id="chq" maxlength="400" rows="3"></textarea>
     <p class="small muted" style="margin:8px 0">${esc(L(...CHAT_SAFE))}</p>
@@ -768,7 +797,7 @@ Object.assign(A, {
   chatOpen: () => { ui.chatOpen = true; paintChat(); if (CH) pollVisitor(); setTimeout(() => { const i = $('#ctext') || ($('#chn') && !$('#chn').value ? $('#chn') : $('#chq')); if (i) i.focus(); }, 50); },
   chatClose: () => { ui.chatOpen = false; paintChat(); },
   chatStart: async (a, b) => {
-    const name = val('chn'), mobile = val('chm').replace(/\D/g, ''), text = val('chq');
+    const name = val('chn'), mobile = mob(val('chm')), text = val('chq');
     if (!name || (mobile && !/^[6-9]\d{9}$/.test(mobile))) return toast(L(...ERR.CHATDETAILS));
     if (!text) return toast(L(...ERR.MSG));
     b.disabled = true;
@@ -841,7 +870,7 @@ function vVisit() {
   return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit', 'विज़िट बुक करें')}</h1><p class="muted">${L('Pick a time to come to the shop, so you do not have to wait.', 'दुकान आने का समय चुनें, ताकि आपको इंतज़ार न करना पड़े।')}${h.days ? ' ' + L('Shop hours', 'दुकान का समय') + ': ' + esc(hoursText(h)) + '.' : ''}</p></div>
   ${mine}
   <div class="card"><h3>${L('When', 'कब')}</h3>${days}</div>
-  ${s.days.length ? `<div class="card"><h3>${L('Your details', 'आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name', 'आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="vmob" inputmode="numeric" maxlength="10" autocomplete="tel-national"></div></div>
+  ${s.days.length ? `<div class="card"><h3>${L('Your details', 'आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name', 'आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="vmob" inputmode="tel" maxlength="16" autocomplete="tel-national"></div></div>
   <label for="vsvc">${L('What is it for? (optional)', 'किस काम के लिए? (वैकल्पिक)')}</label><select id="vsvc"><option value="">${L('Not sure / something else', 'पता नहीं / कुछ और')}</option>${P.services.map(x => `<option value="${esc(x.id)}">${esc(nm(x))}</option>`).join('')}</select>
   <label for="vnote">${L('Note for the shop (optional)', 'दुकान के लिए नोट (वैकल्पिक)')}</label><input id="vnote" maxlength="200">
   <input id="vweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
@@ -889,7 +918,7 @@ Object.assign(A, {
   vday: a => { ui.vday = a; ui.vtime = ''; renderKeep(); },
   vtime: a => { ui.vtime = a; renderKeep(); },
   visitBook: async (a, b) => {
-    const name = val('vname'), mobile = val('vmob').replace(/\D/g, '');
+    const name = val('vname'), mobile = mob(val('vmob'));
     if (!ui.vtime) return toast(L('Please choose a time.', 'कृपया समय चुनें।'));
     if (!name || !/^[6-9]\d{9}$/.test(mobile)) return toast(L('Please enter your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर लिखें।'));
     b.disabled = true;
@@ -932,14 +961,16 @@ Object.assign(A, {
   // then fetch the latest from Google in the background and update the page if anything changed.
   const PKEY = 'ss-pub';
   let shown = '';
-  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); render(); } } catch (e) { shown = ''; } }
+  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); render(); if (HIST && location.hash) fromHash(); } } catch (e) { shown = ''; } }
   try {
     const fresh = await call('getPublic'), s = JSON.stringify(fresh);
     if (API) try { localStorage.setItem(PKEY, s); } catch (e) {}
     if (s !== shown) { P = fresh; if (shown) renderKeep(); else render(); }
   } catch (e) {
     if (shown) return;   // the saved copy is already on screen
-    top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not load', 'लोड नहीं हो सका')}</h2><p>${esc(String(e && e.message || e))}</p></div></div></section>`;
+    top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not connect', 'कनेक्ट नहीं हो सका')}</h2><p>${L('Please check your internet connection and try again.', 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।')}</p><button class="pri" data-act="reloadPage">${L('Try again', 'फिर से कोशिश करें')}</button></div></div></section>`;
+    return;
   }
+  if (!shown && HIST && location.hash) fromHash();
 })();
 }
