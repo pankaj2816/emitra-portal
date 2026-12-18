@@ -1,4 +1,4 @@
-# Builds: index.html (browser demo) and apps-script/Index.html + Core.gs (real site)
+# Builds: index.html (sugamseva.com: shows the real Apps Script site), demo.html (browser demo) and apps-script/Index.html + Core.gs
 import os
 d=os.path.dirname(os.path.abspath(__file__))
 r=lambda p:open(os.path.join(d,p),encoding='utf-8').read()
@@ -8,7 +8,9 @@ qr=r('src/vendor/qrcode.min.js')
 shell=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')
 pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<link rel="icon" type="image/png" href="icon-192.png">'
 demo=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',app)
-open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(demo)
+open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
+APP='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
+open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(r('src/site.html').replace('<!--PWA-->',pwa).replace('%%APP%%',APP))
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
 open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shell.replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)

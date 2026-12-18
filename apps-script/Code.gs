@@ -33,13 +33,17 @@ function setup() {
   return 'Done. Now create the two web app deployments (see SETUP.md).';
 }
 
-// The page cannot be shown inside another website (protects against click-jacking).
-// Only if you later embed it in your own site on purpose, add:
-//   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+// Customers see this page inside sugamseva.com (so Google's "created by a Google Apps Script user" bar is not shown).
+// The owner's own view (signed in as the shop account) can never be shown inside another website,
+// which protects owner tools against click-jacking.
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
+  const out = HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Sugam Seva · eMitra Kendra')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  let owner = false;
+  try { const a = Session.getActiveUser().getEmail(); owner = !!a && a === Session.getEffectiveUser().getEmail(); } catch (e) {}
+  if (!owner) out.setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return out;
 }
 
 /* Storage adapter: Google Sheet + Drive */
