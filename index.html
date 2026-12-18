@@ -156,11 +156,11 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .dstate{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none}
 .docrow.done .dstate{background:var(--rani2);border-color:var(--rani2);color:#fff}
 .dstate .ic{width:16px;height:16px;stroke-width:3}
-.dthumb{width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#fff}
+.dthumbb{padding:0;border:0;background:none;min-height:0;cursor:zoom-in}.dthumb{width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#fff}
 .docrow .n{flex:1 1 170px;display:flex;flex-direction:column}
 .docrow small{color:var(--mut)}
 .dbtns{display:flex;gap:8px;flex-wrap:wrap}
-.dbtns .btn,.dbtns button{min-height:42px}
+.dbtns .btn,.dbtns button{min-height:42px;height:42px;align-self:center}
 .actionbar{display:none}
 @media(max-width:760px){.actionbar{display:flex;position:fixed;left:0;right:0;bottom:62px;z-index:14;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 -4px 18px rgba(0,0,0,.06)}body.hasbar{padding-bottom:132px}}
 .nextbox{background:var(--rani);color:#fff;border-radius:16px;padding:16px 18px;font-size:18px;font-weight:600;margin-bottom:16px;line-height:1.35}
@@ -494,6 +494,7 @@ const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-
 
 /* ---------- icons and labels ---------- */
 const IC = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.8 2-2.5 3.5-2.5s2.7.7 3.5 2.5M14 10h4M14 13h3"/>',
   card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h4"/>',
@@ -626,9 +627,9 @@ function svcCards() {
 }
 const docRows = (s, again) => s.docs.map((d, i) => {
   const f = pending[i], img = f && /^data:image\//.test(f.data);
-  return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${f ? ic('check') : ''}</span>${img ? `<img class="dthumb" src="${esc(f.data)}" alt="">` : ''}
+  return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${f ? ic('check') : ''}</span>${img ? `<button class="dthumbb" data-act="viewDoc" data-arg="${i}" aria-label="${L('View', 'देखें')}"><img class="dthumb" src="${esc(f.data)}" alt=""></button>` : ''}
   <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
-  <div class="dbtns">${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div></div>`;
+  <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div></div>`;
 }).join('');
 function vService() {
   const s = P.services.find(x => x.id === ui.svc); if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
@@ -681,7 +682,7 @@ function vTrack() {
   <div class="card"><h3>${L('Progress', 'प्रगति')}</h3>${timeline(r)}</div>
   ${r.sign ? `<div class="card"><h3>${L('Your approval', 'आपकी स्वीकृति')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="muted small">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))}</p>${r.ack ? `<button class="pri" data-act="viewAck">${L('View my approval copy', 'मेरी स्वीकृति की कॉपी देखें')}</button>` : ''}</div>` : ''}
   ${voidNote(r)}
-  <div class="card"><h3>${L('Documents you sent', 'आपके भेजे दस्तावेज़')}</h3>${r.purged ? `<p class="muted">${L('Deleted 30 days after completion, as promised.', 'वादे के अनुसार काम पूरा होने के 30 दिन बाद हटा दिए गए।')}</p>` : `<ul class="plain">${r.docs.map(d => `<li>${ic('file')}${esc(d.label)}</li>`).join('')}</ul>`}</div></div></section>`;
+  <div class="card"><h3>${L('Documents you sent', 'आपके भेजे दस्तावेज़')}</h3>${r.purged ? `<p class="muted">${L('Deleted 30 days after completion, as promised.', 'वादे के अनुसार काम पूरा होने के 30 दिन बाद हटा दिए गए।')}</p>` : `<ul class="plain">${r.docs.map(d => `<li>${ic('file')}${esc(trDoc(d.label) || d.label)}</li>`).join('')}</ul>`}</div></div></section>`;
 }
 function vHelp() {
   const ph = (P.shop.phone || '').replace(/\D/g, '').slice(-10);
@@ -955,6 +956,10 @@ const A = {
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w); showFile(f); } catch (e) { fail(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
   clearDsig: () => mPad && mPad.clear(),
+  viewDoc: (a, t) => { const f = pending[a]; if (!f) return; const row = t && t.closest('.docrow'), title = row ? row.querySelector('.n b').childNodes[0].textContent.trim() : f.name;
+    const tip = `<p class="note small">${L('Check that all text, photo and numbers are clear and easy to read. If it is blurry, dark or cut off, close this and tap Retake.', 'देखें कि सारा लिखा हुआ, फोटो और नंबर साफ़ पढ़ने में आ रहे हैं। अगर धुंधला, अंधेरा या कटा हुआ है तो बंद करके "फिर से" दबाएँ।')}</p>`;
+    if (/^data:image\//.test(f.data)) return openModal(title, `${tip}<img src="${esc(f.data)}" alt="">`);
+    showFile(f, title); $('#mb').insertAdjacentHTML('afterbegin', tip); },
   saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); renderKeep(); },
   viewAck: () => { const r = ui.role === 'owner' ? OR : R; if (r && r.ack) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), ackHtml(r)); },
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
