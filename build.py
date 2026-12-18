@@ -3,7 +3,7 @@ import os
 d=os.path.dirname(os.path.abspath(__file__))
 r=lambda p:open(os.path.join(d,p),encoding='utf-8').read()
 shell,core,mock,app=r('src/shell.html'),r('src/core.js'),r('src/mock.js'),r('src/app.js')
-init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
+init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
 qr=r('src/vendor/qrcode.min.js')
 shell=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')
 pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<link rel="icon" type="image/png" href="icon-192.png">'

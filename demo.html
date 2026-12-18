@@ -998,7 +998,7 @@ function mockSeed(core) {
   return { id: c, key: rc.key, mobile: '9000000001' };
 }
 
-(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();
+(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();
 </script>
 <script>
 {
@@ -1006,7 +1006,11 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DEMO = !!window.MOCK;
 const API = window.API_URL || '';   // sugamseva.com: talks to the Apps Script customer link as a plain web API (works whatever Google accounts the visitor is signed in to)
-const UKEY = 'mcc-emitra-ui2';
+// The demo (demo.html) and the real site share this browser storage on sugamseva.com, so demo data uses its own keys.
+const KP = DEMO ? 'demo-' : '';
+const UKEY = KP + 'mcc-emitra-ui2';
+// One-time clean-up: before 18 Dec 2026 the demo saved its sample request, chats and visits under the real-site keys.
+if (!DEMO) try { if (!localStorage.getItem('ss-clean1')) { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); localStorage.setItem(UKEY, JSON.stringify({ lang: u.lang || 'en', mine: [] })); ['mcc-chat', 'mcc-visits', 'mcc-odraft'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('ss-clean1', '1'); } } catch (e) {}
 const ui = { lang: 'en', role: 'customer', view: 'home', q: '', svc: null, pin: '', filter: 'open', mine: [], oq: '' };
 try { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); if (u.lang) ui.lang = u.lang; if (Array.isArray(u.mine)) ui.mine = u.mine; } catch (e) {}
 const saveUi = () => { try { localStorage.setItem(UKEY, JSON.stringify({ lang: ui.lang, mine: ui.mine.slice(0, 10) })); } catch (e) {} };
@@ -1595,7 +1599,7 @@ const ping = () => { if (!ui.pin || Date.now() - lastPing < 4 * 60e3) return; la
   if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
 ['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); ping(); }, true));
 // Unsaved owner form: kept in this browser until it is saved, so nothing is lost if the login runs out.
-const DKEY = 'mcc-odraft';
+const DKEY = KP + 'mcc-odraft';
 const saveDraft = () => { if (ui.view !== 'oreq' || !OR) return; const d = { id: OR.id, f: {}, fee: val('ffee'), msg: val('fmsg') }; document.querySelectorAll('[data-field]').forEach(i => { d.f[i.dataset.field] = i.value; }); try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch (e) {} };
 const dropDraft = () => { try { localStorage.removeItem(DKEY); } catch (e) {} };
 const applyDraft = () => {
@@ -1637,7 +1641,7 @@ document.addEventListener('change', async e => {
 
 /* ---------- chat with the owner ---------- */
 // Visitor: the chat ID and its secret key stay in this browser. Owner: "Chats" in the owner menu.
-const CKEY = 'mcc-chat';
+const CKEY = KP + 'mcc-chat';
 let CH = null, CHD = null, OC = null, chatBusy = false, chatAt = 0, ownerChatAt = 0;
 try { CH = JSON.parse(localStorage.getItem(CKEY) || 'null'); } catch (e) {}
 const saveCH = () => { try { if (CH) localStorage.setItem(CKEY, JSON.stringify(CH)); else localStorage.removeItem(CKEY); } catch (e) {} };
@@ -1817,7 +1821,7 @@ document.addEventListener('input', e => { if (e.target.id === 'ctext' || e.targe
 if (CH) setTimeout(pollVisitor, 1500);
 
 /* ---------- visit booking: customer ---------- */
-const VKEY = 'mcc-visits';
+const VKEY = KP + 'mcc-visits';
 let VS = null, MV = [];   // free slots, this device's visits
 const myVisitKeys = () => { try { return JSON.parse(localStorage.getItem(VKEY) || '[]').filter(x => x && x.id && x.key); } catch (e) { return []; } };
 const saveVisitKeys = l => { try { localStorage.setItem(VKEY, JSON.stringify(l.slice(0, 6))); } catch (e) {} };
