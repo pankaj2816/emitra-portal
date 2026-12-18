@@ -1931,8 +1931,19 @@ Object.assign(A, {
 });
 
 (async () => {
-  try { P = await call('getPublic'); render(); }
-  catch (e) { top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not load', 'लोड नहीं हो सका')}</h2><p>${esc(String(e && e.message || e))}</p></div></div></section>`; }
+  // sugamseva.com: show the page at once from the last saved copy of services/notices (or the copy built into the page),
+  // then fetch the latest from Google in the background and update the page if anything changed.
+  const PKEY = 'ss-pub';
+  let shown = '';
+  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); render(); } } catch (e) { shown = ''; } }
+  try {
+    const fresh = await call('getPublic'), s = JSON.stringify(fresh);
+    if (API) try { localStorage.setItem(PKEY, s); } catch (e) {}
+    if (s !== shown) { P = fresh; if (shown) renderKeep(); else render(); }
+  } catch (e) {
+    if (shown) return;   // the saved copy is already on screen
+    top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not load', 'लोड नहीं हो सका')}</h2><p>${esc(String(e && e.message || e))}</p></div></div></section>`;
+  }
 })();
 }
 

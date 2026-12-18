@@ -10,7 +10,8 @@ pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-i
 demo=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',app)
 open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
 API='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
-site=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';</script>').replace('<!--APP-->',app)
+pub0=r('src/pub-snapshot.json').strip().replace('</','<\\/')  # services/notices copy shown on first visit until the live copy arrives
+site=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
 open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shell.replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
