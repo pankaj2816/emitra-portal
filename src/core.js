@@ -22,6 +22,7 @@ function seedServices() {
 
 function makeCore(db) {
   const KEEP_DAYS = 30, MAX_LOOKUP_FAILS = 8;
+  const MAX_REQ_BYTES = 15e6, MAX_REQ_PER_MOBILE = 5, MAX_REQ_PER_HOUR = 30;   // new requests: total upload size, and per hour
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
   const tx = fn => (db.tx ? db.tx(fn) : fn());   // short write lock; file uploads happen outside it
@@ -33,10 +34,11 @@ function makeCore(db) {
   const owner = (tok, peek) => { if (!db.isOwner()) E('NOTOWNER'); if (!db.useToken(String(tok || ''), peek)) E('SESSION'); };
   const au = what => { try { db.audit(what); } catch (e) {} };
   // Customer access needs request ID + mobile + the 6-digit access code given when the request was sent.
-  // Wrong tries are counted per request ID; after 8 wrong tries that ID is locked for an hour.
+  // Wrong tries are counted per request ID + mobile number; after 8 wrong tries that pair is locked for an hour
+  // (counted in a fixed one-hour window). Someone who does not know the customer's mobile cannot lock them out.
   const cust = (id, mobile, key) => {
     id = T(id, 20).toUpperCase().replace(/\s/g, '');
-    const k = 'look:' + id;
+    const k = 'look:' + id + ':' + T(mobile, 10).replace(/\D/g, '');
     if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
     const r = db.get(id);
     if (!r || r.mobile !== T(mobile, 10) || (r.key && r.key !== T(key, 10))) { if (db.bump) db.bump(k); E('NOTFOUND'); }
@@ -106,9 +108,11 @@ function makeCore(db) {
   const CHAT_MAX_MSGS = 100, CHAT_TEXT = 400;
   const chatOf = (id, key) => {
     id = T(id, 20).toUpperCase(); const k = 'chat:' + id;
-    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    // the chat key is a long random secret, so the right key always works; only wrong tries are limited
     const c = db.chatGet(id);
-    if (!c || !key || c.key !== T(key, 64)) { if (db.bump) db.bump(k); E('CHAT'); }
+    if (c && key && c.key === T(key, 64)) return c;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    if (db.bump) db.bump(k); E('CHAT');
     return c;
   };
   const forVisitor = c => ({ id: c.id, name: c.name, msgs: c.msgs.map(m => ({ t: m.t, by: m.by, text: m.text })), unread: c.unreadV || 0 });
@@ -150,9 +154,11 @@ function makeCore(db) {
      The visitor's browser keeps the booking ID and a secret key, so only they (and the owner) can see or cancel it. */
   const visitOf = (id, key) => {
     id = T(id, 20).toUpperCase(); const k = 'visit:' + id;
-    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    // the booking key is a long random secret, so the right key always works; only wrong tries are limited
     const v = db.visitGet(id);
-    if (!v || !key || v.key !== T(key, 64)) { if (db.bump) db.bump(k); E('VISIT'); }
+    if (v && key && v.key === T(key, 64)) return v;
+    if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
+    if (db.bump) db.bump(k); E('VISIT');
     return v;
   };
   const forBooker = v => ({ id: v.id, name: v.name, mobile: v.mobile, date: v.date, time: v.time, svcName: v.svcName || null, note: v.note, status: v.status });
@@ -243,9 +249,15 @@ function makeCore(db) {
       const name = T(p.name, 80), mobile = T(p.mobile, 10);
       if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
       if (!p.consent) E('CONSENT');
+      if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
       // check everything before saving any file
       const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
       if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
+      if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
+      // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
+      const km = 'reqmob:' + mobile;
+      if ((db.tries ? db.tries(km) : 0) >= MAX_REQ_PER_MOBILE || (db.tries ? db.tries('reqnew') : 0) >= MAX_REQ_PER_HOUR) E('BUSY');
+      if (db.bump) { db.bump(km); db.bump('reqnew'); }
       const id = tx(() => db.nextId());
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), consent: { text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: Number(s.fee) || 0, form: {}, preview: null, msg: '', sign: null, ack: null,

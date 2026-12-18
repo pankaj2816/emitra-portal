@@ -51,7 +51,11 @@ function doPost(e) {
     const q = JSON.parse(e.postData.contents);
     if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
     out = { v: run_(q.fn, Array.isArray(q.a) ? q.a : []) };
-  } catch (err) { out = { e: String(err && err.message || err).slice(0, 200) }; }
+  } catch (err) {
+    // only our own short error codes go back to the browser, never internal error text
+    const m = String(err && err.message || err);
+    out = { e: /^[A-Z]{2,12}$/.test(m) ? m : 'ERROR' };
+  }
   return ContentService.createTextOutput(JSON.stringify(out === undefined ? null : out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -86,8 +90,13 @@ function gdb_() {
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
     tx: fn => { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { const out = fn(); SpreadsheetApp.flush(); return out; } finally { lock.releaseLock(); } },
     rand: () => Utilities.getUuid(),
-    tries: k => Number(cache.get(k) || 0),
-    bump: k => cache.put(k, String(Number(cache.get(k) || 0) + 1), 3600),
+    // counters in a fixed one-hour window: "count|start time". Bumping never makes the window longer.
+    tries: k => Number(String(cache.get(k) || '0').split('|')[0]) || 0,
+    bump: k => {
+      const now = Date.now(), v = String(cache.get(k) || '').split('|'), n = Number(v[0]) || 0, t0 = Number(v[1]) || now;
+      const left = Math.max(1, Math.round(3600 - (now - t0) / 1000));
+      cache.put(k, (n + 1) + '|' + t0, left);
+    },
     dropFile: id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} },
     get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(rq.getRange(i, 7).getValue()) : null; },
     all: () => { const n = rq.getLastRow(); return n < 2 ? [] : rq.getRange(2, 7, n - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
