@@ -80,6 +80,8 @@ const STEPS = [['Received', 'प्राप्त'], ['Form ready', 'फॉर�
 const stepIdx = r => ({ new: 0, review: 0, correction: 0, preview: 1, signed: 2, paid: r.pay && r.pay.ok ? 3 : 2, submitted: 4, done: 5 })[r.status];
 const svcById = id => (P ? P.services : []).concat(O ? O.cfg.services : []).find(s => s.id === id);
 const isSig = d => /signature/i.test(d.en);
+// document labels are stored in English; show the Hindi name of that document when the page is in Hindi
+const trDoc = l => { if (!l || ui.lang !== 'hi') return l; const list = (typeof R !== 'undefined' && R && (R.svcDocs || (svcById(R.svc) || {}).docs)) || []; const x = list.find(y => y.en === l); return (x && x.hi) || l; };
 const CONSENT_SIGN = ['I have checked all details above. They are correct and I allow the shop to submit this form for me.', 'मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'];
 const CONSENT_UP = ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 
@@ -98,7 +100,7 @@ function showFile(f, title, url) {
   if (/^data:image\//.test(f.data)) return openModal(title || f.name, `<img src="${esc(f.data)}" alt="">${link}`);
   try { const b = atob(f.data.split(',')[1]), u8 = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k); const bu = URL.createObjectURL(new Blob([u8], { type: f.type })); openModal(title || f.name, `<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file', 'फ़ाइल खोलें')}</a>${link}`); } catch (e) { toast(L('Could not open file', 'फ़ाइल नहीं खुली')); }
 }
-const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(d.label || d.name)}</span></button>`;
+const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(trDoc(d.label) || d.name)}</span></button>`;
 
 /* ---------- icons and labels ---------- */
 const IC = {
@@ -239,7 +241,7 @@ const docRows = (s, again) => s.docs.map((d, i) => {
   <div class="dbtns">${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div></div>`;
 }).join('');
 function vService() {
-  const s = P.services.find(x => x.id === ui.svc); if (!s) return vHome();
+  const s = P.services.find(x => x.id === ui.svc); if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
   const need = s.docs.filter(d => !d.opt).length, ready = s.docs.filter((d, i) => !d.opt && pending[i]).length;
   return `<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back', 'वापस')}</button>
   <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p></div></div></div></section>
@@ -471,14 +473,14 @@ function renderKeep() {
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
   window.scrollTo(0, y);
 }
-const go = (v, extra = {}) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(); };
+const go = (v, extra = {}, replace) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(replace); };
 /* Phone Back button and page refresh: each customer page has its own address (#svc=..., #req=..., #help, #visit).
    Only on sugamseva.com and the demo; the Google Apps Script page does not use this. */
 const HIST = !!(API || DEMO);
 let sending = false;
 const keepCur = () => { try { sessionStorage.setItem('ss-cur', JSON.stringify({ id: R.id, m: RM, k: RK })); } catch (e) {} };
 const viewHash = () => ui.role !== 'customer' ? '' : ui.view === 'service' && ui.svc ? '#svc=' + ui.svc : ui.view === 'track' && R ? '#req=' + R.id : ['help', 'visit'].includes(ui.view) ? '#' + ui.view : '';
-const pushView = () => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history.pushState(null, '', h || location.pathname + location.search); } catch (e) {} };
+const pushView = replace => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history[replace ? 'replaceState' : 'pushState'](null, '', h || location.pathname + location.search); } catch (e) {} };
 const fromHash = async () => {
   const h = decodeURIComponent(location.hash || ''); let v = 'home', extra = {};
   if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; if (ui.svc !== h.slice(5)) pending = {}; extra.svc = h.slice(5); }
@@ -488,9 +490,10 @@ const fromHash = async () => {
       if (c) { try { R = await call('getRequest', c.id, c.m, c.k || ''); RM = c.m; RK = c.k || ''; } catch (e) { R = null; } } }
     if (R && R.id === id) v = 'track';
   } else if (h === '#help' || h === '#visit') v = h.slice(1);
-  Object.assign(ui, extra, { role: 'customer', view: v }); render(); window.scrollTo(0, 0);
+  else if (h.startsWith('#svc=') && P) toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।'));
+  Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h) pushView(true); window.scrollTo(0, 0);
 };
-if (HIST) window.addEventListener('popstate', () => { if (ui.role === 'customer') fromHash(); });
+if (HIST) window.addEventListener('popstate', () => { if (ui.role === 'customer') { A.closeModal(); fromHash(); } });
 // leaving the page while documents are chosen but not sent: ask first
 window.addEventListener('beforeunload', e => { if (ui.view === 'service' && Object.keys(pending).length && !sending) { e.preventDefault(); e.returnValue = ''; } });
 function pad(c) {
@@ -505,7 +508,7 @@ function pad(c) {
   const out = type => { const s = Math.min(1, 600 / c.width), o = document.createElement('canvas'); o.width = Math.round(c.width * s); o.height = Math.round(c.height * s); const y = o.getContext('2d'); y.fillStyle = '#fff'; y.fillRect(0, 0, o.width, o.height); y.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL(type, .9); };
   return { clear: fit, has: () => has, img: () => out('image/png'), jpg: () => out('image/jpeg') };
 }
-function openModal(title, html) { $('#mt').textContent = title; $('#mb').innerHTML = html; $('#modal').classList.add('on'); }
+function openModal(title, html) { $('#modal [data-act="closeModal"]').textContent = L('Close', 'बंद करें'); $('#mt').textContent = title; $('#mb').innerHTML = html; $('#modal').classList.add('on'); }
 
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
@@ -523,7 +526,7 @@ const A = {
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { pending = {}; go('service', { svc: a }); },
-  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { fail(e); } },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
   track: () => { const id = rid(val('tid')), m = mob(val('tmob')), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
   forget: a => { ui.mine = a ? ui.mine.filter(m => m.id !== a) : []; saveUi(); render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
@@ -538,7 +541,7 @@ const A = {
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
       const { id, key } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs, website: val('cweb') });
-      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; keepCur(); go('track');
+      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; keepCur(); go('track', {}, true);
       openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
       sending = false;
     } catch (e) { sending = false; fail(e); document.querySelectorAll('[data-act="submitReq"]').forEach(x => { x.disabled = false; x.textContent = x.closest('.actionbar') ? L('Send', 'भेजें') : L('Send documents', 'दस्तावेज़ भेजें'); }); }
@@ -967,7 +970,7 @@ Object.assign(A, {
     if (API) try { localStorage.setItem(PKEY, s); } catch (e) {}
     if (s !== shown) { P = fresh; if (shown) renderKeep(); else render(); }
   } catch (e) {
-    if (shown) return;   // the saved copy is already on screen
+    if (shown) { toast(L('No internet connection. Showing saved information.', 'इंटरनेट कनेक्शन नहीं है। सेव की हुई जानकारी दिखा रहे हैं।')); return; }   // the saved copy is already on screen
     top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not connect', 'कनेक्ट नहीं हो सका')}</h2><p>${L('Please check your internet connection and try again.', 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।')}</p><button class="pri" data-act="reloadPage">${L('Try again', 'फिर से कोशिश करें')}</button></div></div></section>`;
     return;
   }
