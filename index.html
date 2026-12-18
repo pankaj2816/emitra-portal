@@ -461,7 +461,7 @@ let RM = '';     // its mobile
 let RK = '';     // its 6-digit access code
 let O = null;    // owner: list + cfg
 let OR = null;   // owner's open request
-let pending = {};
+let pending = {}, pendFor = '', skipPop = false;
 
 const ST = { new: ['Received', 'प्राप्त हुआ'], review: ['Being prepared', 'तैयार हो रहा है'], correction: ['Needs correction', 'सुधार चाहिए'], preview: ['Ready for your review', 'आपकी जाँच के लिए तैयार'], signed: ['Signed, payment due', 'साइन हो गया, भुगतान बाकी'], paid: ['Payment sent', 'भुगतान भेजा गया'], submitted: ['Submitted on portal', 'पोर्टल पर जमा'], done: ['Completed', 'पूरा हुआ'] };
 const stl = s => L(...(ST[s] || [s]));
@@ -864,7 +864,7 @@ function renderKeep() {
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
   window.scrollTo(0, y);
 }
-const go = (v, extra = {}, replace) => { Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(replace); };
+const go = (v, extra = {}, replace) => { if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; if (HIST && history.state && history.state.m) replace = true; } Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(replace); };
 /* Phone Back button and page refresh: each customer page has its own address (#svc=..., #req=..., #help, #visit).
    Only on sugamseva.com and the demo; the Google Apps Script page does not use this. */
 const HIST = !!(API || DEMO);
@@ -874,7 +874,7 @@ const viewHash = () => ui.role !== 'customer' ? '' : ui.view === 'service' && ui
 const pushView = replace => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history[replace ? 'replaceState' : 'pushState'](null, '', h || location.pathname + location.search); } catch (e) {} };
 const fromHash = async () => {
   const h = decodeURIComponent(location.hash || ''); let v = 'home', extra = {};
-  if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; if (ui.svc !== h.slice(5)) pending = {}; extra.svc = h.slice(5); }
+  if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; if (pendFor !== h.slice(5)) pending = {}; pendFor = h.slice(5); extra.svc = h.slice(5); }
   else if (h.startsWith('#req=')) {
     const id = h.slice(5);
     if (!(R && R.id === id)) { let c = null; try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {} if (!c || c.id !== id) { const m = ui.mine.find(x => x.id === id); if (m) c = { id, m: m.mobile, k: m.key }; }
@@ -884,7 +884,7 @@ const fromHash = async () => {
   else if (h.startsWith('#svc=') && P) toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।'));
   Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h) pushView(true); window.scrollTo(0, 0);
 };
-if (HIST) window.addEventListener('popstate', () => { if (ui.role === 'customer') { A.closeModal(); fromHash(); } });
+if (HIST) window.addEventListener('popstate', () => { if (skipPop) { skipPop = false; return; } if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; return; } if (ui.role === 'customer') fromHash(); });
 // leaving the page while documents are chosen but not sent: ask first
 window.addEventListener('beforeunload', e => { if (ui.view === 'service' && Object.keys(pending).length && !sending) { e.preventDefault(); e.returnValue = ''; } });
 function pad(c) {
@@ -899,7 +899,7 @@ function pad(c) {
   const out = type => { const s = Math.min(1, 600 / c.width), o = document.createElement('canvas'); o.width = Math.round(c.width * s); o.height = Math.round(c.height * s); const y = o.getContext('2d'); y.fillStyle = '#fff'; y.fillRect(0, 0, o.width, o.height); y.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL(type, .9); };
   return { clear: fit, has: () => has, img: () => out('image/png'), jpg: () => out('image/jpeg') };
 }
-function openModal(title, html) { $('#modal [data-act="closeModal"]').textContent = L('Close', 'बंद करें'); $('#mt').textContent = title; $('#mb').innerHTML = html; $('#modal').classList.add('on'); }
+function openModal(title, html) { if (HIST && ui.role === 'customer' && !$('#modal').classList.contains('on')) try { history.pushState({ m: 1 }, '', location.href); } catch (e) {} $('#modal [data-act="closeModal"]').textContent = L('Close', 'बंद करें'); $('#mt').textContent = title; $('#mb').innerHTML = html; $('#modal').classList.add('on'); }
 
 /* ---------- actions ---------- */
 const val = id => ($('#' + id)?.value || '').trim();
@@ -916,8 +916,8 @@ const A = {
   setPin: async () => { const a = val('np1'); if (!/^\S{6,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
-  svc: a => { pending = {}; go('service', { svc: a }); },
-  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
+  svc: a => { if (pendFor !== a) pending = {}; pendFor = a; go('service', { svc: a }); },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; pendFor = ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
   track: () => { const id = rid(val('tid')), m = mob(val('tmob')), k = val('tkey').replace(/\D/g, ''); if (!id || !m || !k) return toast(L(...ERR.NOTFOUND)); ui.keepMine = $('#tsave') ? $('#tsave').checked : true; A.open(id + '|' + m + '|' + k); },
   forget: a => { ui.mine = a ? ui.mine.filter(m => m.id !== a) : []; saveUi(); render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
@@ -932,7 +932,7 @@ const A = {
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
       const { id, key } = await call('createRequest', { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), docs, website: val('cweb') });
-      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; keepCur(); go('track', {}, true);
+      R = await call('getRequest', id, m, key); RM = m; RK = key; remember(R); pending = {}; pendFor = ''; keepCur(); go('track', {}, true);
       openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
       sending = false;
     } catch (e) { sending = false; fail(e); document.querySelectorAll('[data-act="submitReq"]').forEach(x => { x.disabled = false; x.textContent = x.closest('.actionbar') ? L('Send', 'भेजें') : L('Send documents', 'दस्तावेज़ भेजें'); }); }
@@ -940,7 +940,7 @@ const A = {
   resend: async () => {
     const sd = R.svcDocs || (svcById(R.svc) || { docs: [] }).docs; const docs = Object.keys(pending).filter(i => sd[i]).map(i => ({ ...pending[i], label: sd[i].en }));
     if (!docs.length) return toast(L('Upload the corrected document first.', 'पहले सही दस्तावेज़ अपलोड करें।'));
-    try { R = await call('custResend', R.id, RM, RK, docs); pending = {}; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
+    try { R = await call('custResend', R.id, RM, RK, docs); pending = {}; pendFor = ''; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { fail(e); }
   },
   clearSig: () => sigPad && sigPad.clear(),
   issue: () => { const b = $('#issueBox'); b.hidden = !b.hidden; },
@@ -963,7 +963,7 @@ const A = {
   saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); renderKeep(); },
   viewAck: () => { const r = ui.role === 'owner' ? OR : R; if (r && r.ack) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), ackHtml(r)); },
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
-  closeModal: () => { $('#modal').classList.remove('on'); mPad = null; },
+  closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
   logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
