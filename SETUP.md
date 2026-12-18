@@ -21,7 +21,7 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
 6. Make **two links** (two deployments of the same project):
    - **Customer link:** **Deploy** → **New deployment** → gear icon → **Web app**. Description "Customers". Execute as: **Me**. Who has access: **Anyone**. Deploy and copy the URL.
    - **Owner link:** **Deploy** → **New deployment** → **Web app** again. Description "Owner". Execute as: **Me**. Who has access: **Only myself**. Deploy and copy the URL. Keep this one private and bookmark it on Mohit's phone and PC, signed in to the shop's Google account.
-7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (6 to 10 digits). Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
+7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (6 to 32 characters: letters, numbers or symbols). Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
 8. Share the **customer link** with customers: WhatsApp status, Google Business profile, or print it as a QR code at the counter.
 
 ## Keep the admin page for Mohit only
@@ -102,7 +102,7 @@ Please do these once:
 6. **दो लिंक** बनाएँ:
    - **ग्राहक लिंक:** **Deploy** → **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Anyone** → Deploy।
    - **संचालक लिंक:** फिर से **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Only myself** → Deploy। यह लिंक किसी को न दें, दुकान के Google खाते वाले फ़ोन/PC में बुकमार्क करें।
-7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 10 अंक)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
+7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 32 अक्षर: अक्षर, अंक या चिह्न)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
 8. **ग्राहक लिंक** ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
 
 **सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें। PIN बदलने के लिए मौजूदा PIN चाहिए, और बदलते ही बाकी सभी डिवाइस से लॉग आउट हो जाता है।

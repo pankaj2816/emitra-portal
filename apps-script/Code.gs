@@ -38,7 +38,7 @@ function setup() {
 //   .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Mohit Cyber Cafe · eMitra Kendra')
+    .setTitle('Sugam Seva · eMitra Kendra')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 

@@ -373,7 +373,7 @@ function makeCore(db) {
     ownerChatDel(tok, id) { owner(tok); tx(() => { db.chatGet(id) || E('CHAT'); db.chatDel(id); }); au('Deleted chat ' + id); return true; },
 
     ownerStatus() { return { isOwner: db.isOwner(), hasPin: db.hasPin() }; },
-    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\d{6,10}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); au('PIN created, logged in'); return db.newToken(); },
+    ownerSetPin(pin) { if (!db.isOwner()) E('NOTOWNER'); if (db.hasPin()) E('STATE'); if (!/^\S{6,32}$/.test(String(pin))) E('PINFMT'); db.setPin(String(pin)); au('PIN created, logged in'); return db.newToken(); },
     ownerLogin(pin) {
       if (!db.isOwner()) E('NOTOWNER');
       if (db.locked()) { au('Login blocked (too many wrong PINs)'); E('LOCKED'); }
@@ -471,7 +471,7 @@ function makeCore(db) {
       if (review && !okLink(review)) E('LINK');
       let tok = '';
       if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
-        if (!/^\d{6,10}$/.test(String(s.newPin))) E('PINFMT');
+        if (!/^\S{6,32}$/.test(String(s.newPin))) E('PINFMT');
         if (!db.checkPin(String(s.curPin || ''))) { au('PIN change refused (wrong current PIN)'); E('CURPIN'); }
         db.setPin(String(s.newPin)); tok = db.newToken(); au('PIN changed, other sessions logged out');
       }
