@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DEMO = !!window.MOCK;
+const API = window.API_URL || '';   // sugamseva.com: talks to the Apps Script customer link as a plain web API (works whatever Google accounts the visitor is signed in to)
 const UKEY = 'mcc-emitra-ui2';
 const ui = { lang: 'en', role: 'customer', view: 'home', q: '', svc: null, pin: '', filter: 'open', mine: [], oq: '' };
 try { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); if (u.lang) ui.lang = u.lang; if (Array.isArray(u.mine)) ui.mine = u.mine; } catch (e) {}
@@ -51,7 +52,10 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   busy++; $('#busy').classList.add('on');
   const done = () => { if (--busy <= 0) { busy = 0; $('#busy').classList.remove('on'); } };
   const ok = v => { done(); res(v); }, bad = e => { done(); rej(e); };
-  if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
+  if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a }), credentials: 'omit', redirect: 'follow' })
+    .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
+    .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null)).catch(bad);
+  else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
 });
 const fail = e => { const m = String(e && e.message || e); const k = Object.keys(ERR).find(k => new RegExp('\\b' + k + '\\b').test(m)); toast(k ? L(...ERR[k]) : L('Something went wrong. Please try again.', 'कुछ गड़बड़ हुई। फिर से कोशिश करें।')); return k; };
@@ -143,7 +147,7 @@ function top() {
   const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
   $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'M')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
-  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button><button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button></div>`;
+  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
@@ -874,7 +878,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 const isStandalone = () => !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
 const showApp = () => { if (isStandalone()) return false; try { return localStorage.getItem('mcc-appno') !== '1'; } catch (e) { return true; } };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-if (DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if ((DEMO || API) && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
 Object.assign(A, {
   visit: async () => { if (ui.role !== 'customer') ui.role = 'customer'; try { [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); } catch (e) { fail(e); } go('visit'); },

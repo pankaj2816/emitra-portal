@@ -33,17 +33,26 @@ function setup() {
   return 'Done. Now create the two web app deployments (see SETUP.md).';
 }
 
-// Customers see this page inside sugamseva.com (so Google's "created by a Google Apps Script user" bar is not shown).
-// The owner's own view (signed in as the shop account) can never be shown inside another website,
-// which protects owner tools against click-jacking.
+// The page cannot be shown inside another website (protects against click-jacking).
 function doGet() {
-  const out = HtmlService.createHtmlOutputFromFile('Index')
+  return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('Sugam Seva · eMitra Kendra')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-  let owner = false;
-  try { const a = Session.getActiveUser().getEmail(); owner = !!a && a === Session.getEffectiveUser().getEmail(); } catch (e) {}
-  if (!owner) out.setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-  return out;
+}
+
+// sugamseva.com calls the customer link as a web API (no Google sign-in involved, so no
+// multi-account problems and no Google bar). Only customer functions are allowed here;
+// owner tools stay on the owner link.
+const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel'];
+function doPost(e) {
+  let out;
+  try {
+    const q = JSON.parse(e.postData.contents);
+    if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
+    out = { v: run_(q.fn, Array.isArray(q.a) ? q.a : []) };
+  } catch (err) { out = { e: String(err && err.message || err).slice(0, 200) }; }
+  return ContentService.createTextOutput(JSON.stringify(out === undefined ? null : out)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /* Storage adapter: Google Sheet + Drive */
