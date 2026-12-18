@@ -24,7 +24,7 @@ function setup() {
   cf.getRange('A1').setNumberFormat('@');
   cf.getRange('A1').setValue(JSON.stringify({
     next: 1001,
-    shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '' },
+    shop: { name: 'Sugam Seva', sub: 'eMitra Kendra', addr: '', phone: '', upi: '' },
     services: seedServices(), updates: []
   }));
   props.setProperties({ SHEET: ss.getId(), ROOT: root.getId() });

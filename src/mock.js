@@ -4,7 +4,7 @@ function mockDb() {
   let D = null;
   try { D = JSON.parse(localStorage.getItem(K) || 'null'); } catch (e) { D = null; }
   const fresh = !D;
-  if (!D) D = { cfg: { next: 1001, shop: { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, visits: { on: true, slot: 30, per: 2, ahead: 7 }, review: '' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
+  if (!D) D = { cfg: { next: 1001, shop: { name: 'Sugam Seva', sub: 'eMitra Kendra', addr: '', phone: '', upi: '', pin: '123456', hours: { on: true, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, visits: { on: true, slot: 30, per: 2, ahead: 7 }, review: '' }, services: seedServices(), updates: [] }, req: {}, files: {}, fseq: 1 };
   const save = () => { try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) { throw new Error('FULL'); } };
   const cp = o => JSON.parse(JSON.stringify(o));
   const TOK = {}, TRY = {};

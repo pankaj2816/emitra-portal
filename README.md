@@ -1,4 +1,4 @@
-# eMitra Service Portal — Mohit Cyber Cafe
+# eMitra Service Portal — Sugam Seva
 
 Online service request portal for an eMitra Kendra: customers pick a service, upload documents, sign the approval, pay by UPI, track their request and chat privately with the owner (with email alerts, quick replies and a closed-hours message), book a time to visit the shop, see upcoming form last dates, add the site to their phone home screen and leave a Google review; the owner manages requests, chats, visits, services, fees, updates and last dates from a dashboard that opens only for the shop's Google account plus a PIN (stored hashed, never in the code). Hindi + English.
 

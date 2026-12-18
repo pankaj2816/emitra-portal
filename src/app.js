@@ -141,11 +141,11 @@ const nextTone = s => ({ correction: 'warn', preview: 'gold', signed: 'gold' })[
 
 /* ---------- header and bottom bar ---------- */
 function top() {
-  const s = (P && P.shop) || { name: 'Mohit Cyber Cafe', sub: 'eMitra Kendra' };
+  const s = (P && P.shop) || { name: 'Sugam Seva', sub: 'eMitra Kendra' };
   const cust = ui.role === 'customer';
   const vOn = !!(P && P.shop.visits && P.shop.visits.on);
   const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
-  $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'M')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
+  $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'S')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
@@ -678,7 +678,7 @@ function paintChat() {
     box.innerHTML = `<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us', 'हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us', 'हमसे चैट करें')}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     return;
   }
-  const head = `<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0]) || 'M')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
+  const head = `<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0]) || 'S')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
   if (!CH) {
     const me = ui.mine[0] || {};
     box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody">
