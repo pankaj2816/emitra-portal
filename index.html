@@ -73,6 +73,14 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
 .big{font-size:clamp(30px,5vw,44px);font-weight:800;color:var(--rani2);line-height:1}
+.odocs{display:flex;flex-direction:column}
+.odoc{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.odoc:last-child{border:0}
+.odocn{flex:1 1 150px;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:12px;border:0;background:none;padding:0;min-height:0;text-align:start;color:var(--ink);cursor:pointer}
+.odocn b{display:block}.odocn small{display:block;color:var(--mut);overflow-wrap:anywhere}
+.odext{flex:none;width:46px;height:46px;border-radius:10px;background:var(--soft);color:var(--rani2);display:grid;place-items:center;font-weight:800;font-size:12px}
+.odlall{margin:0 0 6px}.odoc .row{flex:none;gap:6px}
+details.ofields{border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0}
+details.ofields summary{cursor:pointer;font-weight:700}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .thumb{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--soft);cursor:pointer;padding:0;display:block;min-height:0;text-align:start;color:var(--ink)}
 .thumb img{width:100%;height:110px;object-fit:cover;display:block;background:#fff}.thumb .pdf{height:110px;display:grid;place-items:center;font-weight:800;font-size:22px;color:var(--rani2)}
@@ -509,6 +517,30 @@ function showFile(f, title, url) {
   if (/^data:image\//.test(f.data)) return openModal(title || f.name, `<img src="${esc(f.data)}" alt="">${link}`);
   try { const b = atob(f.data.split(',')[1]), u8 = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k); const bu = URL.createObjectURL(new Blob([u8], { type: f.type })); openModal(title || f.name, `<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file', 'फ़ाइल खोलें')}</a>${link}`); } catch (e) { toast(L('Could not open file', 'फ़ाइल नहीं खुली')); }
 }
+/* ---------- downloads (owner) ---------- */
+const safeName = v => String(v || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'file';
+const dlName = (r, d) => { const ext = (String(d.name).match(/\.([a-z0-9]{1,5})$/i) || [, (d.type || '').split('/')[1] || 'bin'])[1].replace('jpeg', 'jpg'); return safeName(r.id + ' ' + r.name + ' - ' + (d.label || d.name)) + '.' + ext.toLowerCase(); };
+const dataBytes = u => { const b = atob(String(u).split(',')[1] || ''), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+const dataBlob = u => new Blob([dataBytes(u)], { type: (String(u).match(/^data:([^;,]+)/) || [, 'application/octet-stream'])[1] });
+const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3); };
+// Small .zip maker (files stored as they are: photos and PDFs are already compressed)
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = a => { let c = 0xFFFFFFFF; for (let i = 0; i < a.length; i++) c = CRC[(c ^ a[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipBlob(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  const d = new Date(), dt = ((d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate()) & 0xFFFF, tm = (d.getHours() << 11 | d.getMinutes() << 5 | (d.getSeconds() >> 1)) & 0xFFFF;
+  const used = new Set();
+  files.forEach(f => {
+    let nm = f.name, k = 2; while (used.has(nm)) nm = f.name.replace(/(\.[^./]*)?$/, m => ' (' + k++ + ')' + m); used.add(nm);
+    const name = enc.encode(nm), crc = crc32(f.data), sz = f.data.length;
+    const h = new DataView(new ArrayBuffer(30)); [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, sz, 4], [22, sz, 4], [26, name.length, 2], [28, 0, 2]].forEach(([o, v, n]) => n === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    const c = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, sz, 4], [24, sz, 4], [28, name.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, n]) => n === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+    parts.push(h, name, f.data); cen.push(c, name); off += 30 + name.length + sz;
+  });
+  const cl = cen.reduce((n, x) => n + (x.byteLength || x.length), 0), e = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cl, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, n]) => n === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
+  return new Blob([...parts, ...cen, e], { type: 'application/zip' });
+}
 const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(trDoc(d.label) || d.name)}</span></button>`;
 
 /* ---------- icons and labels ---------- */
@@ -526,6 +558,7 @@ const IC = {
   track: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.5"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  download: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   pen: '<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
@@ -790,8 +823,8 @@ function vOReq() {
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
   if (editable) {
-    act = `<div class="card actcard"><h3>${r.status === 'preview' ? L('Preview sent. Edit if needed', 'प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें') : L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then put the key details here (and a screenshot) for the customer to check.', 'eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर मुख्य जानकारी (और स्क्रीनशॉट) यहाँ डालें ताकि ग्राहक जाँच सके।')}</p>
-    ${fields.map((f, i) => `<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form || {})[f] || '')}">`).join('')}
+    act = `<div class="card actcard"><h3>${r.status === 'preview' ? L('Preview sent. Edit if needed', 'प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें') : L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then send the customer a screenshot or PDF of it to check and sign. Typing the details below is optional.', 'eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर उसका स्क्रीनशॉट या PDF ग्राहक को जाँचने और साइन करने के लिए भेजें। नीचे जानकारी लिखना वैकल्पिक है।')}</p>
+    ${fields.length ? `<details class="ofields"${Object.values(r.form || {}).some(v => String(v || '').trim()) ? ' open' : ''}><summary>${L('Form details for the customer to check', 'ग्राहक के जाँचने के लिए फॉर्म की जानकारी')} <span class="muted small">(${L('optional', 'वैकल्पिक')})</span></summary>${fields.map((f, i) => `<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form || {})[f] || '')}">`).join('')}</details>` : ''}
     <label for="ffee">${L('Total to collect (₹)', 'कुल राशि (₹)')}</label><input id="ffee" inputmode="numeric" value="${esc(r.fee)}">
     <label>${L('Form screenshot or PDF (optional)', 'फॉर्म का स्क्रीनशॉट या PDF (वैकल्पिक)')}</label><div class="row"><label class="btn sm">${ic('upload')}${r.preview ? L('Change file', 'फ़ाइल बदलें') : L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview ? `<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>` : ''}</div>
     <label for="fmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg" rows="2">${esc(r.status === 'correction' ? '' : r.msg)}</textarea>
@@ -814,7 +847,7 @@ function vOReq() {
   <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
   <div class="odet"><div class="omainc">
   <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key ? `<tr><td>${L('Customer code', 'ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>` : ''}${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
-  <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `<div class="thumbs">${r.docs.map(d => fileTile(d, 'ofile', d.id)).join('')}</div>`}</div>
+  <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `${r.docs.length > 1 ? `<button class="sm pri odlall" data-act="odlAll">${ic('download')}${L('Download all', 'सभी डाउनलोड करें')} (.zip)</button>` : ''}<div class="odocs">${r.docs.map(d => `<div class="odoc"><button class="odocn" data-act="ofile" data-arg="${esc(d.id)}"><span class="odext">${esc((d.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4))}</span><span><b>${esc(trDoc(d.label) || d.name)}</b><small>${esc(d.name)}</small></span></button><div class="row"><button class="sm" data-act="ofile" data-arg="${esc(d.id)}">${ic('eye')}${L('View', 'देखें')}</button><button class="sm" data-act="odl" data-arg="${esc(d.id)}">${ic('download')}${L('Download', 'डाउनलोड')}</button></div></div>`).join('')}</div>`}</div>
   ${!editable && Object.keys(r.form || {}).length ? `<div class="card"><h3>${L('Form details sent', 'भेजी गई फॉर्म जानकारी')}</h3>${formTable(r.form)}</div>` : ''}
   ${r.sign ? `<div class="card"><h3>${L('Customer signature', 'ग्राहक के हस्ताक्षर')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="small muted">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))} · ${L('ticked the confirmation box', 'पुष्टि बॉक्स पर टिक किया')}</p><div class="row">${r.ack ? `<button class="pri sm" data-act="viewAck">${L('Approval copy', 'स्वीकृति कॉपी')}</button>` : ''}${['signed', 'paid'].includes(r.status) ? `<button class="sm bad" data-act="reopen">${L('Reopen for changes', 'बदलाव के लिए खोलें')}</button>` : ''}</div><div id="reopenBox" hidden><label for="rreason">${L('Reason (customer will see this and must sign again)', 'कारण (ग्राहक देखेगा और दोबारा साइन करना होगा)')}</label><input id="rreason"><p></p><button class="bad" data-act="oact" data-arg="reopen">${L('Cancel this approval and edit', 'यह स्वीकृति रद्द करें और बदलें')}</button></div></div>` : ''}
   ${voidNote(r)}
@@ -1041,6 +1074,18 @@ const A = {
   toSvc: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#services').scrollIntoView({ behavior: 'smooth' }); },
   toTrack: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#track').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#tid') && $('#tid').focus({ preventScroll: true }), 400); },
   oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); } catch (e) { ownerErr(e); } },
+  // Download one document, named "<request ID> <customer name> - <document>.<ext>"
+  odl: async fid => { const d = OR.docs.find(x => x.id === fid); if (!d) return; try { const f = await call('ownerFile', ui.pin, OR.id, fid); saveBlob(dataBlob(f.data), dlName(OR, d)); } catch (e) { ownerErr(e); } },
+  // Download every document of this request in one .zip, with a folder named after the request and the customer
+  odlAll: async (a, b) => {
+    const r = OR, list = r.docs.filter(d => d.id); if (!list.length) return;
+    const folder = safeName(r.id + ' ' + r.name), out = []; let n = 0, bad = 0; if (b) b.disabled = true;
+    const one = async d => { try { const f = await call('ownerFile', ui.pin, r.id, d.id); out.push({ name: folder + '/' + dlName(r, d), data: dataBytes(f.data) }); } catch (e) { bad++; if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) throw e; } toast(L('Downloading ', 'डाउनलोड हो रहा है ') + (++n) + '/' + list.length); };
+    try { for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(one));
+      if (out.length) saveBlob(zipBlob(out), folder + '.zip');
+      toast(bad ? L(bad + ' file(s) could not be downloaded.', bad + ' फ़ाइल डाउनलोड नहीं हो सकीं।') : L('All documents downloaded', 'सभी दस्तावेज़ डाउनलोड हो गए'));
+    } catch (e) { ownerErr(e); } finally { if (b) b.disabled = false; }
+  },
   ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await call('ownerFile', ui.pin, OR.id, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
   oact: async (a, b) => {
     const p = {};
