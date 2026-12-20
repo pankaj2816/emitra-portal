@@ -265,7 +265,8 @@ function gdb_() {
     visitDel: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
     // Chat email alerts go to the shop's Google account (the account that owns this script)
     mailTo: () => Session.getEffectiveUser().getEmail(),
-    notify: (subject, body) => MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website' }),
+    // optional fileId: that Drive file (a payment screenshot) is attached to the email
+    notify: (subject, body, fileId) => { let att; if (fileId) try { att = [DriveApp.getFileById(fileId).getBlob()]; } catch (e) {} MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website', attachments: att }); },
     // Owner activity log: sheet "Owner log" in the same private spreadsheet
     audit: what => { const sh = SS().getSheetByName('Owner log') || SS().insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(API_CTX_ ? 'website: ' + (API_GU_ || '?') : (Session.getActiveUser().getEmail() || '(not signed in)')), safe(String(what))]); },
     auditList: () => { const sh = SS().getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }

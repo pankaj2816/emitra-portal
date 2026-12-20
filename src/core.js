@@ -94,14 +94,15 @@ function makeCore(db) {
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
     sigImg: r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
-    ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay, payBad: r.payBad || null,
+    ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, ok: r.pay.ok, proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
   const forOwner = r => Object.assign(forCustomer(r), {
     note: r.note, log: r.log, consent: r.consent,
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, id: d.id, url: db.fileUrl(d.id) })),
     preview: r.preview ? Object.assign({ url: db.fileUrl(r.preview.id) }, r.preview) : null,
-    receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null
+    receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null,
+    pay: r.pay ? Object.assign({}, r.pay, { proof: r.pay.proof && r.pay.proof.id ? Object.assign({ url: db.fileUrl(r.pay.proof.id) }, r.pay.proof) : null }) : null
   });
   /* Chat: any visitor can start a private chat with the owner. The visitor's browser keeps the chat ID and a long secret key;
      only that browser and the owner can read the chat. Chats are deleted 30 days after the last message. */
@@ -129,10 +130,10 @@ function makeCore(db) {
      at most 20 an hour for the whole site. A failed email never stops the chat. */
   const MAIL_GAP = 30 * 60e3;
   const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
-  const mailOwner = (subject, body) => {
+  const mailOwner = (subject, body, fileId) => {
     if (!db.notify || cfg().shop.chatEmail === false) return;
     if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
-    try { db.notify(subject, body); if (db.bump) db.bump('chatmail'); } catch (e) {}
+    try { db.notify(subject, body, fileId); if (db.bump) db.bump('chatmail'); } catch (e) {}
   };
   const chatMail = (c, text, first) => mailOwner((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
     'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
@@ -316,17 +317,29 @@ function makeCore(db) {
         }));
       } catch (e) { drop([{ id: img }]); throw e; }
     },
-    custPaid(id, m, k, utr) {
+    // Customer says they paid: UTR number and/or a payment screenshot (at least one). The owner gets an email
+    // naming the customer, with the screenshot attached, and a notification in the owner app.
+    custPaid(id, m, k, utr, proof) {
       const r0 = cust(id, m, k);
-      if (!/^\d{12}$/.test(T(utr, 12))) E('UTR');
+      utr = T(utr, 12);
+      if (utr && !/^\d{12}$/.test(utr)) E('UTR');
+      if (!utr && !(proof && proof.data)) E('UTR');
+      if (r0.status !== 'signed') E('STATE');
+      // the screenshot is saved before taking the lock
+      const pf = proof && proof.data ? saveFiles(r0.id, [{ label: 'Payment proof', name: T(proof.name, 120) || 'payment.jpg', data: proof.data }])[0] : null;
+      let old = null;
       const out = mut(r0.id, r => {
-        if (r.status !== 'signed') E('STATE');
-        r.pay = { utr: T(utr, 12), at: db.now(), mode: 'upi', ok: false }; r.payBad = null;
+        if (r.status !== 'signed') { if (pf) drop([pf]); E('STATE'); }
+        old = r.pay && r.pay.proof;
+        r.pay = { utr, at: db.now(), mode: 'upi', ok: false, proof: pf }; r.payBad = null;
         mark(r, 'paid', 'customer'); return r;
       });
-      mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40), 'The customer says they paid for ' + r0.id + '.\nUTR: ' + T(utr, 12) + '\n\nCheck it in your bank or UPI app, then confirm on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।');
+      if (old) drop([old]);
+      mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + (Number(out.fee) || 0) + (pf ? ' (screenshot attached)' : ''),
+        one(r0.name) + ' (' + r0.mobile + ') says they paid for ' + r0.id + '.\nAmount: Rs ' + (Number(out.fee) || 0) + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "Payment received" on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
       return forCustomer(out);
     },
+
 
     // ---- chat: visitor side ----
     chatStart(p) {
@@ -414,7 +427,7 @@ function makeCore(db) {
     ownerFile(pin, id, fid) {
       owner(pin);
       const r = db.get(id) || E('NOTFOUND');
-      const f = [...r.docs, r.preview, r.receipt].filter(Boolean).find(x => x.id && x.id === fid) || E('NOTFOUND');
+      const f = [...r.docs, r.preview, r.receipt, r.pay && r.pay.proof].filter(Boolean).find(x => x.id && x.id === fid) || E('NOTFOUND');
       return Object.assign({ name: f.name }, db.readFile(f.id));
     },
     ownerAct(pin, id, a, p) {
@@ -441,7 +454,7 @@ function makeCore(db) {
             case 'payBad': {   // UTR not found in the bank: back to "signed" so the customer can pay again
               can('paid'); if (!r.pay || r.pay.ok) E('STATE');
               r.payBad = { utr: r.pay.utr, at: db.now(), why: T(p.msg, 300) };
-              r.pay = null; mark(r, 'signed', 'owner'); break;
+              if (r.pay.proof) drop([r.pay.proof]); r.pay = null; mark(r, 'signed', 'owner'); break;
             }
             case 'cash': can('signed'); r.pay = { utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
             case 'submitted': can('paid'); if (!r.pay || !r.pay.ok) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
@@ -518,6 +531,7 @@ function makeCore(db) {
         mut(r0.id, r => {
           r.ackOkAtPurge = !!r.ack && code(r) === r.ack.code;
           if (r.sign && r.sign.img) { drop([{ id: r.sign.img }]); r.sign.img = ''; }
+          if (r.pay && r.pay.proof) { drop([r.pay.proof]); r.pay.proof = { name: r.pay.proof.name, id: '' }; }
           r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' })); r.preview = r.preview ? { name: r.preview.name, id: '' } : null; r.receipt = r.receipt ? { name: r.receipt.name, id: '' } : null;
           r.form = {}; if (r.ack) r.ack.form = {}; r.note = ''; r.purged = true;
           r.log.push({ t: db.now(), s: 'done', by: 'auto-delete' }); return r;

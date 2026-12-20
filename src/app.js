@@ -331,7 +331,7 @@ function vTrack() {
   } else if (r.status === 'signed') {
     main = (r.payBad ? `<div class="note bad"><b>${L('The shop could not find your payment', 'दुकान को आपका भुगतान नहीं मिला')}</b> (UTR ${esc(r.payBad.utr)})${r.payBad.why ? ': ' + esc(r.payBad.why) : ''}. ${L('Please check the UTR and try again, or contact the shop.', 'कृपया UTR जाँचकर फिर से भेजें, या दुकान से संपर्क करें।')}</div>` : '') + payCard(r);
   } else if (r.status === 'paid') {
-    main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3><p>UTR: <b>${esc(r.pay.utr)}</b></p></div>`;
+    main = `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3>${r.pay.utr ? `<p>UTR: <b>${esc(r.pay.utr)}</b></p>` : ''}${r.pay.proof ? `<p>✓ ${L('Payment screenshot sent', 'भुगतान का स्क्रीनशॉट भेजा गया')}</p>` : ''}<p class="muted small">${L('The shop will check it and confirm.', 'दुकान जाँचकर पुष्टि करेगी।')}</p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
     main = (r.status === 'done' && P.shop.review ? `<div class="card reviewcard">${ic('star')}<div><b>${L('Happy with our service?', 'हमारी सेवा पसंद आई?')}</b><p class="muted small" style="margin:2px 0 8px">${L('Please rate us on Google. It takes one minute and helps other people find us.', 'कृपया Google पर हमें रेटिंग दें। एक मिनट लगेगा और दूसरों को हमें ढूँढने में मदद मिलेगी।')}</p><a class="btn pri sm" href="${esc(P.shop.review)}" target="_blank" rel="noopener">${ic('star')}${L('Rate us on Google', 'Google पर रेटिंग दें')}</a></div></div>` : '') + `<div class="card">${r.appNo ? `<p class="muted" style="margin:0">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
   }
@@ -361,8 +361,9 @@ function payCard(r) {
   if (!qr) qr = `<div class="qrph">${upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
   if (!upi) return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.', 'कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone || '').trim() ? `<p class="small muted">${L('Shop phone', 'दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>` : ''}</div>`;
   return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi ? `<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app', 'UPI ऐप खोलें')}</a>` : ''}</div>
-  <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
-  <label for="utr">${L('UTR / transaction number (12 digits)', 'UTR / ट्रांज़ैक्शन नंबर (12 अंक)')}</label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid', 'मैंने भुगतान कर दिया')}</button>
+  <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
+  <label>${L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')}</label><div class="row payproof">${payProof ? `<button class="dprevb" data-act="viewProof" aria-label="${L('View', 'देखें')}">${/^data:image\//.test(payProof.data) ? `<img src="${esc(payProof.data)}" alt="">` : `<span class="dprevb dpdf">${ic('file')}<span>PDF · ${esc(payProof.name)}</span></span>`}</button>` : ''}<label class="btn sm ${payProof ? '' : 'pri'}">${ic('upload')}${payProof ? L('Change', 'बदलें') : L('Attach screenshot', 'स्क्रीनशॉट लगाएँ')}<input type="file" accept="image/*,application/pdf" id="payf" hidden></label></div>
+  <label for="utr">${L('UTR / transaction number (12 digits)', 'UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot', 'स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid', 'मैंने भुगतान कर दिया')}</button>
   <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.', 'आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
 }
 const voidNote = r => r.voided && r.voided.length ? `<div class="card"><h3>${L('Cancelled approvals', 'रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v => `<p class="small">${esc(v.code || '')} · ${esc(v.name || '')} · ${L('cancelled', 'रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>` : '';
@@ -441,7 +442,7 @@ function vOReq() {
   }
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok;
-    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>UTR: <b>${esc(r.pay.utr)}</b> · ${esc(fmt(r.pay.at))}</p>${ok ? '' : `<p class="muted small">${L('Check this UTR in your bank or UPI app before confirming.', 'पुष्टि से पहले यह UTR अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
+    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>${r.pay.utr ? `UTR: <b>${esc(r.pay.utr)}</b> · ` : ''}${esc(fmt(r.pay.at))}</p>${r.pay.proof && r.pay.proof.id ? `<div class="row"><button class="sm pri" data-act="ofile" data-arg="${esc(r.pay.proof.id)}">${ic('eye')}${L('View payment screenshot', 'भुगतान का स्क्रीनशॉट देखें')}</button><button class="sm" data-act="odlProof">${ic('download')}${L('Download', 'डाउनलोड')}</button></div>` : ''}${ok ? '' : `<p class="muted small">${L('Check this payment in your bank or UPI app before confirming.', 'पुष्टि से पहले यह भुगतान अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
     <div class="row">${r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
     ${r.pay && !ok ? `<div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="payBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>` : ''}${r.payBad && !r.pay ? `<p class="small muted">${L('Last UTR was rejected', 'पिछला UTR अस्वीकार किया')}: ${esc(r.payBad.utr)}</p>` : ''}
     <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
@@ -520,6 +521,7 @@ function vSettings() {
 
 /* ---------- render ---------- */
 let sigPad = null, mPad = null;
+let payProof = null;   // payment screenshot chosen by the customer, not sent yet
 function render() {
   top();
   if (!P) return;
@@ -656,7 +658,13 @@ const A = {
     try { R = await call('custSign', R.id, RM, RK, { name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
     catch (e) { fail(e); b.disabled = false; }
   },
-  paid: async () => { const u = val('utr'); if (!/^\d{12}$/.test(u)) return toast(L('Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।')); try { R = await call('custPaid', R.id, RM, RK, u); render(); } catch (e) { fail(e); } },
+  paid: async (a, b) => { const u = val('utr').replace(/\s/g, '');
+    if (u && !/^\d{12}$/.test(u)) return toast(L('The UTR number has 12 digits.', 'UTR नंबर 12 अंकों का होता है।'));
+    if (!u && !payProof) return toast(L('Attach the payment screenshot or enter the 12-digit UTR number.', 'भुगतान का स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।'));
+    if (b) b.disabled = true;
+    try { R = await call('custPaid', R.id, RM, RK, u, payProof ? { name: payProof.name, data: payProof.data } : null); payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
+    catch (e) { if (b) b.disabled = false; fail(e); } },
+  viewProof: () => { if (payProof) showFile(payProof, L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')); },
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w); showFile(f); } catch (e) { fail(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
   clearDsig: () => mPad && mPad.clear(),
@@ -700,7 +708,8 @@ const A = {
       toast(bad ? L(bad + ' file(s) could not be downloaded.', bad + ' फ़ाइल डाउनलोड नहीं हो सकीं।') : L('All documents downloaded', 'सभी दस्तावेज़ डाउनलोड हो गए'));
     } catch (e) { ownerErr(e); } finally { if (b) b.disabled = false; }
   },
-  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await getDoc(OR, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
+  odlProof: async () => { const p = OR && OR.pay && OR.pay.proof; if (!p || !p.id) return; try { const f = await getDoc(OR, p.id); saveBlob(dataBlob(f.data), dlName(OR, { label: L('Payment screenshot', 'भुगतान स्क्रीनशॉट'), name: p.name, type: p.type })); } catch (e) { ownerErr(e); } },
+  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt, OR.pay && OR.pay.proof && Object.assign({ label: L('Payment screenshot', 'भुगतान का स्क्रीनशॉट') }, OR.pay.proof)].filter(Boolean).find(x => x.id === fid); try { const f = await getDoc(OR, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
   oact: async (a, b) => {
     const p = {};
     if (['draft', 'preview', 'fix'].includes(a)) { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); p.msg = val('fmsg'); }
@@ -779,6 +788,7 @@ document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
   let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
   if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; renderKeep(); return; }
+  if (t.id === 'payf') { payProof = d; renderKeep(); return; }
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
     if (t.id === 'pvf') { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); }
@@ -906,6 +916,7 @@ async function pollOwner() {
     if (!pollOld) try { got = await qcall('ownerPoll', ui.pin, { list: 1, visits: ui.view === 'visits' ? 1 : 0 }); } catch (e) { if (!isOld(e)) throw e; pollOld = true; }
     O.chats = got ? got.chats : await qcall('ownerChats', ui.pin, true);
     if (got && got.list) { const fresh = got.list.filter(r => knownIds && !knownIds.has(r.id));
+      got.list.forEach(r => { const o = (JSON.parse(bl || '[]') || []).find(x => x.id === r.id); if (o && r.status === 'paid' && !r.paid && (o.status !== 'paid' || o.payAt !== r.payAt)) { notifyOwner(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id, r.name + ' · ' + rupee(r.fee), 'pay-' + r.id); toast(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id + ' · ' + r.name); } });
       fresh.forEach(r => notifyOwner(L('New request ', 'नया आवेदन ') + r.id, r.name + ' · ' + nm(r.svcName), 'req-' + r.id)); O.list = got.list; knownIds = new Set(got.list.map(r => r.id));
       if (fresh.length) toast(fresh.length === 1 ? L('New request: ', 'नया आवेदन: ') + fresh[0].id + ' · ' + fresh[0].name : L(fresh.length + ' new requests', fresh.length + ' नए आवेदन'));
       if (OR && ui.view === 'oreq') { const x = got.list.find(r => r.id === OR.id); if (x && (x.status !== OR.status || x.paid !== !!(OR.pay && OR.pay.ok))) { OR = await qcall('ownerGet', ui.pin, OR.id); renderKeep(); toast(L('The customer updated this request.', 'ग्राहक ने यह आवेदन अपडेट किया।')); } } }
