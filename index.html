@@ -518,6 +518,21 @@ function showFile(f, title, url) {
   try { const b = atob(f.data.split(',')[1]), u8 = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k); const bu = URL.createObjectURL(new Blob([u8], { type: f.type })); openModal(title || f.name, `<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file', 'फ़ाइल खोलें')}</a>${link}`); } catch (e) { toast(L('Could not open file', 'फ़ाइल नहीं खुली')); }
 }
 /* ---------- downloads (owner) ---------- */
+// Speed: when the owner opens a request, all its documents are fetched in the background in one call,
+// so View and Download open at once. Kept only in this page's memory (gone on reload / logout).
+const FC = {}, FCP = {};
+let filesOld = false;
+const loadAllDocs = (r, c) => FCP[r.id] = (async () => {
+  if (filesOld) return;
+  try { const list = await (c || qcall)('ownerFiles', ui.pin, r.id); (list || []).forEach(f => { if (f && f.id && f.data) FC[f.id] = f; }); }
+  catch (e) { if (isOld(e)) filesOld = true; else { delete FCP[r.id]; throw e; } }
+})();
+const prefetchDocs = r => { if (r && !r.purged && r.docs.some(d => d.id && !FC[d.id]) && !FCP[r.id]) loadAllDocs(r).catch(() => {}); };
+const getDoc = async (r, fid) => {
+  if (FC[fid]) return FC[fid];
+  if (FCP[r.id]) { try { await FCP[r.id]; } catch (e) {} if (FC[fid]) return FC[fid]; }
+  const f = await call('ownerFile', ui.pin, r.id, fid); if (f && f.data) FC[fid] = f; return f;
+};
 const safeName = v => String(v || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'file';
 const dlName = (r, d) => { const ext = (String(d.name).match(/\.([a-z0-9]{1,5})$/i) || [, (d.type || '').split('/')[1] || 'bin'])[1].replace('jpeg', 'jpg'); return safeName(r.id + ' ' + r.name + ' - ' + (d.label || d.name)) + '.' + ext.toLowerCase(); };
 const dataBytes = u => { const b = atob(String(u).split(',')[1] || ''), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
@@ -894,8 +909,11 @@ function vSettings() {
   ${sec('cal', L('Visit booking', 'विज़िट बुकिंग'), L('Customers pick a time to come to the shop, inside your shop hours. You see bookings under Visits.', 'ग्राहक दुकान के समय में आने का समय चुनते हैं। बुकिंग विज़िट में दिखती हैं।'), `
   <label class="chk"><input type="checkbox" id="von" ${vs.on ? 'checked' : ''}><span>${L('Let customers book a visit', 'ग्राहकों को विज़िट बुक करने दें')}</span></label>
   <div class="three">${sel('vslot', L('Each visit', 'हर विज़िट'), [[15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hour']], vs.slot)}${sel('vper', L('People at a time', 'एक समय में लोग'), [1, 2, 3, 4, 5, 6, 8, 10].map(n => [n, String(n)]), vs.per)}${sel('vahead', L('Book up to', 'कितने दिन आगे'), [[3, L('3 days', '3 दिन')], [7, L('7 days', '7 दिन')], [14, L('14 days', '14 दिन')], [30, L('30 days', '30 दिन')]], vs.ahead)}</div>`)}
+  ${(API || DEMO) ? sec('app', L('Owner app and notifications', 'संचालक ऐप और सूचनाएँ'), '', `
+  <p class="muted small">${L('Put the owner page on your phone home screen. It opens straight to this login and shows a notification for every new request and chat message while it is open or running in the background. For alerts when the phone is locked or the app is closed, keep the email alerts below on: the Gmail app notifies you at once.', 'संचालक पेज को फ़ोन की होम स्क्रीन पर जोड़ें। यह सीधे इसी लॉगिन पर खुलेगा और खुला या बैकग्राउंड में होने पर हर नए आवेदन और चैट संदेश की सूचना दिखाएगा। फ़ोन लॉक या ऐप बंद होने पर अलर्ट के लिए नीचे ईमेल अलर्ट चालू रखें: Gmail ऐप तुरंत सूचना देता है।')}</p>
+  <div class="row"><button class="sm pri" data-act="install">${L('Add owner app to phone', 'संचालक ऐप फ़ोन में जोड़ें')}</button>${canNotify() ? (Notification.permission === 'granted' && localStorage.getItem(KP + 'ss-notify') !== 'off' ? `<span class="ok">✓ ${L('Notifications on', 'सूचनाएँ चालू')}</span><button class="sm" data-act="notifyOff">${L('Turn off', 'बंद करें')}</button>` : Notification.permission === 'denied' ? `<span class="muted small">${L('Notifications are blocked for this site. Allow them in the browser\'s site settings.', 'इस साइट के लिए सूचनाएँ बंद हैं। ब्राउज़र की साइट सेटिंग में अनुमति दें।')}</span>` : `<button class="sm" data-act="notifyOn">${L('Turn on notifications', 'सूचनाएँ चालू करें')}</button>`) : `<span class="muted small">${L('This browser cannot show notifications.', 'यह ब्राउज़र सूचनाएँ नहीं दिखा सकता।')}</span>`}</div>`) : ''}
   ${sec('chat', L('Chat and email alerts', 'चैट और ईमेल अलर्ट'), '', `
-  <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me about new chat messages and visit bookings', 'नए चैट संदेश और विज़िट बुकिंग पर मुझे ईमेल भेजें')}</span></label>
+  <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me about new requests, payments, chat messages and visit bookings', 'नए आवेदन, भुगतान, चैट संदेश और विज़िट बुकिंग पर मुझे ईमेल भेजें')}</span></label>
   <p class="muted small">${L('Goes to', 'ईमेल जाएगा')}: ${esc(O.cfg.mailTo || L('the shop Google account', 'दुकान का Google खाता'))}. ${L('At most one email per chat every 30 minutes.', 'हर चैट के लिए 30 मिनट में ज़्यादा से ज़्यादा एक ईमेल।')}</p>
   <button class="sm" data-act="testMail">${L('Send a test email', 'जाँच ईमेल भेजें')}</button>`)}
   ${sec('star', L('Google reviews', 'Google रिव्यू'), L('When a job is done, the customer sees a "Rate us on Google" button. It is also added to the WhatsApp message and to your quick replies.', 'काम पूरा होने पर ग्राहक को "Google पर रेटिंग दें" बटन दिखता है। यह WhatsApp संदेश और तुरंत जवाब में भी जुड़ जाता है।'), `
@@ -912,6 +930,7 @@ function render() {
   top();
   if (!P) return;
   let h;
+  ownerApp(ui.role === 'owner');
   if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings, chats: vChats, visits: vVisits }[ui.view] || vReqs)();
   else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp, visit: vVisit }[ui.view] || vHome)();
   $('#app').innerHTML = h;
@@ -1073,20 +1092,21 @@ const A = {
   clearQ: () => { ui.q = ''; ui.cat = 'all'; const q = $('#q'); if (q) { q.value = ''; q.focus({ preventScroll: true }); } $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   toSvc: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#services').scrollIntoView({ behavior: 'smooth' }); },
   toTrack: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#track').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#tid') && $('#tid').focus({ preventScroll: true }), 400); },
-  oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); } catch (e) { ownerErr(e); } },
+  oreq: async a => { try { OR = await call('ownerGet', ui.pin, a); go('oreq'); prefetchDocs(OR); } catch (e) { ownerErr(e); } },
   // Download one document, named "<request ID> <customer name> - <document>.<ext>"
-  odl: async fid => { const d = OR.docs.find(x => x.id === fid); if (!d) return; try { const f = await call('ownerFile', ui.pin, OR.id, fid); saveBlob(dataBlob(f.data), dlName(OR, d)); } catch (e) { ownerErr(e); } },
+  odl: async fid => { const d = OR.docs.find(x => x.id === fid); if (!d) return; try { const f = await getDoc(OR, fid); saveBlob(dataBlob(f.data), dlName(OR, d)); } catch (e) { ownerErr(e); } },
   // Download every document of this request in one .zip, with a folder named after the request and the customer
   odlAll: async (a, b) => {
     const r = OR, list = r.docs.filter(d => d.id); if (!list.length) return;
     const folder = safeName(r.id + ' ' + r.name), out = []; let n = 0, bad = 0; if (b) b.disabled = true;
-    const one = async d => { try { const f = await call('ownerFile', ui.pin, r.id, d.id); out.push({ name: folder + '/' + dlName(r, d), data: dataBytes(f.data) }); } catch (e) { bad++; if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) throw e; } toast(L('Downloading ', 'डाउनलोड हो रहा है ') + (++n) + '/' + list.length); };
+    if (!list.every(d => FC[d.id])) { try { await (FCP[r.id] || loadAllDocs(r, call)); } catch (e) { if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) return ownerErr(e); } }
+    const one = async d => { try { const f = await getDoc(r, d.id); out.push({ name: folder + '/' + dlName(r, d), data: dataBytes(f.data) }); } catch (e) { bad++; if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) throw e; } toast(L('Downloading ', 'डाउनलोड हो रहा है ') + (++n) + '/' + list.length); };
     try { for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(one));
       if (out.length) saveBlob(zipBlob(out), folder + '.zip');
       toast(bad ? L(bad + ' file(s) could not be downloaded.', bad + ' फ़ाइल डाउनलोड नहीं हो सकीं।') : L('All documents downloaded', 'सभी दस्तावेज़ डाउनलोड हो गए'));
     } catch (e) { ownerErr(e); } finally { if (b) b.disabled = false; }
   },
-  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await call('ownerFile', ui.pin, OR.id, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
+  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt].filter(Boolean).find(x => x.id === fid); try { const f = await getDoc(OR, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
   oact: async (a, b) => {
     const p = {};
     if (['draft', 'preview', 'fix'].includes(a)) { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); p.msg = val('fmsg'); }
@@ -1291,14 +1311,15 @@ async function pollOwner() {
     let got = null;
     if (!pollOld) try { got = await qcall('ownerPoll', ui.pin, { list: 1, visits: ui.view === 'visits' ? 1 : 0 }); } catch (e) { if (!isOld(e)) throw e; pollOld = true; }
     O.chats = got ? got.chats : await qcall('ownerChats', ui.pin, true);
-    if (got && got.list) { const fresh = got.list.filter(r => knownIds && !knownIds.has(r.id)); O.list = got.list; knownIds = new Set(got.list.map(r => r.id));
+    if (got && got.list) { const fresh = got.list.filter(r => knownIds && !knownIds.has(r.id));
+      fresh.forEach(r => notifyOwner(L('New request ', 'नया आवेदन ') + r.id, r.name + ' · ' + nm(r.svcName), 'req-' + r.id)); O.list = got.list; knownIds = new Set(got.list.map(r => r.id));
       if (fresh.length) toast(fresh.length === 1 ? L('New request: ', 'नया आवेदन: ') + fresh[0].id + ' · ' + fresh[0].name : L(fresh.length + ' new requests', fresh.length + ' नए आवेदन'));
       if (OR && ui.view === 'oreq') { const x = got.list.find(r => r.id === OR.id); if (x && (x.status !== OR.status || x.paid !== !!(OR.pay && OR.pay.ok))) { OR = await qcall('ownerGet', ui.pin, OR.id); renderKeep(); toast(L('The customer updated this request.', 'ग्राहक ने यह आवेदन अपडेट किया।')); } } }
     if (got && got.visits) O.visits = got.visits;
     if ((bl !== JSON.stringify(O.list) && ui.view === 'reqs') || (bv !== JSON.stringify(O.visits) && ui.view === 'visits')) { renderKeep(); }
     else if (bl !== JSON.stringify(O.list) || bv !== JSON.stringify(O.visits)) top();
     if (OC && ui.view === 'chats') { const s = O.chats.find(c => c.id === OC.id); if (s && (s.last !== OC.last || s.unread)) OC = await call('ownerChat', ui.pin, OC.id, true); if (s) s.unread = 0; }
-    if (before !== JSON.stringify(O.chats)) { top(); paintOwnerChats(); setTitle(); }
+    if (before !== JSON.stringify(O.chats)) { const old = JSON.parse(before || '[]'); (O.chats || []).forEach(c => { const o = old.find(x => x.id === c.id); if (c.lastBy !== 'o' && c.unread && (!o || o.last !== c.last)) notifyOwner(L('Message from ', 'संदेश: ') + c.name, c.lastText || '', 'chat-' + c.id); }); top(); paintOwnerChats(); setTitle(); }
   } catch (e) { const m = String(e && e.message || e); if (/SESSION|NOTOWNER/.test(m)) ownerErr(e); }
   finally { chatBusy = false; }
 }
@@ -1441,6 +1462,15 @@ function datesCard() {
 
 /* ---------- phone app icon ---------- */
 let installEvt = null;
+/* Owner app: on the owner page the "Add to phone" app opens straight to the owner login (its own icon and name),
+   and it can show phone notifications for new requests and chat messages while it is open or in the background. */
+const ownerApp = on => { const l = document.querySelector('link[rel="manifest"]'); if (!l || !(API || DEMO)) return; const want = on ? 'owner.webmanifest' : 'manifest.webmanifest'; if (!l.getAttribute('href').endsWith(want)) l.setAttribute('href', want); };
+const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
+const notifyOwner = (title, body, tag) => {
+  if (!canNotify() || Notification.permission !== 'granted' || localStorage.getItem(KP + 'ss-notify') === 'off') return;
+  if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // the owner is looking at the page: the pop-up message is enough
+  navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
+};
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.role === 'customer' && ui.view === 'home') render(); });
 const isStandalone = () => !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
 const showApp = () => { if (isStandalone()) return false; try { return localStorage.getItem('mcc-appno') !== '1'; } catch (e) { return true; } };
@@ -1487,6 +1517,8 @@ Object.assign(A, {
       : [L('Open this website in Chrome.', 'यह वेबसाइट Chrome में खोलें।'), L('Tap the menu ⋮ at the top right.', 'ऊपर दाईं ओर मेन्यू ⋮ दबाएँ।'), L('Choose "Add to Home screen" or "Install app", then Add.', '"Add to Home screen" या "Install app" चुनें, फिर Add दबाएँ।')];
     openModal(L('Add to your phone', 'फ़ोन में जोड़ें'), `<ol class="howto">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${L('The icon opens this website directly. Nothing extra is downloaded.', 'आइकन से यह वेबसाइट सीधे खुलेगी। कुछ अलग डाउनलोड नहीं होता।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
   },
+  notifyOn: async () => { if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: 'icon-192.png' })); } } catch (e) {} render(); },
+  notifyOff: () => { try { localStorage.setItem(KP + 'ss-notify', 'off'); } catch (e) {} render(); },
   appNo: () => { try { localStorage.setItem('mcc-appno', '1'); } catch (e) {} render(); }
 });
 

@@ -267,6 +267,8 @@ function makeCore(db) {
       r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
       tx(() => db.put(r));
+      mailOwner('New request ' + r.id + ': ' + one(s.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
+        'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(s.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
       return { id: r.id, key: r.key };
     },
     getRequest(id, m, k) { return forCustomer(cust(id, m, k)); },
@@ -317,11 +319,13 @@ function makeCore(db) {
     custPaid(id, m, k, utr) {
       const r0 = cust(id, m, k);
       if (!/^\d{12}$/.test(T(utr, 12))) E('UTR');
-      return forCustomer(mut(r0.id, r => {
+      const out = mut(r0.id, r => {
         if (r.status !== 'signed') E('STATE');
         r.pay = { utr: T(utr, 12), at: db.now(), mode: 'upi', ok: false }; r.payBad = null;
         mark(r, 'paid', 'customer'); return r;
-      }));
+      });
+      mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40), 'The customer says they paid for ' + r0.id + '.\nUTR: ' + T(utr, 12) + '\n\nCheck it in your bank or UPI app, then confirm on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।');
+      return forCustomer(out);
     },
 
     // ---- chat: visitor side ----
@@ -528,6 +532,8 @@ function makeCore(db) {
       return n;
     }
   };
+  // Speed: every document of one request in ONE call (for "Download all" and instant View)
+  api.ownerFiles = (tok, id) => { owner(tok); const r = db.get(id) || E('NOTFOUND'); return r.docs.filter(d => d.id).map(d => Object.assign({ id: d.id, name: d.name, label: d.label }, db.readFile(d.id))); };
   // Speed: the owner dashboard gets everything it needs in ONE call (one Google start-up instead of four)
   api.ownerBoot = tok => { owner(tok); return { list: listSum(), cfg: api.ownerCfg(tok), chats: api.ownerChats(tok), visits: api.ownerVisits(tok) }; };
   // Background check while the dashboard is open: new chats, and (when asked) new or changed requests and visits.
