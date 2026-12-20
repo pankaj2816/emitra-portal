@@ -298,22 +298,23 @@ function run_(fn, args) {
    that phone has) what is new and shows it. No customer data passes through Google/Apple push servers.
    The signing key (VAPID, P-256) is made once and kept in Script Properties. */
 const P256_ = (() => {
-  const p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
-  const n = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-  const G = [0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n];
-  const md = (a, m) => { const r = a % m; return r < 0n ? r + m : r; };
-  const inv = (a, m) => { let [r0, r1, s0, s1] = [md(a, m), m, 1n, 0n]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return md(s0, m); };
+  // big numbers are written BigInt('...') because the Apps Script editor does not accept the short form with a trailing n
+  const p = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+  const n = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  const G = [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
+  const md = (a, m) => { const r = a % m; return r < BigInt('0') ? r + m : r; };
+  const inv = (a, m) => { let [r0, r1, s0, s1] = [md(a, m), m, BigInt('1'), BigInt('0')]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return md(s0, m); };
   // Jacobian points [X, Y, Z]; Z = 0 is the point at infinity
-  const dbl = P => { const [X, Y, Z] = P; if (!Z || !Y) return [0n, 1n, 0n];
-    const YY = md(Y * Y, p), S = md(4n * X * YY, p), ZZ = md(Z * Z, p), M = md(3n * (X - ZZ) * (X + ZZ), p);
-    const X3 = md(M * M - 2n * S, p); return [X3, md(M * (S - X3) - 8n * YY * YY, p), md(2n * Y * Z, p)]; };
+  const dbl = P => { const [X, Y, Z] = P; if (!Z || !Y) return [BigInt('0'), BigInt('1'), BigInt('0')];
+    const YY = md(Y * Y, p), S = md(BigInt('4') * X * YY, p), ZZ = md(Z * Z, p), M = md(BigInt('3') * (X - ZZ) * (X + ZZ), p);
+    const X3 = md(M * M - BigInt('2') * S, p); return [X3, md(M * (S - X3) - BigInt('8') * YY * YY, p), md(BigInt('2') * Y * Z, p)]; };
   const add = (P, Q) => { if (!P[2]) return Q; if (!Q[2]) return P;
     const Z1Z1 = md(P[2] * P[2], p), Z2Z2 = md(Q[2] * Q[2], p), U1 = md(P[0] * Z2Z2, p), U2 = md(Q[0] * Z1Z1, p);
     const S1 = md(P[1] * Q[2] * Z2Z2, p), S2 = md(Q[1] * P[2] * Z1Z1, p);
-    if (U1 === U2) return S1 === S2 ? dbl(P) : [0n, 1n, 0n];
+    if (U1 === U2) return S1 === S2 ? dbl(P) : [BigInt('0'), BigInt('1'), BigInt('0')];
     const H = md(U2 - U1, p), R = md(S2 - S1, p), HH = md(H * H, p), HHH = md(H * HH, p), V = md(U1 * HH, p);
-    const X3 = md(R * R - HHH - 2n * V, p); return [X3, md(R * (V - X3) - S1 * HHH, p), md(H * P[2] * Q[2], p)]; };
-  const mul = (k, P) => { let R = [0n, 1n, 0n], Q = [P[0], P[1], 1n]; while (k > 0n) { if (k & 1n) R = add(R, Q); Q = dbl(Q); k >>= 1n; } return R; };
+    const X3 = md(R * R - HHH - BigInt('2') * V, p); return [X3, md(R * (V - X3) - S1 * HHH, p), md(H * P[2] * Q[2], p)]; };
+  const mul = (k, P) => { let R = [BigInt('0'), BigInt('1'), BigInt('0')], Q = [P[0], P[1], BigInt('1')]; while (k > BigInt('0')) { if (k & BigInt('1')) R = add(R, Q); Q = dbl(Q); k >>= BigInt('1'); } return R; };
   const aff = P => { const zi = inv(P[2], p), z2 = md(zi * zi, p); return [md(P[0] * z2, p), md(P[1] * z2 * zi, p)]; };
   const hex = (b, len) => { let s = b.toString(16); while (s.length < len * 2) s = '0' + s; return s; };
   const big = bytes => BigInt('0x' + (bytes.map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('') || '0'));
@@ -341,7 +342,7 @@ function vapid_() {
   let v = null; try { v = JSON.parse(props.getProperty('VAPID') || 'null'); } catch (e) {}
   if (!v || !v.d) {
     const seed = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid() + Date.now());
-    const d = P256_.big(seed) % (P256_.n - 1n) + 1n;
+    const d = P256_.big(seed) % (P256_.n - BigInt(1)) + BigInt(1);
     v = { d: P256_.hex(d, 32) }; v.pub = b64u_(P256_.pub(d));
     props.setProperty('VAPID', JSON.stringify(v));
   }
