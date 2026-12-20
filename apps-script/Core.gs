@@ -93,7 +93,7 @@ function makeCore(db) {
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
-    sigImg: r.sign && r.sign.img ? db.readFile(r.sign.img).data : '',
+    sigImg: r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
     ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
@@ -179,6 +179,8 @@ function makeCore(db) {
     return { on: vs.on, slot: vs.slot, days };
   };
 
+  // the owner's request list (short summary of every request)
+  const listSum = () => db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
@@ -401,7 +403,7 @@ function makeCore(db) {
     ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);
-      return db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+      return listSum();
     },
     ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
@@ -526,5 +528,10 @@ function makeCore(db) {
       return n;
     }
   };
+  // Speed: the owner dashboard gets everything it needs in ONE call (one Google start-up instead of four)
+  api.ownerBoot = tok => { owner(tok); return { list: listSum(), cfg: api.ownerCfg(tok), chats: api.ownerChats(tok), visits: api.ownerVisits(tok) }; };
+  // Background check while the dashboard is open: new chats, and (when asked) new or changed requests and visits.
+  // Like other background checks it does not keep the login alive.
+  api.ownerPoll = (tok, w) => { owner(tok, true); w = w || {}; const o = { chats: api.ownerChats(tok, true) }; if (w.list) o.list = listSum(); if (w.visits) o.visits = api.ownerVisits(tok, true); return o; };
   return api;
 }
