@@ -135,6 +135,12 @@ function makeCore(db) {
     if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
     try { db.notify(subject, body, fileId); if (db.bump) db.bump('chatmail'); } catch (e) {}
   };
+  /* Phone alert on the owner's phone (owner app closed too), when the owner turned it on. At most 60 an hour. */
+  const pushOwner = (title, body, tag) => {
+    if (!db.push || !db.push.count()) return;
+    if ((db.tries ? db.tries('pushn') : 0) >= 60) return;
+    try { db.push.send(title, body, tag); if (db.bump) db.bump('pushn'); } catch (e) {}
+  };
   const chatMail = (c, text, first) => mailOwner((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
     'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
     '\n\nTo reply, open your owner link, log in and go to Chats.\nYou get at most one email per chat every 30 minutes. You can turn these emails off in Settings.' +
@@ -208,6 +214,7 @@ function makeCore(db) {
           name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
         db.visitPut(v); return v;
       });
+      pushOwner('Visit booked: ' + one(name).slice(0, 40), date + ' ' + time + (s ? ' · ' + one(s.en).slice(0, 40) : ''), 'visit-' + v.id);
       mailOwner('Visit booked: ' + one(name).slice(0, 60) + ', ' + date + ' ' + time,
         'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
         (s ? '\nFor: ' + s.en : '') + (v.note ? '\nNote: ' + v.note : '') + '\n\nSee all visits in your owner link under Visits.\n\nवेबसाइट पर दुकान आने का समय बुक हुआ। संचालक लिंक में "विज़िट" देखें।');
@@ -268,6 +275,7 @@ function makeCore(db) {
       r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
       tx(() => db.put(r));
+      pushOwner('New request ' + r.id, one(name).slice(0, 40) + ' · ' + one(s.en).slice(0, 60), 'req-' + r.id);
       mailOwner('New request ' + r.id + ': ' + one(s.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
         'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(s.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
       return { id: r.id, key: r.key };
@@ -335,6 +343,7 @@ function makeCore(db) {
         mark(r, 'paid', 'customer'); return r;
       });
       if (old) drop([old]);
+      pushOwner('Payment to check: ' + r0.id, one(r0.name).slice(0, 40) + ' · Rs ' + (Number(out.fee) || 0) + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
       mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + (Number(out.fee) || 0) + (pf ? ' (screenshot attached)' : ''),
         one(r0.name) + ' (' + r0.mobile + ') says they paid for ' + r0.id + '.\nAmount: Rs ' + (Number(out.fee) || 0) + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "Payment received" on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
       return forCustomer(out);
@@ -354,7 +363,7 @@ function makeCore(db) {
         name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, mailAt: db.now(), msgs: [] };
       addMsg(c, 'v', text);
       tx(() => db.chatPut(c));
-      chatMail(c, text, true);
+      chatMail(c, text, true); pushOwner('Message from ' + one(c.name).slice(0, 40), one(text).slice(0, 120), 'chat-' + c.id);
       return { id: c.id, key: c.key, chat: forVisitor(c) };
     },
     chatGet(id, key) {
@@ -373,6 +382,7 @@ function makeCore(db) {
         return c;
       });
       if (mail) chatMail(c, t, false);
+      pushOwner('Message from ' + one(c.name).slice(0, 40), one(t).slice(0, 120), 'chat-' + c.id);
       return forVisitor(c);
     },
 
@@ -553,5 +563,18 @@ function makeCore(db) {
   // Background check while the dashboard is open: new chats, and (when asked) new or changed requests and visits.
   // Like other background checks it does not keep the login alive.
   api.ownerPoll = (tok, w) => { owner(tok, true); w = w || {}; const o = { chats: api.ownerChats(tok, true) }; if (w.list) o.list = listSum(); if (w.visits) o.visits = api.ownerVisits(tok, true); return o; };
+  /* Phone alerts while the app is closed (needs the Google backend; not in the demo).
+     op 'key': the public signing key the phone needs; 'add': this phone's push address, gives back the phone's secret key;
+     'del': stop alerts on this phone ('*' = on every phone); 'test': send a test alert. */
+  api.ownerPush = (tok, op, ep) => {
+    owner(tok); if (!db.push) E('NOPUSH');
+    if (op === 'key') return { pub: db.push.pub(), n: db.push.count() };
+    if (op === 'add') { const k = db.push.add(ep); au('Turned on phone alerts on a device'); return { k, n: db.push.count() }; }
+    if (op === 'del') { db.push.del(ep === '*' ? '*' : String(ep || '')); if (ep === '*') au('Turned off phone alerts on every device'); return { n: db.push.count() }; }
+    if (op === 'test') { db.push.send('Test alert', 'Phone alerts work. New requests, payments and chats will show like this.', 'test'); return { n: db.push.count() }; }
+    E('ACTION');
+  };
+  // the owner's phone asks what is new after a wake-up (secret key from 'add'; never shown to customers)
+  api.pushPeek = (k, since) => { if (!db.push) E('NOPUSH'); return db.push.peek(k, since); };
   return api;
 }
