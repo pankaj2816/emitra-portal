@@ -21,18 +21,34 @@ You need these 3 files (in the `apps-script` folder): `Code.gs`, `Core.gs`, `Ind
 6. Make **two links** (two deployments of the same project):
    - **Customer link:** **Deploy** → **New deployment** → gear icon → **Web app**. Description "Customers". Execute as: **Me**. Who has access: **Anyone**. Deploy and copy the URL.
    - **Owner link:** **Deploy** → **New deployment** → **Web app** again. Description "Owner". Execute as: **Me**. Who has access: **Only myself**. Deploy and copy the URL. Keep this one private and bookmark it on Mohit's phone and PC, signed in to the shop's Google account.
-7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (6 to 32 characters: letters, numbers or symbols). Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
+7. Open the **owner link** → **Owner**. The first time, it asks you to **create your PIN** (8 to 32 characters: letters, numbers or symbols). Once website owner login is switched on (see "Owner login on sugamseva.com" below), Mohit logs in daily at **https://sugamseva.com/#owner** instead. Then go to **Settings** and add your **UPI ID** and **phone / WhatsApp number**. Check services and fees in **Services**, and post notices in **Updates**.
 8. Share the **customer link** with customers: WhatsApp status, Google Business profile, or print it as a QR code at the counter.
 
 ## Keep the admin page for Mohit only
 
 The site already does this on its own:
-- Owner tools open **only for the shop's Google account**, checked by Google's server on every action.
+- Owner tools open **only for the shop's Google account** (contactsugamseva@gmail.com), checked by Google's server on every action.
+- On the website (`sugamseva.com/#owner`) owner login needs **two things**: **Sign in with Google** as the shop Gmail (any other Google account is refused, and Google checks this, not the page), and then the **PIN**. Someone who learns the PIN still can't log in without the shop's Google account, and someone with the Google account still needs the PIN. The PIN is checked on Google's server, stored only as a coded (hashed) copy, and never written in the page or the code. A **new** first PIN on the website also needs the one-time **setup code**.
+- **Wrong PINs on the website:** 5 wrong tries lock website owner login for 15 minutes; 10 in 6 hours lock it for 6 hours and send an email to the shop Gmail. The private Google **owner link** (step 6) is a backup with its own separate limit, so it still works during a lock.
 - The PIN is asked once, then the login **ends by itself after 15 minutes without use**.
-- **5 wrong PINs** block owner login for 15 minutes.
+- **5 wrong PINs** on the Google owner link block it for 15 minutes.
 - Every login, wrong PIN and change is written to **Owner activity** (Owner → Settings) and to the "Owner log" tab of the Sheet.
 - Changing the PIN (Settings) needs the **current PIN**, and logs out every other device that was logged in.
 - While Mohit is typing a long form, the login stays alive. Unsaved form details are also kept in that browser until they are saved.
+
+## Owner login on sugamseva.com (Google sign-in + PIN)
+
+Google's own owner link only opens for the Google account signed in **first** in that browser. With more than one Gmail signed in it shows "Sorry, unable to open the file at present". So daily owner login is on the shop's own website, **https://sugamseva.com/#owner**: tap **Sign in with Google**, pick the shop Gmail from Google's list (other signed-in Gmails don't matter), then type the PIN. Mohit's existing PIN keeps working. The Google owner link stays as a backup.
+
+**Switching it on (one time, about 10 minutes):**
+1. Signed in as the shop Gmail, open **console.cloud.google.com** → accept the terms → **New project** "Sugam Seva website".
+2. **Google Auth Platform → Get started**: app name "Sugam Seva", support email = shop Gmail, Audience **External**, contact email, agree → Create. Then **Audience → Test users → Add users** → the shop Gmail → Save (the app can stay in "Testing").
+3. **Clients → Create client → Web application**. Authorized JavaScript origins: `https://sugamseva.com` and `https://www.sugamseva.com`. Copy the **Client ID** (it is public, not a secret; ignore the client secret).
+4. Paste the Client ID into `googleClientId: ''` at the top of `apps-script/Code.gs`, run `python build.py`, and push to GitHub (this updates the website).
+5. In the Apps Script editor, replace **Code.gs**, **Core.gs** and **Index.html** with the new files and save. Choose **checkGoogleSignIn** → **Run** → **Review permissions → Allow** (new permission: "connect to an external service", used only to check the Google sign-in). The log should say "reachable (400)" with the Client ID.
+6. **Deploy → Manage deployments** → "Customers" → pencil → Version **New version** → Deploy. Then "Owner" → the same new version. The links stay the same.
+
+**Undo:** Manage deployments → both deployments → pick the previous version → Deploy, and revert the website commit on GitHub.
 
 ## Customer privacy
 
@@ -74,7 +90,7 @@ Please do these once:
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.
 - **Do not share** the "eMitra portal data (private)" folder or the Sheet with anyone, and never set them to "Anyone with the link".
-- **Forgot your PIN?** In the Apps Script editor open **Project Settings** (gear) → **Script Properties** → delete `PIN_HASH`. The next time you open the owner link, it asks for a new PIN.
+- **Forgot your PIN?** In the Apps Script editor choose **resetOwnerPin** and press **Run**. It removes the PIN, logs out every device and shows a new one-time **setup code** in the Execution log. Open `https://sugamseva.com/#owner`, sign in with Google, enter the setup code and choose a new PIN (8 to 32 characters).
 - **Why it is safe:** the owner tools work only for the shop's own Google account. Even someone who knows the PIN cannot log in from another account. The PIN itself is never written in the code, the Sheet or the web page. Only a coded (hashed) copy is kept in Script Properties.
 - 5 wrong PIN tries lock owner login for 15 minutes.
 - PDFs up to 1.5 MB are accepted. Photos are made smaller automatically.
@@ -102,7 +118,7 @@ Please do these once:
 6. **दो लिंक** बनाएँ:
    - **ग्राहक लिंक:** **Deploy** → **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Anyone** → Deploy।
    - **संचालक लिंक:** फिर से **New deployment** → **Web app** → Execute as: **Me**, Who has access: **Only myself** → Deploy। यह लिंक किसी को न दें, दुकान के Google खाते वाले फ़ोन/PC में बुकमार्क करें।
-7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (6 से 32 अक्षर: अक्षर, अंक या चिह्न)। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
+7. **संचालक लिंक** खोलें → **संचालक**। पहली बार अपना **PIN बनाएँ** (8 से 32 अक्षर: अक्षर, अंक या चिह्न)। वेबसाइट लॉगिन चालू होने के बाद रोज़ का लॉगिन **https://sugamseva.com/#owner** से करें। फिर **सेटिंग्स** में **UPI ID** और **फ़ोन नंबर** डालें, **सेवाएँ** में शुल्क जाँचें, **सूचनाएँ** में नोटिस डालें।
 8. **ग्राहक लिंक** ग्राहकों को भेजें: WhatsApp, Google Business, या काउंटर पर QR छापकर।
 
 **सुरक्षा (केवल मोहित के लिए):** संचालक पेज केवल दुकान के Google खाते से खुलता है, 15 मिनट इस्तेमाल न हो तो अपने आप लॉग आउट हो जाता है, 5 गलत PIN पर 15 मिनट बंद हो जाता है, और हर लॉगिन/बदलाव **सेटिंग्स → संचालक गतिविधि** में दिखता है। कृपया दुकान के Google खाते पर **2-Step Verification** चालू करें (myaccount.google.com → Security)। संचालक लिंक और PIN केवल मोहित को दें। साझा कंप्यूटर पर काम के बाद **लॉग आउट** करें और Google से साइन आउट करें। PIN बदलने के लिए मौजूदा PIN चाहिए, और बदलते ही बाकी सभी डिवाइस से लॉग आउट हो जाता है।
@@ -115,4 +131,6 @@ Please do these once:
 
 **विज़िट बुकिंग, आखिरी तारीखें, ऐप आइकन और Google रिव्यू:** (1) **विज़िट बुकिंग:** ग्राहक **विज़िट बुक करें** दबाकर दुकान के समय में खाली समय चुनते हैं। आप **संचालक → विज़िट** में देखकर **आ गए**, **नहीं आए** या **रद्द** चुनें। **सेटिंग्स → विज़िट बुकिंग** में चालू करें; यह **दुकान का समय** वाले दिन और समय इस्तेमाल करता है। बुकिंग Sheet के नए **Visits** टैब में अपने आप सेव होती हैं और विज़िट के 30 दिन बाद हट जाती हैं। (2) **आखिरी तारीखें:** **संचालक → सूचनाएँ** में किसी फॉर्म की आखिरी तारीख जोड़ें; होम पेज पर उलटी गिनती और **अभी आवेदन करें** बटन दिखेगा। (3) **ऐप आइकन:** ग्राहक होम पेज पर **फ़ोन में जोड़ें** दबाकर वेबसाइट को फ़ोन की होम स्क्रीन पर जोड़ सकते हैं। (4) **Google रिव्यू:** **सेटिंग्स → Google रिव्यू** में अपना रिव्यू लिंक डालें। काम पूरा होने पर ग्राहक को **Google पर रेटिंग दें** बटन दिखेगा।
 
-**ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। PIN भूल जाएँ तो Apps Script में **Project Settings** → **Script Properties** → `PIN_HASH` हटाएँ, अगली बार नया PIN बनाने को कहेगा। संचालक टूल केवल दुकान के Google खाते से खुलते हैं, इसलिए PIN पता होने पर भी कोई और लॉगिन नहीं कर सकता।
+**ध्यान दें:** "eMitra portal data (private)" फ़ोल्डर और Sheet किसी के साथ शेयर न करें। **PIN भूल गए?** Apps Script में **resetOwnerPin** चुनकर **Run** दबाएँ, Execution log में नया सेटअप कोड मिलेगा। फिर `sugamseva.com/#owner` पर Google से साइन इन करके कोड डालें और नया PIN बनाएँ।
+
+**संचालक लॉगिन:** रोज़ का लॉगिन वेबसाइट पर `https://sugamseva.com/#owner` से करें: पहले दुकान के Google खाते (contactsugamseva@gmail.com) से साइन इन, फिर PIN। कोई दूसरा Google खाता काम नहीं करेगा, और केवल PIN जानने से भी कोई लॉगिन नहीं कर सकता। 5 बार गलत PIN पर 15 मिनट, और 6 घंटे में 10 बार गलत पर 6 घंटे के लिए लॉगिन बंद होता है और दुकान के Gmail पर ईमेल आता है। Google वाला संचालक लिंक केवल बैकअप है ("Sorry, unable to open the file" दिखे तो उसका कारण ब्राउज़र में कई Gmail होना है)।

@@ -9,6 +9,11 @@
      in Script Properties. It is never sent to the browser and never stored in the Sheet.
    - 5 wrong PINs lock owner login for 15 minutes. Changing the PIN needs the current PIN and logs out every other session. */
 
+// Website owner login (sugamseva.com/#owner): "Sign in with Google" must be exactly this shop Gmail, then the PIN.
+// googleClientId comes from the shop's Google Cloud project (Clients > Web application). It is public, not a secret.
+// While it is empty, owner login on the website stays off and only the private Google owner link works.
+const CLIENT = { googleAccount: 'contactsugamseva@gmail.com', googleClientId: '432565090389-r7uur4loc0f2nlko05bjaibm0kncmft7.apps.googleusercontent.com', shop: { name: 'Sugam Seva' }, idPrefix: 'MC' };
+
 // Run this once from the editor (select "setup" and press Run).
 function setup() {
   const props = PropertiesService.getScriptProperties();
@@ -27,10 +32,47 @@ function setup() {
     shop: { name: 'Sugam Seva', sub: 'eMitra Kendra', addr: '', phone: '', upi: '' },
     services: seedServices(), updates: []
   }));
-  props.setProperties({ SHEET: ss.getId(), ROOT: root.getId() });
+  props.setProperties({ SHEET: ss.getId(), ROOT: root.getId(), SETUP_CODE: code_() });
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('purgeOld').timeBased().everyDays(1).atHour(3).create();
-  return 'Done. Now create the two web app deployments (see SETUP.md).';
+  const msg = 'Done. Owner setup code: ' + props.getProperty('SETUP_CODE') + ' (give it to the shop owner for the first PIN). Now create the two web app deployments (see SETUP.md).';
+  Logger.log(msg);
+  return msg;
+}
+
+// Run from the editor when the owner forgot the PIN (or to get a new setup code): removes the PIN,
+// logs out every session and shows a new one-time setup code in the Execution log.
+function resetOwnerPin() {
+  const props = PropertiesService.getScriptProperties();
+  ['PIN_HASH', 'PIN_SALT'].forEach(k => props.deleteProperty(k));
+  props.setProperties({ SESS: Utilities.getUuid(), SETUP_CODE: code_() });
+  const msg = 'PIN removed. New owner setup code: ' + props.getProperty('SETUP_CODE') + '  Open your website address ending in /#owner, enter this code and choose a new PIN.';
+  Logger.log(msg);
+  return msg;
+}
+
+// Run once from the editor after filling CLIENT.googleClientId at the top (it asks Google for one extra permission:
+// "connect to an external service", used only to check Google sign-in with oauth2.googleapis.com).
+function checkGoogleSignIn() {
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=test', { muteHttpExceptions: true });
+  const msg = 'Google sign-in check reachable (' + r.getResponseCode() + '). Client ID: ' + (CLIENT.googleClientId || 'NOT SET (website owner login is off)') + '. Owner Google account: ' + (CLIENT.googleAccount || 'NOT SET');
+  Logger.log(msg);
+  return msg;
+}
+
+// 10-character one-time code, letters and numbers that are easy to read (no 0/O, 1/I/L)
+function code_() {
+  const A = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+  let c = ''; for (let i = 0; i < 10; i++) c += A[((b[i] % 256) + 256) % 256 % A.length];
+  return c;
+}
+
+// fixed-window counters in the script cache: "count|start time"
+function cnt_(cache, k) { return Number(String(cache.get(k) || '0').split('|')[0]) || 0; }
+function win_(cache, k, secs) {
+  const now = Date.now(), v = String(cache.get(k) || '').split('|'), n = Number(v[0]) || 0, t0 = Number(v[1]) || now;
+  cache.put(k, (n + 1) + '|' + t0, Math.max(1, Math.round(secs - (now - t0) / 1000)));
 }
 
 // The page cannot be shown inside another website (protects against click-jacking).
@@ -41,15 +83,54 @@ function doGet() {
 }
 
 // sugamseva.com calls the customer link as a web API (no Google sign-in involved, so no
-// multi-account problems and no Google bar). Only customer functions are allowed here;
-// owner tools stay on the owner link.
+// multi-account problems and no Google bar).
+// Owner tools also work here (the shop's website, address ending in /#owner), so the owner does not depend on
+// which Google accounts the browser is signed in to. On the website the owner needs BOTH:
+//   1. "Sign in with Google" as exactly CLIENT.googleAccount (Google's account chooser, checked here with Google), and
+//   2. the PIN, with stricter limits:
+//   - the first PIN needs the one-time setup code (from setup or resetOwnerPin in the editor)
+//   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
+//     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
+//   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
-  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel'];
+  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel',
+  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
+  'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
+  'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
+  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel'];
+let API_CTX_ = false;   // true while answering a call from the shop's website
+let API_G_ = '';       // Google sign-in ID token sent by the website with owner calls
+let API_GU_ = null;    // its verified email (only CLIENT.googleAccount is accepted)
+// Website owner login step 1: "Sign in with Google". The token is checked with Google and must be for this site's
+// sign-in client ID and for exactly the shop's Google account. Step 2 is the PIN (below).
+function gUser_() {
+  if (API_GU_ !== null) return API_GU_;
+  API_GU_ = '';
+  const cid = String(CLIENT.googleClientId || ''), want = String(CLIENT.googleAccount || '').toLowerCase();
+  if (!cid || !want || !API_G_ || API_G_.length > 4096) return '';
+  const cache = CacheService.getScriptCache(), key = 'gid:' + sha_(API_G_);
+  const hit = cache.get(key);
+  if (hit) return (API_GU_ = hit);
+  let t;
+  try {
+    const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(API_G_), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return '';
+    t = JSON.parse(r.getContentText());
+  } catch (e) { return ''; }
+  const left = Number(t.exp) - Date.now() / 1000;
+  if (t.aud !== cid || !/^(https:\/\/)?accounts\.google\.com$/.test(t.iss) || String(t.email_verified) !== 'true' || !(left > 30)) return '';
+  if (String(t.email || '').toLowerCase() !== want) throw new Error('GWRONG');
+  API_GU_ = want;
+  cache.put(key, want, Math.min(Math.floor(left), 21600));
+  return want;
+}
 function doPost(e) {
   let out;
   try {
     const q = JSON.parse(e.postData.contents);
     if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
+    API_CTX_ = true;
+    API_G_ = typeof q.g === 'string' ? q.g : '';
     out = { v: run_(q.fn, Array.isArray(q.a) ? q.a : []) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
@@ -117,16 +198,26 @@ function gdb_() {
     hash: s => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''),
     now: () => Date.now(),
     // 5 wrong owner PINs lock owner login for 15 minutes
-    locked: () => Number(cache.get('pinFails') || 0) >= 5,
-    fail: () => cache.put('pinFails', String(Number(cache.get('pinFails') || 0) + 1), 900),
-    okLogin: () => cache.remove('pinFails'),
-    isOwner: () => { const a = Session.getActiveUser().getEmail(); return !!a && a === Session.getEffectiveUser().getEmail(); },
+    // wrong PIN / setup code limits. Website: 5 per 15 minutes and 10 per 6 hours. Google owner link: 5 per 15 minutes, counted separately.
+    locked: () => API_CTX_ ? (cnt_(cache, 'apiPin15') >= 5 || cnt_(cache, 'apiPin6h') >= 10) : Number(cache.get('pinFails') || 0) >= 5,
+    fail: () => {
+      if (!API_CTX_) return cache.put('pinFails', String(Number(cache.get('pinFails') || 0) + 1), 900);
+      win_(cache, 'apiPin15', 900); win_(cache, 'apiPin6h', 21600);
+      if (cnt_(cache, 'apiPin6h') === 10) try { MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'Owner login on your website is locked for 6 hours', body: 'There were 10 wrong owner PIN or setup code tries on your website in 6 hours, so website owner login is locked for 6 hours.\n\nIf this was not you, someone may be guessing your PIN. You can still use the private Google owner link. After the lock ends, consider changing your PIN in Settings.', name: CLIENT.shop.name + ' website' }); } catch (e) {}
+    },
+    okLogin: () => { if (API_CTX_) cache.remove('apiPin15'); else cache.remove('pinFails'); },
+    // first PIN on the website needs the one-time setup code; not used on the Google owner link
+    setupOk: API_CTX_ ? (c => { const want = props.getProperty('SETUP_CODE'); return !!want && String(c).replace(/[\s-]/g, '').toUpperCase() === want; }) : undefined,
+    setupDone: () => props.deleteProperty('SETUP_CODE'),
+    // Owner = the Google account that owns this script, and only CLIENT.googleAccount
+    isOwner: () => { if (API_CTX_) return !!gUser_();   // website: signed in with Google as the shop account (then the PIN)
+      const a = Session.getActiveUser().getEmail(); const want = String(CLIENT.googleAccount || '').toLowerCase(); return !!a && a === Session.getEffectiveUser().getEmail() && (!want || a.toLowerCase() === want); },
     hasPin: () => !!props.getProperty('PIN_HASH'),
     checkPin: p => { const salt = props.getProperty('PIN_SALT'), h = props.getProperty('PIN_HASH'); return !!h && sha_(salt + ':' + p) === h; },
     setPin: p => { const salt = Utilities.getUuid(); props.setProperties({ PIN_SALT: salt, PIN_HASH: sha_(salt + ':' + p), SESS: Utilities.getUuid() }); cache.remove('pinFails'); },
     // Login sessions: random token, tied to the signed-in Google account, ends after 15 minutes without use
-    newToken: () => { const t = Utilities.getUuid(); cache.put('tok:' + t, sess() + '|' + Session.getActiveUser().getEmail(), 900); return t; },
-    useToken: (t, peek) => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + Session.getActiveUser().getEmail()) return false; if (!peek) cache.put('tok:' + t, v, 900); return true; },
+    newToken: () => { const t = Utilities.getUuid(); cache.put('tok:' + t, sess() + '|' + who_(), 900); return t; },
+    useToken: (t, peek) => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + who_()) return false; if (!peek) cache.put('tok:' + t, v, 900); return true; },
     dropToken: t => { if (t) cache.remove('tok:' + t); },
     // Chats: sheet "Chats" in the same private spreadsheet (made the first time a visitor starts a chat)
     chatGet: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 6).getValue()) : null; },
@@ -156,7 +247,7 @@ function gdb_() {
     mailTo: () => Session.getEffectiveUser().getEmail(),
     notify: (subject, body) => MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website' }),
     // Owner activity log: sheet "Owner log" in the same private spreadsheet
-    audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(Session.getActiveUser().getEmail() || '(not signed in)'), safe(String(what))]); },
+    audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(API_CTX_ ? 'website: ' + (API_GU_ || '?') : (Session.getActiveUser().getEmail() || '(not signed in)')), safe(String(what))]); },
     auditList: () => { const sh = ss.getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
   };
 }
@@ -169,6 +260,8 @@ function testEmail() {
   return 'Test email sent to ' + to;
 }
 
+// who a login token belongs to: the verified Google account on the website, the signed-in account on the Google owner link
+function who_() { return API_CTX_ ? 'web:' + gUser_() : Session.getActiveUser().getEmail(); }
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
 function run_(fn, args) {

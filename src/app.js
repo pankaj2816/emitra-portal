@@ -3,6 +3,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DEMO = !!window.MOCK;
 const API = window.API_URL || '';   // sugamseva.com: talks to the Apps Script customer link as a plain web API (works whatever Google accounts the visitor is signed in to)
+// Website owner login (sugamseva.com/#owner): Google sign-in client ID and the shop Gmail, set by build.py from apps-script/Code.gs (CLIENT)
+const BRAND = { gcid: (window.BRAND && window.BRAND.gcid) || '', gacct: (window.BRAND && window.BRAND.gacct) || '' };
 // The demo (demo.html) and the real site share this browser storage on sugamseva.com, so demo data uses its own keys.
 const KP = DEMO ? 'demo-' : '';
 const UKEY = KP + 'mcc-emitra-ui2';
@@ -23,13 +25,15 @@ let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classLi
 
 /* ---------- server calls ---------- */
 const ERR = {
-  PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
+  PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: API ? ['Please sign in with the shop\'s Google account again.', 'कृपया दुकान के Google खाते से फिर से साइन इन करें।'] : ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
   NOTFOUND: ['No request found. Check the request ID, mobile number and 6-digit code.', 'आवेदन नहीं मिला। आवेदन संख्या, मोबाइल नंबर और 6 अंकों का कोड जाँचें।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
   BIG: ['File too large.', 'फ़ाइल बहुत बड़ी है।'], STATE: ['This request has changed. Refreshing.', 'आवेदन बदल गया है। फिर से लोड हो रहा है।'],
   FULL: ['Demo storage is full in this browser. Use Owner > Settings > Reset demo.', 'इस ब्राउज़र में डेमो स्टोरेज भर गया।'],
-  PINFMT: ['PIN must be 6 to 32 characters (letters, numbers or symbols, no spaces).', 'PIN 6 से 32 अक्षरों का होना चाहिए (अक्षर, अंक या चिह्न, बिना स्पेस)।'], CURPIN: ['Current PIN is wrong. PIN not changed.', 'मौजूदा PIN गलत है। PIN नहीं बदला।'],
+  GWRONG: ['This is not the shop\'s Google account. Please sign in with the shop\'s Google account.', 'यह दुकान का Google खाता नहीं है। कृपया दुकान के Google खाते से साइन इन करें।'],
+  CODE: ['Wrong setup code. Ask your website developer for the code.', 'सेटअप कोड गलत है। वेबसाइट बनाने वाले से कोड लें।'],
+  PINFMT: ['PIN must be 8 to 32 characters (letters, numbers or symbols, no spaces).', 'PIN 8 से 32 अक्षरों का होना चाहिए (अक्षर, अंक या चिह्न, बिना स्पेस)।'], CURPIN: ['Current PIN is wrong. PIN not changed.', 'मौजूदा PIN गलत है। PIN नहीं बदला।'],
   TRIES: ['Too many wrong tries for this request. Please wait an hour or contact the shop.', 'इस आवेदन के लिए बहुत बार गलत जानकारी डाली गई। एक घंटे बाद कोशिश करें या दुकान से संपर्क करें।'],
   FILE: ['Only photos (JPG, PNG) or PDF files can be uploaded.', 'केवल फोटो (JPG, PNG) या PDF फ़ाइल ही अपलोड हो सकती है।'],
   SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
@@ -52,11 +56,12 @@ const ERR = {
   NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
+let GID = '';   // website owner login step 1: Google sign-in ID token, sent with owner calls only
 const call = (fn, ...a) => new Promise((res, rej) => {
   busy++; $('#busy').classList.add('on');
   const done = () => { if (--busy <= 0) { busy = 0; $('#busy').classList.remove('on'); } };
   const ok = v => { done(); res(v); }, bad = e => { done(); rej(e); };
-  if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a }), credentials: 'omit', redirect: 'follow' })
+  if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a, g: GID && /^owner/.test(fn) ? GID : undefined }), credentials: 'omit', redirect: 'follow' })
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
     .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null)).catch(bad);
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
@@ -154,7 +159,7 @@ function top() {
   const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
   $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'S')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
-  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
+  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
@@ -333,9 +338,22 @@ function ackHtml(r) {
 function vLogin() {
   const st = ui.ost || { isOwner: true, hasPin: true };
   const box = inner => `<section class="band"><div class="wrap" style="max-width:440px"><div class="card logincard"><span class="sico lg">${ic('lock')}</span>${inner}</div></div></section>`;
+  if (!st.isOwner && API && BRAND.gcid) { setTimeout(gsi, 0); return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p class="muted small">${L('Step 1 of 2: sign in with the shop\'s Google account' + (BRAND.gacct ? ' (' + esc(BRAND.gacct) + ')' : '') + '. You can pick it even if other Google accounts are signed in. Step 2: your PIN.', 'चरण 1/2: दुकान के Google खाते से साइन इन करें' + (BRAND.gacct ? ' (' + esc(BRAND.gacct) + ')' : '') + '। दूसरे Google खाते लॉगिन हों तब भी आप इसे चुन सकते हैं। चरण 2: आपका PIN।')}</p><div id="gbtn" style="display:flex;justify-content:center;min-height:44px;margin:14px 0"></div><p class="muted small">${L('Only that one Google account can open owner tools, and only with the PIN.', 'केवल वही Google खाता, PIN के साथ, संचालक टूल खोल सकता है।')}</p>`); }
+  if (!st.isOwner && API) return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p>${L('Owner login on this website is not switched on yet. Please use the private owner link, or ask your website developer.', 'इस वेबसाइट पर संचालक लॉगिन अभी चालू नहीं है। निजी संचालक लिंक इस्तेमाल करें या वेबसाइट बनाने वाले से पूछें।')}</p>`);
   if (!st.isOwner) return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><p>${L('For safety, owner tools open only from the private owner link, while signed in to the shop\'s Google account. Nobody else can open them, even if they know the PIN.', 'सुरक्षा के लिए संचालक टूल केवल निजी संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर खुलते हैं। PIN पता होने पर भी कोई और इन्हें नहीं खोल सकता।')}</p>`);
-  if (!st.hasPin) return box(`<h2>${L('Set your owner PIN', 'अपना संचालक PIN बनाएँ')}</h2><p class="muted small">${L('First time only. 6 to 32 characters: letters, numbers or symbols. It is stored in coded (hashed) form and is never shown to anyone.', 'केवल पहली बार। 6 से 32 अक्षर: अक्षर, अंक या चिह्न। यह कोड (hash) के रूप में रखा जाता है और किसी को नहीं दिखता।')}</p><label for="np1">${L('New PIN', 'नया PIN')}</label><input id="np1" type="password" autocomplete="new-password"><label for="np2">${L('Type it again', 'फिर से लिखें')}</label><input id="np2" type="password" autocomplete="new-password"><p></p><button class="pri big" data-act="setPin" style="width:100%">${L('Save PIN', 'PIN सेव करें')}</button>`);
+  if (!st.hasPin) return box(`<h2>${L('Set your owner PIN', 'अपना संचालक PIN बनाएँ')}</h2><p class="muted small">${L('First time only. 8 to 32 characters: letters, numbers or symbols. It is stored in coded (hashed) form and is never shown to anyone.', 'केवल पहली बार। 8 से 32 अक्षर: अक्षर, अंक या चिह्न। यह कोड (hash) के रूप में रखा जाता है और किसी को नहीं दिखता।')}</p>${st.needCode ? `<label for="scode">${L('Setup code (from your website developer)', 'सेटअप कोड (वेबसाइट बनाने वाले से)')}</label><input id="scode" autocomplete="off" autocapitalize="characters">` : ''}<label for="np1">${L('New PIN', 'नया PIN')}</label><input id="np1" type="password" autocomplete="new-password"><label for="np2">${L('Type it again', 'फिर से लिखें')}</label><input id="np2" type="password" autocomplete="new-password"><p></p><button class="pri big" data-act="setPin" style="width:100%">${L('Save PIN', 'PIN सेव करें')}</button>`);
   return box(`<h2>${L('Owner login', 'संचालक लॉगिन')}</h2><label for="pin">PIN</label><input id="pin" type="password" autocomplete="off" class="pinin">${DEMO ? `<p class="muted small" style="margin-top:6px">${L('Demo PIN is 123456.', 'डेमो PIN 123456 है।')}</p>` : ''}<p></p><button class="pri big" data-act="login" style="width:100%">${L('Open dashboard', 'डैशबोर्ड खोलें')}</button><p class="muted small" style="margin-top:12px">${L('You will be logged out after 15 minutes without use.', '15 मिनट इस्तेमाल न होने पर अपने आप लॉग आउट हो जाएगा।')}</p>`);
+}
+// "Sign in with Google" button (Google's account chooser): works whatever other Google accounts are signed in
+let gsiLoad = null;
+function gsi() {
+  const el = $('#gbtn'); if (!el) return;
+  gsiLoad = gsiLoad || new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = res; sc.onerror = () => { gsiLoad = null; rej(new Error('NET')); }; document.head.appendChild(sc); });
+  gsiLoad.then(() => {
+    google.accounts.id.initialize({ client_id: BRAND.gcid, login_hint: BRAND.gacct || undefined, auto_select: false, cancel_on_tap_outside: true, ux_mode: 'popup', use_fedcm_for_button: true,
+      callback: async r => { GID = r && r.credential || ''; try { ui.ost = await call('ownerStatus'); if (!ui.ost.isOwner) { GID = ''; toast(L('Google sign-in did not work. Please try again.', 'Google साइन इन नहीं हुआ। फिर से कोशिश करें।')); } } catch (e) { GID = ''; fail(e); } render(); } });
+    const box = $('#gbtn'); if (box) { box.innerHTML = ''; google.accounts.id.renderButton(box, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: ui.lang === 'hi' ? 'hi' : 'en' }); }
+  }).catch(() => toast(L('Could not load Google sign-in. Check the internet and reload.', 'Google साइन इन लोड नहीं हुआ। इंटरनेट जाँचें और पेज फिर खोलें।')));
 }
 const onav = () => '';
 // which bucket a request is in, from the owner's point of view
@@ -519,11 +537,11 @@ const mob = v => { const d = String(v || '').replace(/\D/g, ''); return d.length
 const rid = v => { const x = String(v || '').toUpperCase().replace(/[\s_]/g, ''); const m = x.match(/^(?:MC-?)?(\d+)$/); return m ? 'MC-' + m[1] : x; };
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 const loadOwner = async () => { const [list, cfg, chats, visits] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin), call('ownerVisits', ui.pin)]); O = { list, cfg, chats, visits }; };
-const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') ui.ost = { isOwner: false, hasPin: true }; render(); } return k; };
+const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') { GID = ''; ui.ost = { isOwner: false, hasPin: true }; } render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
-  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { fail(e); } } go(a === 'owner' ? 'reqs' : 'home'); },
-  setPin: async () => { const a = val('np1'); if (!/^\S{6,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
+  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
+  setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
   svc: a => { if (pendFor !== a) pending = {}; pendFor = a; go('service', { svc: a }); },
@@ -576,7 +594,7 @@ const A = {
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
+  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}).then(() => { if (API) GID = ''; }); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'chats') { O.chats = await call('ownerChats', ui.pin); if (OC) OC = await call('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await call('ownerLog', ui.pin); if (a === 'visits') O.visits = await call('ownerVisits', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
   filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
@@ -617,7 +635,7 @@ const A = {
   cancelUp: () => { ui.editUp = null; render(); },
   delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
-    const np = val('gpin'), cp = val('gcur'); if (np && !/^\S{6,32}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
+    const np = val('gpin'), cp = val('gcur'); if (np && !/^\S{8,32}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
     const hours = { on: !!($('#hon') && $('#hon').checked), open: val('hopen'), close: val('hclose'), days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => Number(x.dataset.day)), msg: val('hmsg') };
     const visits = { on: !!($('#von') && $('#von').checked), slot: val('vslot'), per: val('vper'), ahead: val('vahead') };
     if ((hours.on || visits.on) && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
@@ -968,6 +986,8 @@ Object.assign(A, {
   // sugamseva.com: show the page at once from the last saved copy of services/notices (or the copy built into the page),
   // then fetch the latest from Google in the background and update the page if anything changed.
   const PKEY = 'ss-pub';
+  const OWN = location.hash === '#owner';   // sugamseva.com/#owner opens the owner login
+  if (OWN) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   let shown = '';
   if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); render(); if (HIST && location.hash) fromHash(); } } catch (e) { shown = ''; } }
   try {
@@ -979,6 +999,7 @@ Object.assign(A, {
     top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not connect', 'कनेक्ट नहीं हो सका')}</h2><p>${L('Please check your internet connection and try again.', 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।')}</p><button class="pri" data-act="reloadPage">${L('Try again', 'फिर से कोशिश करें')}</button></div></div></section>`;
     return;
   }
+  if (OWN) { A.role('owner'); return; }
   if (!shown && HIST && location.hash) fromHash();
 })();
 }
