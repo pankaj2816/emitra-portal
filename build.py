@@ -11,9 +11,15 @@ demo=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n
 open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
 API='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
 pub0=r('src/pub-snapshot.json').strip().replace('</','<\\/')  # services/notices copy shown on first visit until the live copy arrives
-site=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',app)
+import re,json
+# website owner login (sugamseva.com/#owner): Google sign-in client ID and shop Gmail come from CLIENT in apps-script/Code.gs (one place to edit)
+cl=r('apps-script/Code.gs')
+gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
+gcid,gacct=gv('googleClientId'),gv('googleAccount')
+brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
+site=shell.replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
 open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shell.replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)
-print('built')
+print('built'+('' if gcid else ' (website owner login off: googleClientId empty in apps-script/Code.gs)'))
