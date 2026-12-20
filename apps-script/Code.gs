@@ -12,7 +12,7 @@
 // Website owner login (sugamseva.com/#owner): "Sign in with Google" must be exactly this shop Gmail, then the PIN.
 // googleClientId comes from the shop's Google Cloud project (Clients > Web application). It is public, not a secret.
 // While it is empty, owner login on the website stays off and only the private Google owner link works.
-const CLIENT = { googleAccount: 'contactsugamseva@gmail.com', googleClientId: '', shop: { name: 'Sugam Seva' }, idPrefix: 'MC' };
+const CLIENT = { googleAccount: 'contactsugamseva@gmail.com', googleClientId: '432565090389-r7uur4loc0f2nlko05bjaibm0kncmft7.apps.googleusercontent.com', shop: { name: 'Sugam Seva' }, idPrefix: 'MC' };
 
 // Run this once from the editor (select "setup" and press Run).
 function setup() {
