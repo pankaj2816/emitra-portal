@@ -94,7 +94,7 @@ function doGet() {
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel',
-  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
+  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel'];
@@ -306,6 +306,7 @@ function ownerPing(t) { return run_('ownerPing', [t]); }
 function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(t) { return run_('ownerList', [t]); }
 function ownerBoot(t) { return run_('ownerBoot', [t]); }
+function ownerFiles(t, id) { return run_('ownerFiles', [t, id]); }
 function ownerPoll(t, w) { return run_('ownerPoll', [t, w]); }
 function ownerCfg(t) { return run_('ownerCfg', [t]); }
 function ownerGet(t, id) { return run_('ownerGet', [t, id]); }
