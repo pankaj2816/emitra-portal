@@ -641,7 +641,7 @@ function lastDates() {
 }
 function appCard() {
   if (!showApp()) return '';
-  return `<div class="appcard">${ic('app')}<div><b>${L('Use this website like an app', 'इस वेबसाइट को ऐप की तरह इस्तेमाल करें')}</b><small>${L('Add it to your phone home screen and open it in one tap.', 'इसे फ़ोन की होम स्क्रीन पर जोड़ें और एक टैप में खोलें।')}</small></div><div class="row"><button class="sm pri" data-act="install">${L('Add to phone', 'फ़ोन में जोड़ें')}</button><button class="sm quiet" data-act="appNo" aria-label="${L('Hide', 'छिपाएँ')}">✕</button></div></div>`;
+  return `<div class="appcard">${ic('app')}<div><b>${L('Use this website like an app', 'इस वेबसाइट को ऐप की तरह इस्तेमाल करें')}</b><small>${isIOS() ? L('In Safari, tap Share, then "Add to Home Screen".', 'Safari में शेयर बटन दबाएँ, फिर "Add to Home Screen" चुनें।') : L('Add it to your phone home screen and open it in one tap.', 'इसे फ़ोन की होम स्क्रीन पर जोड़ें और एक टैप में खोलें।')}</small></div><div class="row">${isIOS() ? `<button class="sm" data-act="install">${L('How?', 'कैसे?')}</button>` : `<button class="sm pri" data-act="install">${L('Add to phone', 'फ़ोन में जोड़ें')}</button>`}<button class="sm quiet" data-act="appNo" aria-label="${L('Hide', 'छिपाएँ')}">✕</button></div></div>`;
 }
 function vHome() {
   const ups = P.updates.slice(0, 3);
@@ -908,9 +908,7 @@ function vSettings() {
   ${sec('cal', L('Visit booking', 'विज़िट बुकिंग'), L('Customers pick a time to come to the shop, inside your shop hours. You see bookings under Visits.', 'ग्राहक दुकान के समय में आने का समय चुनते हैं। बुकिंग विज़िट में दिखती हैं।'), `
   <label class="chk"><input type="checkbox" id="von" ${vs.on ? 'checked' : ''}><span>${L('Let customers book a visit', 'ग्राहकों को विज़िट बुक करने दें')}</span></label>
   <div class="three">${sel('vslot', L('Each visit', 'हर विज़िट'), [[15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hour']], vs.slot)}${sel('vper', L('People at a time', 'एक समय में लोग'), [1, 2, 3, 4, 5, 6, 8, 10].map(n => [n, String(n)]), vs.per)}${sel('vahead', L('Book up to', 'कितने दिन आगे'), [[3, L('3 days', '3 दिन')], [7, L('7 days', '7 दिन')], [14, L('14 days', '14 दिन')], [30, L('30 days', '30 दिन')]], vs.ahead)}</div>`)}
-  ${(API || DEMO) ? sec('app', L('Owner app and notifications', 'संचालक ऐप और सूचनाएँ'), '', `
-  <p class="muted small">${L('Put the owner page on your phone home screen. It opens straight to this login and shows a notification for every new request and chat message while it is open or running in the background. For alerts when the phone is locked or the app is closed, keep the email alerts below on: the Gmail app notifies you at once.', 'संचालक पेज को फ़ोन की होम स्क्रीन पर जोड़ें। यह सीधे इसी लॉगिन पर खुलेगा और खुला या बैकग्राउंड में होने पर हर नए आवेदन और चैट संदेश की सूचना दिखाएगा। फ़ोन लॉक या ऐप बंद होने पर अलर्ट के लिए नीचे ईमेल अलर्ट चालू रखें: Gmail ऐप तुरंत सूचना देता है।')}</p>
-  <div class="row"><button class="sm pri" data-act="install">${L('Add owner app to phone', 'संचालक ऐप फ़ोन में जोड़ें')}</button>${canNotify() ? (Notification.permission === 'granted' && localStorage.getItem(KP + 'ss-notify') !== 'off' ? `<span class="ok">✓ ${L('Notifications on', 'सूचनाएँ चालू')}</span><button class="sm" data-act="notifyOff">${L('Turn off', 'बंद करें')}</button>` : Notification.permission === 'denied' ? `<span class="muted small">${L('Notifications are blocked for this site. Allow them in the browser\'s site settings.', 'इस साइट के लिए सूचनाएँ बंद हैं। ब्राउज़र की साइट सेटिंग में अनुमति दें।')}</span>` : `<button class="sm" data-act="notifyOn">${L('Turn on notifications', 'सूचनाएँ चालू करें')}</button>`) : `<span class="muted small">${L('This browser cannot show notifications.', 'यह ब्राउज़र सूचनाएँ नहीं दिखा सकता।')}</span>`}</div>`) : ''}
+  ${(API || DEMO) ? sec('app', L('Owner app and phone alerts', 'संचालक ऐप और फ़ोन अलर्ट'), '', ownerAppSec()) : ''}
   ${sec('chat', L('Chat and email alerts', 'चैट और ईमेल अलर्ट'), '', `
   <label class="chk"><input type="checkbox" id="gmail" ${sh.chatEmail !== false ? 'checked' : ''}><span>${L('Email me about new requests, payments, chat messages and visit bookings', 'नए आवेदन, भुगतान, चैट संदेश और विज़िट बुकिंग पर मुझे ईमेल भेजें')}</span></label>
   <p class="muted small">${L('Goes to', 'ईमेल जाएगा')}: ${esc(O.cfg.mailTo || L('the shop Google account', 'दुकान का Google खाता'))}. ${L('At most one email per chat every 30 minutes.', 'हर चैट के लिए 30 मिनट में ज़्यादा से ज़्यादा एक ईमेल।')}</p>
@@ -1086,7 +1084,7 @@ const A = {
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => {
     const have = !!O && (a === 'reqs' ? !!O.list : a === 'chats' ? !!O.chats : a === 'settings' ? !!O.log : a === 'visits' ? !!O.visits : true);
-    const load = async c => { if (a === 'reqs') await loadOwner(c === qcall); if (a === 'chats') { O.chats = await c('ownerChats', ui.pin); if (OC) OC = await c('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await c('ownerLog', ui.pin); if (a === 'visits') O.visits = await c('ownerVisits', ui.pin); };
+    const load = async c => { if (a === 'reqs') await loadOwner(c === qcall); if (a === 'chats') { O.chats = await c('ownerChats', ui.pin); if (OC) OC = await c('ownerChat', ui.pin, OC.id); } if (a === 'settings') { O.log = await c('ownerLog', ui.pin); pushState(); } if (a === 'visits') O.visits = await c('ownerVisits', ui.pin); };
     if (!have) { try { await load(call); } catch (e) { return ownerErr(e); } return go(a); }
     go(a);   // show the saved copy at once, then bring it up to date
     try { const before = JSON.stringify([O.list, O.chats, O.log, O.visits, OC]); await load(qcall); if (ui.view === a && before !== JSON.stringify([O.list, O.chats, O.log, O.visits, OC])) { if (a === 'chats') paintOwnerChats(); else renderKeep(); top(); } } catch (e) { ownerErr(e); }
@@ -1470,6 +1468,37 @@ function datesCard() {
 }
 
 /* ---------- phone app icon ---------- */
+/* Owner settings: install the owner app and turn on phone alerts.
+   Phone alerts (website only): the phone registers with its push service (Google on Android, Apple on iPhone); the shop's
+   Google script then wakes the phone for every new request, payment and chat, even when the app is closed. */
+function ownerAppSec() {
+  const ios = isIOS(), app = isStandalone(), ps = pushOk(), on = ps && ui.push === 'on', perm = canNotify() ? Notification.permission : '';
+  const iosSteps = `<ol class="howto"><li>${L('Open this page in Safari (not Chrome).', 'यह पेज Safari में खोलें (Chrome में नहीं)।')}</li><li>${L('Tap the Share button (square with an arrow), then "Add to Home Screen", then Add.', 'शेयर बटन (तीर वाला चौकोर) दबाएँ, फिर "Add to Home Screen", फिर Add।')}</li><li>${L('Open the new icon on your home screen, log in, come back here and turn on alerts.', 'होम स्क्रीन पर नया आइकन खोलें, लॉगिन करें, यहाँ आकर अलर्ट चालू करें।')}</li></ol><p class="muted small">${L('Needs iOS 16.4 or newer.', 'iOS 16.4 या नया चाहिए।')}</p>`;
+  let alerts;
+  if (perm === 'denied') alerts = `<span class="muted small">${L('Notifications are blocked for this site. Allow them in the phone or browser settings for this site, then come back.', 'इस साइट के लिए सूचनाएँ बंद हैं। फ़ोन या ब्राउज़र की सेटिंग में अनुमति दें, फिर वापस आएँ।')}</span>`;
+  else if (on) alerts = `<span class="ok">✓ ${L('Alerts on for this phone, also when the app is closed', 'इस फ़ोन पर अलर्ट चालू, ऐप बंद होने पर भी')}</span><button class="sm" data-act="pushTest">${L('Send a test', 'टेस्ट भेजें')}</button><button class="sm" data-act="notifyOff">${L('Turn off', 'बंद करें')}</button>`;
+  else if (ps) alerts = `<button class="sm pri" data-act="notifyOn">${L('Turn on phone alerts', 'फ़ोन अलर्ट चालू करें')}</button>`;
+  else if (canNotify()) alerts = perm === 'granted' && localStorage.getItem(KP + 'ss-notify') !== 'off' ? `<span class="ok">✓ ${L('Notifications on while the app is open', 'ऐप खुला होने पर सूचनाएँ चालू')}</span><button class="sm" data-act="notifyOff">${L('Turn off', 'बंद करें')}</button>` : `<button class="sm" data-act="notifyOn">${L('Turn on notifications', 'सूचनाएँ चालू करें')}</button>`;
+  else alerts = `<span class="muted small">${L('This browser cannot show notifications.', 'यह ब्राउज़र सूचनाएँ नहीं दिखा सकता।')}</span>`;
+  return `<p class="muted small">${L('Put the owner page on your phone home screen. It opens straight to this login. Turn on phone alerts to get a notification for every new request, payment screenshot and chat message, even when the app is closed or the phone is locked.', 'संचालक पेज को फ़ोन की होम स्क्रीन पर जोड़ें। यह सीधे इसी लॉगिन पर खुलेगा। फ़ोन अलर्ट चालू करें: हर नए आवेदन, भुगतान स्क्रीनशॉट और चैट संदेश की सूचना मिलेगी, ऐप बंद या फ़ोन लॉक होने पर भी।')}</p>
+  ${ios && !app && API ? iosSteps : `<div class="row">${app ? '' : `<button class="sm${ios ? '' : ' pri'}" data-act="install">${L('Add owner app to phone', 'संचालक ऐप फ़ोन में जोड़ें')}</button>`}${alerts}</div>`}
+  ${ps && ui.pushN > (on ? 1 : 0) ? `<p class="muted small">${L('Phones with alerts on', 'अलर्ट वाले फ़ोन')}: <b>${ui.pushN}</b> <button class="sm quiet" data-act="pushAllOff">${L('Turn off on every phone', 'सभी फ़ोन पर बंद करें')}</button></p>` : ''}
+  <p class="muted small">${L('Email alerts (below) keep working too.', 'ईमेल अलर्ट (नीचे) भी चालू रहेंगे।')}</p>`;
+}
+const pushOk = () => !!API && 'serviceWorker' in navigator && 'PushManager' in window && canNotify();
+const PUSHC = 'ss-push';   // the service worker reads this: where to ask what is new, and this phone's secret key
+const pushCfg = async () => { try { const r = await (await caches.open(PUSHC)).match('cfg'); return r ? await r.json() : null; } catch (e) { return null; } };
+const setPushCfg = async v => { try { const c = await caches.open(PUSHC); if (v) await c.put('cfg', new Response(JSON.stringify(v))); else await c.delete('cfg'); } catch (e) {} try { if (v) localStorage.setItem(KP + 'ss-push', '1'); else localStorage.removeItem(KP + 'ss-push'); } catch (e) {} };
+const u8 = b => { const s = atob(b.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+// is this phone getting alerts? (asks the phone, then the server for the number of phones)
+const pushState = async () => {
+  if (!pushOk() || !ui.pin) return;
+  let on = false;
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); const c = await pushCfg(); on = !!(sub && c && c.ep === sub.endpoint && Notification.permission === 'granted'); } catch (e) {}
+  let n = ui.pushN; try { n = (await qcall('ownerPush', ui.pin, 'key')).n; } catch (e) {}
+  const was = ui.push + '|' + ui.pushN; ui.push = on ? 'on' : 'off'; ui.pushN = n || 0;
+  if (was !== ui.push + '|' + ui.pushN && ui.view === 'settings') renderKeep();
+};
 let installEvt = null;
 /* Owner app: on the owner page the "Add to phone" app opens straight to the owner login (its own icon and name),
    and it can show phone notifications for new requests and chat messages while it is open or in the background. */
@@ -1477,6 +1506,7 @@ const ownerApp = on => { const l = document.querySelector('link[rel="manifest"]'
 const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
 const notifyOwner = (title, body, tag) => {
   if (!canNotify() || Notification.permission !== 'granted' || localStorage.getItem(KP + 'ss-notify') === 'off') return;
+  if (localStorage.getItem(KP + 'ss-push') === '1') return;   // phone alerts are on: the push alert shows it (no double buzz)
   if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // the owner is looking at the page: the pop-up message is enough
   navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
 };
@@ -1526,8 +1556,36 @@ Object.assign(A, {
       : [L('Open this website in Chrome.', 'यह वेबसाइट Chrome में खोलें।'), L('Tap the menu ⋮ at the top right.', 'ऊपर दाईं ओर मेन्यू ⋮ दबाएँ।'), L('Choose "Add to Home screen" or "Install app", then Add.', '"Add to Home screen" या "Install app" चुनें, फिर Add दबाएँ।')];
     openModal(L('Add to your phone', 'फ़ोन में जोड़ें'), `<ol class="howto">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${L('The icon opens this website directly. Nothing extra is downloaded.', 'आइकन से यह वेबसाइट सीधे खुलेगी। कुछ अलग डाउनलोड नहीं होता।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
   },
-  notifyOn: async () => { if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: 'icon-192.png' })); } } catch (e) {} render(); },
-  notifyOff: () => { try { localStorage.setItem(KP + 'ss-notify', 'off'); } catch (e) {} render(); },
+  notifyOn: async (a, b) => {
+    if (pushOk()) {
+      if (b) b.disabled = true;
+      try {
+        if (await Notification.requestPermission() !== 'granted') return render();
+        const reg = await navigator.serviceWorker.ready;
+        const { pub } = await call('ownerPush', ui.pin, 'key');
+        const old = await reg.pushManager.getSubscription(); if (old) await old.unsubscribe().catch(() => {});
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(pub) });
+        const r = await call('ownerPush', ui.pin, 'add', sub.endpoint);
+        await setPushCfg({ api: API, k: r.k, ep: sub.endpoint, since: Date.now(), name: (P && P.shop && P.shop.name) || '' });
+        localStorage.removeItem(KP + 'ss-notify'); ui.push = 'on'; ui.pushN = r.n;
+        toast(L('Phone alerts are on', 'फ़ोन अलर्ट चालू हो गए'));
+      } catch (e) { if (e && /^[A-Z]{2,12}$/.test(e.message)) ownerErr(e); else toast(L('Could not turn on alerts on this phone. Try again from the app on your home screen.', 'इस फ़ोन पर अलर्ट चालू नहीं हो सके। होम स्क्रीन वाले ऐप से फिर कोशिश करें।')); }
+      return render();
+    }
+    if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: 'icon-192.png' })); } } catch (e) {} render(); },
+  notifyOff: async () => {
+    try { localStorage.setItem(KP + 'ss-notify', 'off'); } catch (e) {}
+    const c = await pushCfg();
+    if (c) { try { const r = await call('ownerPush', ui.pin, 'del', c.ep); ui.pushN = r.n; } catch (e) {} try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {} await setPushCfg(null); ui.push = 'off'; }
+    render();
+  },
+  pushTest: async () => { try { await call('ownerPush', ui.pin, 'test'); toast(L('Test sent. It should show in a few seconds.', 'टेस्ट भेजा गया। कुछ सेकंड में दिखना चाहिए।')); } catch (e) { ownerErr(e); } },
+  pushAllOff: async (a, b) => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; }
+    try { const r = await call('ownerPush', ui.pin, 'del', '*'); ui.pushN = r.n; } catch (e) { return ownerErr(e); }
+    try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
+    await setPushCfg(null); ui.push = 'off'; render(); toast(L('Alerts are off on every phone', 'सभी फ़ोन पर अलर्ट बंद'));
+  },
   appNo: () => { try { localStorage.setItem('mcc-appno', '1'); } catch (e) {} render(); }
 });
 

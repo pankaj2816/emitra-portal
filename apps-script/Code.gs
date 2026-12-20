@@ -97,7 +97,7 @@ const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custRe
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
-  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel'];
+  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek'];
 let API_CTX_ = false;   // true while answering a call from the shop's website
 let API_G_ = '';       // Google sign-in ID token sent by the website with owner calls
 let API_GU_ = null;    // its verified email (only CLIENT.googleAccount is accepted)
@@ -180,6 +180,7 @@ function gdb_() {
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
+    push: pushDb_(),   // phone alerts (see below)
     setCfg: cfgWrite,
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
     tx: fn => { const lock = LockService.getScriptLock(); lock.waitLock(20000); inTx = true; try { const out = fn(); SpreadsheetApp.flush(); return out; } finally { inTx = false; lock.releaseLock(); } },
@@ -290,6 +291,107 @@ function run_(fn, args) {
   return makeCore(gdb_())[fn].apply(null, args);
 }
 
+/* Phone alerts while the owner app is closed (Web Push, free, no extra account).
+   The owner's phone (Android Chrome, or iPhone with iOS 16.4+ after "Add to Home Screen" from Safari) gives the website
+   a push address from Google, Apple or Mozilla. For each new request, payment or chat message this script sends an
+   EMPTY, signed "wake up" message to that address. The phone then asks this script (pushPeek, with a secret key only
+   that phone has) what is new and shows it. No customer data passes through Google/Apple push servers.
+   The signing key (VAPID, P-256) is made once and kept in Script Properties. */
+const P256_ = (() => {
+  const p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+  const n = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+  const G = [0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n];
+  const md = (a, m) => { const r = a % m; return r < 0n ? r + m : r; };
+  const inv = (a, m) => { let [r0, r1, s0, s1] = [md(a, m), m, 1n, 0n]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return md(s0, m); };
+  // Jacobian points [X, Y, Z]; Z = 0 is the point at infinity
+  const dbl = P => { const [X, Y, Z] = P; if (!Z || !Y) return [0n, 1n, 0n];
+    const YY = md(Y * Y, p), S = md(4n * X * YY, p), ZZ = md(Z * Z, p), M = md(3n * (X - ZZ) * (X + ZZ), p);
+    const X3 = md(M * M - 2n * S, p); return [X3, md(M * (S - X3) - 8n * YY * YY, p), md(2n * Y * Z, p)]; };
+  const add = (P, Q) => { if (!P[2]) return Q; if (!Q[2]) return P;
+    const Z1Z1 = md(P[2] * P[2], p), Z2Z2 = md(Q[2] * Q[2], p), U1 = md(P[0] * Z2Z2, p), U2 = md(Q[0] * Z1Z1, p);
+    const S1 = md(P[1] * Q[2] * Z2Z2, p), S2 = md(Q[1] * P[2] * Z1Z1, p);
+    if (U1 === U2) return S1 === S2 ? dbl(P) : [0n, 1n, 0n];
+    const H = md(U2 - U1, p), R = md(S2 - S1, p), HH = md(H * H, p), HHH = md(H * HH, p), V = md(U1 * HH, p);
+    const X3 = md(R * R - HHH - 2n * V, p); return [X3, md(R * (V - X3) - S1 * HHH, p), md(H * P[2] * Q[2], p)]; };
+  const mul = (k, P) => { let R = [0n, 1n, 0n], Q = [P[0], P[1], 1n]; while (k > 0n) { if (k & 1n) R = add(R, Q); Q = dbl(Q); k >>= 1n; } return R; };
+  const aff = P => { const zi = inv(P[2], p), z2 = md(zi * zi, p); return [md(P[0] * z2, p), md(P[1] * z2 * zi, p)]; };
+  const hex = (b, len) => { let s = b.toString(16); while (s.length < len * 2) s = '0' + s; return s; };
+  const big = bytes => BigInt('0x' + (bytes.map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('') || '0'));
+  const bytes = h => { const o = []; for (let i = 0; i < h.length; i += 2) { const v = parseInt(h.substr(i, 2), 16); o.push(v > 127 ? v - 256 : v); } return o; };
+  return {
+    n, bytes, hex, big,
+    pub: d => { const [x, y] = aff(mul(d, G)); return bytes('04' + hex(x, 32) + hex(y, 32)); },
+    // ECDSA P-256 / SHA-256. hash = 32 message-hash bytes; kOf(i) gives the i-th secret nonce candidate (bytes).
+    sign: (d, hash, kOf) => {
+      const z = big(hash);
+      for (let i = 0; i < 64; i++) {
+        const k = md(big(kOf(i)), n); if (!k) continue;
+        const r = md(aff(mul(k, G))[0], n); if (!r) continue;
+        const s = md(inv(k, n) * (z + r * d), n); if (!s) continue;
+        return bytes(hex(r, 32) + hex(s, 32));
+      }
+      throw new Error('SIGN');
+    }
+  };
+})();
+const b64u_ = b => Utilities.base64EncodeWebSafe(b).replace(/=+$/, '');
+const PUSH_HOSTS_ = /^https:\/\/(fcm\.googleapis\.com|android\.googleapis\.com|web\.push\.apple\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
+function vapid_() {
+  const props = PropertiesService.getScriptProperties();
+  let v = null; try { v = JSON.parse(props.getProperty('VAPID') || 'null'); } catch (e) {}
+  if (!v || !v.d) {
+    const seed = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid() + Date.now());
+    const d = P256_.big(seed) % (P256_.n - 1n) + 1n;
+    v = { d: P256_.hex(d, 32) }; v.pub = b64u_(P256_.pub(d));
+    props.setProperty('VAPID', JSON.stringify(v));
+  }
+  return v;
+}
+// signed VAPID token for one push service (kept 11 hours, so signing runs rarely)
+function vapidAuth_(aud) {
+  const cache = CacheService.getScriptCache(), ck = 'vapid:' + aud, hit = cache.get(ck);
+  if (hit) return hit;
+  const v = vapid_(), d = BigInt('0x' + v.d);
+  const enc = o => b64u_(Utilities.newBlob(JSON.stringify(o)).getBytes());
+  const data = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + Session.getEffectiveUser().getEmail() });
+  const h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, data, Utilities.Charset.UTF_8);
+  const key = P256_.bytes(v.d);
+  const sig = P256_.sign(d, h, i => Utilities.computeHmacSha256Signature(h.concat(Utilities.newBlob(String(i)).getBytes()), key));
+  const out = 'vapid t=' + data + '.' + b64u_(sig) + ', k=' + v.pub;
+  cache.put(ck, out, 11 * 3600);
+  return out;
+}
+function pushSubs_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PUSH_SUBS') || '[]'); } catch (e) { return []; } }
+function setPushSubs_(l) { PropertiesService.getScriptProperties().setProperty('PUSH_SUBS', JSON.stringify(l.slice(-10))); }
+// what the phone shows: the last 10 alerts, kept 6 hours in the script cache
+function pushMsgs_() { try { return JSON.parse(CacheService.getScriptCache().get('pushmsgs') || '[]'); } catch (e) { return []; } }
+function pushSend_(title, body, tag) {
+  const subs = pushSubs_(); if (!subs.length) return;
+  const msgs = pushMsgs_().concat([{ t: String(title).slice(0, 80), b: String(body || '').slice(0, 160), tag: String(tag || ''), at: Date.now() }]).slice(-10);
+  CacheService.getScriptCache().put('pushmsgs', JSON.stringify(msgs), 21600);
+  const reqs = subs.map(s => ({ url: s.e, method: 'post', payload: '', muteHttpExceptions: true, followRedirects: false,
+    headers: { Authorization: vapidAuth_(s.e.match(/^https:\/\/[^/]+/)[0]), TTL: '86400', Urgency: 'high' } }));
+  let res = []; try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { return; }
+  const gone = subs.filter((s, i) => res[i] && [404, 410].indexOf(res[i].getResponseCode()) >= 0);
+  if (gone.length) { const lock = LockService.getScriptLock(); lock.waitLock(10000); try { setPushSubs_(pushSubs_().filter(s => !gone.some(g => g.e === s.e))); } finally { lock.releaseLock(); } }
+}
+function pushDb_() {
+  return {
+    pub: () => vapid_().pub,
+    add: e => {
+      if (typeof e !== 'string' || e.length > 1000 || !PUSH_HOSTS_.test(e)) throw new Error('PUSHURL');
+      const k = sha_(Utilities.getUuid() + Utilities.getUuid());
+      const lock = LockService.getScriptLock(); lock.waitLock(10000);
+      try { setPushSubs_(pushSubs_().filter(s => s.e !== e).concat([{ e: e, h: sha_(k), t: Date.now() }])); } finally { lock.releaseLock(); }
+      return k;
+    },
+    del: e => { const lock = LockService.getScriptLock(); lock.waitLock(10000); try { setPushSubs_(e === '*' ? [] : pushSubs_().filter(s => s.e !== e)); } finally { lock.releaseLock(); } },
+    count: () => pushSubs_().length,
+    send: pushSend_,
+    peek: (k, since) => { const h = sha_(String(k || '')); if (!pushSubs_().some(s => s.h === h)) throw new Error('KEY'); return pushMsgs_().filter(m => m.at > (Number(since) || 0)); }
+  };
+}
+
 /* Functions the website calls (google.script.run) */
 function getPublic() { return run_('getPublic', []); }
 function createRequest(p) { return run_('createRequest', [p]); }
@@ -337,3 +439,5 @@ function ownerSaveDate(t, d) { return run_('ownerSaveDate', [t, d]); }
 function ownerDelDate(t, id) { return run_('ownerDelDate', [t, id]); }
 function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
 function purgeOld() { return run_('purgeOld', []); }
+function ownerPush(t, op, ep) { return run_('ownerPush', [t, op, ep]); }
+function pushPeek(k, since) { return run_('pushPeek', [k, since]); }
