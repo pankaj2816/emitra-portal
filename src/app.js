@@ -57,16 +57,22 @@ const ERR = {
 };
 let busy = 0;
 let GID = '';   // website owner login step 1: Google sign-in ID token, sent with owner calls only
+let quiet = false;   // background checks do not show the loading bar
 const call = (fn, ...a) => new Promise((res, rej) => {
-  busy++; $('#busy').classList.add('on');
-  const done = () => { if (--busy <= 0) { busy = 0; $('#busy').classList.remove('on'); } };
+  const show = !quiet; if (show) { busy++; $('#busy').classList.add('on'); }
+  const done = () => { if (show && --busy <= 0) { busy = 0; $('#busy').classList.remove('on'); } };
   const ok = v => { done(); res(v); }, bad = e => { done(); rej(e); };
+  try {
   if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a, g: GID && /^owner/.test(fn) ? GID : undefined }), credentials: 'omit', redirect: 'follow' })
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
     .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null)).catch(bad);
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
+  } catch (e) { bad(e); }
 });
+const qcall = (fn, ...a) => { quiet = true; try { return call(fn, ...a); } finally { quiet = false; } };
+// the Google script has not been updated yet (older version without this function)
+const isOld = e => /\bACTION\b|is not a function|Script function not found/i.test(String(e && e.message || e));
 const fail = e => { const m = String(e && e.message || e); const k = Object.keys(ERR).find(k => new RegExp('\\b' + k + '\\b').test(m)); toast(k ? L(...ERR[k]) : L('Something went wrong. Please try again.', 'कुछ गड़बड़ हुई। फिर से कोशिश करें।')); return k; };
 
 /* ---------- data in the page ---------- */
@@ -498,10 +504,11 @@ const go = (v, extra = {}, replace) => { if ($('#modal').classList.contains('on'
 const HIST = !!(API || DEMO);
 let sending = false;
 const keepCur = () => { try { sessionStorage.setItem('ss-cur', JSON.stringify({ id: R.id, m: RM, k: RK })); } catch (e) {} };
-const viewHash = () => ui.role !== 'customer' ? '' : ui.view === 'service' && ui.svc ? '#svc=' + ui.svc : ui.view === 'track' && R ? '#req=' + R.id : ['help', 'visit'].includes(ui.view) ? '#' + ui.view : '';
+const viewHash = () => ui.role === 'owner' && API ? '#owner' : ui.role !== 'customer' ? '' : ui.view === 'service' && ui.svc ? '#svc=' + ui.svc : ui.view === 'track' && R ? '#req=' + R.id : ['help', 'visit'].includes(ui.view) ? '#' + ui.view : '';
 const pushView = replace => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history[replace ? 'replaceState' : 'pushState'](null, '', h || location.pathname + location.search); } catch (e) {} };
 const fromHash = async () => {
-  const h = decodeURIComponent(location.hash || ''); let v = 'home', extra = {};
+  const h = decodeURIComponent(location.hash || '');
+  if (h === '#owner') { if (API && ui.role !== 'owner') ownerResume(); return; } let v = 'home', extra = {};
   if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; if (pendFor !== h.slice(5)) pending = {}; pendFor = h.slice(5); extra.svc = h.slice(5); }
   else if (h.startsWith('#req=')) {
     const id = h.slice(5);
@@ -536,11 +543,36 @@ const mob = v => { const d = String(v || '').replace(/\D/g, ''); return d.length
 // request number typed as "1001", "mc1001" or "MC 1001" -> "MC-1001"
 const rid = v => { const x = String(v || '').toUpperCase().replace(/[\s_]/g, ''); const m = x.match(/^(?:MC-?)?(\d+)$/); return m ? 'MC-' + m[1] : x; };
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
-const loadOwner = async () => { const [list, cfg, chats, visits] = await Promise.all([call('ownerList', ui.pin), call('ownerCfg', ui.pin), call('ownerChats', ui.pin), call('ownerVisits', ui.pin)]); O = { list, cfg, chats, visits }; };
-const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') { GID = ''; ui.ost = { isOwner: false, hasPin: true }; } render(); } return k; };
+// Speed: the whole dashboard comes in one call (ownerBoot). Older Google script: four calls at once, as before.
+const refreshPub = () => qcall('getPublic').then(p => { P = p; }).catch(() => {});
+const loadOwner = async (q) => {
+  const c = q ? qcall : call; let b;
+  try { b = await c('ownerBoot', ui.pin); }
+  catch (e) { if (!isOld(e)) throw e; const [list, cfg, chats, visits] = await Promise.all([c('ownerList', ui.pin), c('ownerCfg', ui.pin), c('ownerChats', ui.pin), c('ownerVisits', ui.pin)]); b = { list, cfg, chats, visits }; }
+  O = Object.assign({ log: O && O.log }, b); knownIds = new Set(O.list.map(r => r.id)); saveOwn();
+};
+let knownIds = null;
+// The owner login stays in this browser tab (not other tabs, gone when the tab is closed), so refreshing the page
+// does not ask for Google sign-in and the PIN again. The server still ends it after 15 minutes without use.
+const OKEY = KP + 'ss-own';
+const saveOwn = () => { try { if (ui.pin) sessionStorage.setItem(OKEY, JSON.stringify({ t: ui.pin, g: GID })); else sessionStorage.removeItem(OKEY); } catch (e) {} };
+const ownerResume = async () => {
+  let s = null; try { s = JSON.parse(sessionStorage.getItem(OKEY) || 'null'); } catch (e) {}
+  if (s && s.t) {
+    ui.role = 'owner'; ui.pin = s.t; GID = s.g || ''; ui.ost = { isOwner: true, hasPin: true };
+    top(); $('#app').innerHTML = `<section class="band"><div class="wrap" style="max-width:440px"><div class="card logincard"><p class="muted">${L('Opening your dashboard…', 'डैशबोर्ड खुल रहा है…')}</p></div></div></section>`;
+    try { await loadOwner(); seen = Date.now(); } catch (e) {
+      const m = String(e && e.message || e); ui.pin = ''; O = null;
+      // only a real "logged out" answer forgets the saved login; a network problem keeps it for the next try
+      if (/SESSION|NOTOWNER|GWRONG|PIN/.test(m)) { if (!/SESSION|PIN/.test(m)) GID = ''; saveOwn(); } else { const g = GID; GID = ''; fail(e); GID = g; }
+    }
+  }
+  A.role('owner');
+};
+const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') { GID = ''; ui.ost = { isOwner: false, hasPin: true }; } saveOwn(); render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
-  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
+  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
@@ -594,9 +626,15 @@ const A = {
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}).then(() => { if (API) GID = ''; }); ui.pin = ''; O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
+  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}).then(() => { if (API) GID = ''; }); ui.pin = ''; saveOwn(); O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
-  ov: async a => { try { if (a === 'reqs') await loadOwner(); if (a === 'chats') { O.chats = await call('ownerChats', ui.pin); if (OC) OC = await call('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await call('ownerLog', ui.pin); if (a === 'visits') O.visits = await call('ownerVisits', ui.pin); } catch (e) { return ownerErr(e); } go(a); },
+  ov: async a => {
+    const have = !!O && (a === 'reqs' ? !!O.list : a === 'chats' ? !!O.chats : a === 'settings' ? !!O.log : a === 'visits' ? !!O.visits : true);
+    const load = async c => { if (a === 'reqs') await loadOwner(c === qcall); if (a === 'chats') { O.chats = await c('ownerChats', ui.pin); if (OC) OC = await c('ownerChat', ui.pin, OC.id); } if (a === 'settings') O.log = await c('ownerLog', ui.pin); if (a === 'visits') O.visits = await c('ownerVisits', ui.pin); };
+    if (!have) { try { await load(call); } catch (e) { return ownerErr(e); } return go(a); }
+    go(a);   // show the saved copy at once, then bring it up to date
+    try { const before = JSON.stringify([O.list, O.chats, O.log, O.visits, OC]); await load(qcall); if (ui.view === a && before !== JSON.stringify([O.list, O.chats, O.log, O.visits, OC])) { if (a === 'chats') paintOwnerChats(); else renderKeep(); top(); } } catch (e) { ownerErr(e); }
+  },
   filter: a => { ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
@@ -627,20 +665,20 @@ const A = {
   saveSvc: async a => {
     const en = val('sen'); if (!en) return toast(L('Enter a name', 'नाम लिखें'));
     const docs = val('sdocs').split('\n').map(x => x.trim()).filter(Boolean).map(l => { const opt = l[0] === '?'; const [e, h] = l.replace(/^\?/, '').split('|'); return { en: e.trim(), hi: (h || '').trim(), opt }; });
-    try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), cat: val('scat'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); P = await call('getPublic'); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), cat: val('scat'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); refreshPub(); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
-  delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); P = await call('getPublic'); go('services'); } catch (e) { ownerErr(e); } },
-  addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
+  delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); refreshPub(); go('services'); } catch (e) { ownerErr(e); } },
+  addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
   editUp: a => { ui.editUp = a; render(); window.scrollTo(0, 0); },
   cancelUp: () => { ui.editUp = null; render(); },
-  delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
+  delUp: async a => { try { O.cfg.updates = await call('ownerDelUpdate', ui.pin, a); refreshPub(); render(); } catch (e) { ownerErr(e); } },
   saveSet: async () => {
     const np = val('gpin'), cp = val('gcur'); if (np && !/^\S{8,32}$/.test(np)) return toast(L(...ERR.PINFMT)); if (np && !cp) return toast(L('Enter your current PIN to change it.', 'PIN बदलने के लिए मौजूदा PIN डालें।'));
     const hours = { on: !!($('#hon') && $('#hon').checked), open: val('hopen'), close: val('hclose'), days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => Number(x.dataset.day)), msg: val('hmsg') };
     const visits = { on: !!($('#von') && $('#von').checked), slot: val('vslot'), per: val('vper'), ahead: val('vahead') };
     if ((hours.on || visits.on) && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
     if (val('grev') && !/^https:\/\/\S+$/.test(val('grev'))) return toast(L(...ERR.LINK));
-    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') }); O.cfg.shop = res.shop; if (res.tok) ui.pin = res.tok; O.log = await call('ownerLog', ui.pin); P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') }); O.cfg.shop = res.shop; if (res.tok) { ui.pin = res.tok; saveOwn(); } O.log = await call('ownerLog', ui.pin); refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
 };
@@ -648,7 +686,7 @@ const A = {
 let seen = Date.now(), lastPing = Date.now();
 // While the owner is busy (typing a long form), tell the server every few minutes so the login does not expire.
 const ping = () => { if (!ui.pin || Date.now() - lastPing < 4 * 60e3) return; lastPing = Date.now(); const ok = () => {}, bad = e => { if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) ownerErr(e); };
-  if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
+  if (API) qcall('ownerPing', ui.pin).then(ok, bad); else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
 ['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); ping(); }, true));
 // Unsaved owner form: kept in this browser until it is saved, so nothing is lost if the login runs out.
 const DKEY = KP + 'mcc-odraft';
@@ -801,12 +839,21 @@ const paintOwnerChats = () => {
   const l = $('#clist'); if (l) l.innerHTML = chatList();
   const t = $('#cthread'); if (t && OC) { const typed = val('otext'), stick = nearBottom('#omsgs'); t.innerHTML = chatThread(); const o = $('#otext'); if (o) o.value = typed; if (stick) toBottom('#omsgs'); }
 };
+let pollOld = false;
 async function pollOwner() {
   if (!ui.pin || !O || chatBusy) return;
   chatBusy = true; ownerChatAt = Date.now();
   try {
-    const before = JSON.stringify(O.chats);
-    O.chats = await call('ownerChats', ui.pin, true);
+    const before = JSON.stringify(O.chats), bl = JSON.stringify(O.list), bv = JSON.stringify(O.visits);
+    let got = null;
+    if (!pollOld) try { got = await qcall('ownerPoll', ui.pin, { list: 1, visits: ui.view === 'visits' ? 1 : 0 }); } catch (e) { if (!isOld(e)) throw e; pollOld = true; }
+    O.chats = got ? got.chats : await qcall('ownerChats', ui.pin, true);
+    if (got && got.list) { const fresh = got.list.filter(r => knownIds && !knownIds.has(r.id)); O.list = got.list; knownIds = new Set(got.list.map(r => r.id));
+      if (fresh.length) toast(fresh.length === 1 ? L('New request: ', 'नया आवेदन: ') + fresh[0].id + ' · ' + fresh[0].name : L(fresh.length + ' new requests', fresh.length + ' नए आवेदन'));
+      if (OR && ui.view === 'oreq') { const x = got.list.find(r => r.id === OR.id); if (x && (x.status !== OR.status || x.paid !== !!(OR.pay && OR.pay.ok))) { OR = await qcall('ownerGet', ui.pin, OR.id); renderKeep(); toast(L('The customer updated this request.', 'ग्राहक ने यह आवेदन अपडेट किया।')); } } }
+    if (got && got.visits) O.visits = got.visits;
+    if ((bl !== JSON.stringify(O.list) && ui.view === 'reqs') || (bv !== JSON.stringify(O.visits) && ui.view === 'visits')) { renderKeep(); }
+    else if (bl !== JSON.stringify(O.list) || bv !== JSON.stringify(O.visits)) top();
     if (OC && ui.view === 'chats') { const s = O.chats.find(c => c.id === OC.id); if (s && (s.last !== OC.last || s.unread)) OC = await call('ownerChat', ui.pin, OC.id, true); if (s) s.unread = 0; }
     if (before !== JSON.stringify(O.chats)) { top(); paintOwnerChats(); setTitle(); }
   } catch (e) { const m = String(e && e.message || e); if (/SESSION|NOTOWNER/.test(m)) ownerErr(e); }
@@ -817,7 +864,25 @@ setInterval(() => {
   const now = Date.now(), idle = now - seen > 20 * 60e3;
   if (ui.role === 'customer' && CH) { const gap = idle ? 300e3 : document.hidden ? 120e3 : ui.chatOpen ? 8e3 : 60e3; if (now - chatAt >= gap) pollVisitor(); }
   if (ui.role === 'owner' && ui.pin && O) { const gap = document.hidden ? 60e3 : ui.view === 'chats' ? 8e3 : 20e3; if (now - ownerChatAt >= gap) pollOwner(); }
+  // customer's open request: checked every 30 seconds while the page is in front, so a new status shows without pressing Refresh
+  if (ui.role === 'customer' && ui.view === 'track' && R && !document.hidden && !idle && now - trackAt >= 30e3) pollTrack();
 }, 4e3);
+// coming back to the page (for example from WhatsApp): check at once
+document.addEventListener('visibilitychange', () => { if (document.hidden) return;
+  if (ui.role === 'customer' && ui.view === 'track' && R && Date.now() - trackAt > 5e3) pollTrack();
+  if (ui.role === 'owner' && ui.pin && O && Date.now() - ownerChatAt > 5e3) pollOwner(); });
+let trackAt = Date.now(), trackBusy = false;
+const trackSig = r => JSON.stringify(r ? [r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
+async function pollTrack() {
+  if (trackBusy || sending || !R) return; trackBusy = true; trackAt = Date.now();
+  try {
+    const id = R.id, n = await qcall('getRequest', id, RM, RK);
+    if (!R || R.id !== id || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
+    if ((sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup
+    const moved = n.status !== R.status; R = n; renderKeep();
+    if (moved) toast(L('Your request has been updated.', 'आपका आवेदन अपडेट हो गया है।'));
+  } catch (e) {} finally { trackBusy = false; }
+}
 
 Object.assign(A, {
   chatOpen: () => { ui.chatOpen = true; paintChat(); if (CH) pollVisitor(); setTimeout(() => { const i = $('#ctext') || ($('#chn') && !$('#chn').value ? $('#chn') : $('#chq')); if (i) i.focus(); }, 50); },
@@ -970,9 +1035,9 @@ Object.assign(A, {
   saveDate: async () => {
     const en = val('den'), date = val('ddate');
     if (!en || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast(L('Enter what it is and the last date.', 'क्या है और आखिरी तारीख लिखें।'));
-    try { O.cfg.dates = await call('ownerSaveDate', ui.pin, { id: ui.editDate || '', en, hi: val('dhi'), date, svc: val('dsvc') }); ui.editDate = null; P = await call('getPublic'); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+    try { O.cfg.dates = await call('ownerSaveDate', ui.pin, { id: ui.editDate || '', en, hi: val('dhi'), date, svc: val('dsvc') }); ui.editDate = null; refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
-  delDate: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; } try { O.cfg.dates = await call('ownerDelDate', ui.pin, a); if (String(ui.editDate) === String(a)) ui.editDate = null; P = await call('getPublic'); render(); } catch (e) { ownerErr(e); } },
+  delDate: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; } try { O.cfg.dates = await call('ownerDelDate', ui.pin, a); if (String(ui.editDate) === String(a)) ui.editDate = null; refreshPub(); render(); } catch (e) { ownerErr(e); } },
   install: async () => {
     if (installEvt) { installEvt.prompt(); try { const r = await installEvt.userChoice; if (r && r.outcome === 'accepted') A.appNo(); } catch (e) {} installEvt = null; return; }
     const steps = isIOS() ? [L('Open this website in Safari.', 'यह वेबसाइट Safari में खोलें।'), L('Tap the Share button (square with an arrow).', 'शेयर बटन (तीर वाला चौकोर) दबाएँ।'), L('Choose "Add to Home Screen", then Add.', '"Add to Home Screen" चुनें, फिर Add दबाएँ।')]
@@ -987,19 +1052,24 @@ Object.assign(A, {
   // then fetch the latest from Google in the background and update the page if anything changed.
   const PKEY = 'ss-pub';
   const OWN = location.hash === '#owner';   // sugamseva.com/#owner opens the owner login
-  if (OWN) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   let shown = '';
-  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); render(); if (HIST && location.hash) fromHash(); } } catch (e) { shown = ''; } }
+  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); if (!OWN) { render(); if (HIST && location.hash) fromHash(); } } } catch (e) { shown = ''; } }
+  // Speed: the owner page does not wait for the customer information; it opens at once (and reopens a login kept in this tab)
+  const ownFast = OWN && API && !!shown;
+  if (ownFast) ownerResume();
   try {
-    const fresh = await call('getPublic'), s = JSON.stringify(fresh);
+    const fresh = await (ownFast ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
     if (API) try { localStorage.setItem(PKEY, s); } catch (e) {}
-    if (s !== shown) { P = fresh; if (shown) renderKeep(); else render(); }
+    if (s !== shown) { P = fresh; if (ui.role !== 'customer') top(); else if (shown) renderKeep(); else render(); }
   } catch (e) {
+    if (ownFast) return;
     if (shown) { toast(L('No internet connection. Showing saved information.', 'इंटरनेट कनेक्शन नहीं है। सेव की हुई जानकारी दिखा रहे हैं।')); return; }   // the saved copy is already on screen
     top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not connect', 'कनेक्ट नहीं हो सका')}</h2><p>${L('Please check your internet connection and try again.', 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।')}</p><button class="pri" data-act="reloadPage">${L('Try again', 'फिर से कोशिश करें')}</button></div></div></section>`;
     return;
   }
-  if (OWN) { A.role('owner'); return; }
+  if (OWN && !ownFast) { if (API) ownerResume(); else A.role('owner'); return; }
+  if (OWN) return;
   if (!shown && HIST && location.hash) fromHash();
 })();
 }

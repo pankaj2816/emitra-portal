@@ -94,7 +94,7 @@ function doGet() {
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel',
-  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
+  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel'];
@@ -145,23 +145,36 @@ function gdb_() {
   const props = PropertiesService.getScriptProperties();
   const sheetId = props.getProperty('SHEET');
   if (!sheetId) throw new Error('SETUP');
-  const ss = SpreadsheetApp.openById(sheetId);
-  const rq = ss.getSheetByName('Requests'), cf = ss.getSheetByName('Config');
-  const root = DriveApp.getFolderById(props.getProperty('ROOT'));
+  // Speed: the spreadsheet and the Drive folder are opened only when a call really needs them
+  // (opening each costs Google about half a second). Most website calls need neither.
+  let ss_, rq_, cf_, root_;
+  const SS = () => ss_ || (ss_ = SpreadsheetApp.openById(sheetId));
+  const RQ = () => rq_ || (rq_ = SS().getSheetByName('Requests'));
+  const CF = () => cf_ || (cf_ = SS().getSheetByName('Config'));
+  const ROOT = () => root_ || (root_ = DriveApp.getFolderById(props.getProperty('ROOT')));
   const cache = CacheService.getScriptCache();
-  const rowOf = id => { const f = rq.getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
-  const folder = name => { const it = root.getFoldersByName(name); return it.hasNext() ? it.next() : root.createFolder(name); };
+  let inTx = false;   // inside the write lock the config is always read from the sheet, never from the cache
+  const rowOf = id => { const f = RQ().getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
+  const folder = name => { const it = ROOT().getFoldersByName(name); return it.hasNext() ? it.next() : ROOT().createFolder(name); };
   // Text that starts with = + - @ would be run as a formula by Sheets; a leading ' keeps it plain text.
   const safe = v => typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
   // Config is JSON split over cells A1, A2, ... (one cell holds at most 50,000 characters)
   const CHUNK = 45000;
-  const cfgRead = () => { const n = Math.max(1, cf.getLastRow()); return JSON.parse(cf.getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('')); };
+  // Speed: a copy of the config (services, fees, notices, shop details) is kept in the script cache, so the website's
+  // most common call (getPublic) does not open the spreadsheet at all. Every save updates the copy at once.
+  const cfgCache = j => { try { cache.put('cfg', j, 21600); } catch (e) { try { cache.remove('cfg'); } catch (e2) {} } };
+  const cfgRead = () => {
+    if (!inTx) { const hit = cache.get('cfg'); if (hit) try { return JSON.parse(hit); } catch (e) {} }
+    const n = Math.max(1, CF().getLastRow()); const j = CF().getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('');
+    const c = JSON.parse(j); cfgCache(j); return c;
+  };
   const cfgWrite = c => {
     const j = JSON.stringify(c), parts = [];
     for (let i = 0; i < j.length; i += CHUNK) parts.push([j.slice(i, i + CHUNK)]);
-    const old = cf.getLastRow();
-    const rg = cf.getRange(1, 1, parts.length, 1); rg.setNumberFormat('@'); rg.setValues(parts);
-    if (old > parts.length) cf.getRange(parts.length + 1, 1, old - parts.length, 1).clearContent();
+    const old = CF().getLastRow();
+    const rg = CF().getRange(1, 1, parts.length, 1); rg.setNumberFormat('@'); rg.setValues(parts);
+    if (old > parts.length) CF().getRange(parts.length + 1, 1, old - parts.length, 1).clearContent();
+    cfgCache(j);
   };
   const chatRow = (sh, id) => { const f = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
@@ -169,7 +182,7 @@ function gdb_() {
     cfg: cfgRead,
     setCfg: cfgWrite,
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
-    tx: fn => { const lock = LockService.getScriptLock(); lock.waitLock(20000); try { const out = fn(); SpreadsheetApp.flush(); return out; } finally { lock.releaseLock(); } },
+    tx: fn => { const lock = LockService.getScriptLock(); lock.waitLock(20000); inTx = true; try { const out = fn(); SpreadsheetApp.flush(); return out; } finally { inTx = false; lock.releaseLock(); } },
     rand: () => Utilities.getUuid(),
     // counters in a fixed one-hour window: "count|start time". Bumping never makes the window longer.
     tries: k => Number(String(cache.get(k) || '0').split('|')[0]) || 0,
@@ -179,22 +192,29 @@ function gdb_() {
       cache.put(k, (n + 1) + '|' + t0, left);
     },
     dropFile: id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} },
-    get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(rq.getRange(i, 7).getValue()) : null; },
-    all: () => { const n = rq.getLastRow(); return n < 2 ? [] : rq.getRange(2, 7, n - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(RQ().getRange(i, 7).getValue()) : null; },
+    all: () => { const n = RQ().getLastRow(); return n < 2 ? [] : RQ().getRange(2, 7, n - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
     put: r => {
       const vals = [safe(r.id), new Date(r.created), safe(r.status), safe(r.name), safe(r.mobile), safe(r.svc), JSON.stringify(r)];
       const i = rowOf(r.id);
-      if (i > 1) rq.getRange(i, 1, 1, 7).setValues([vals]); else rq.appendRow(vals);
+      if (i > 1) RQ().getRange(i, 1, 1, 7).setValues([vals]); else RQ().appendRow(vals);
     },
-    del: id => { const i = rowOf(id); if (i > 1) rq.deleteRow(i); },
+    del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); },
     nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {
       try { const b = DriveApp.getFileById(id).getBlob(); return { type: b.getContentType(), data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
       catch (e) { return { type: '', data: '' }; }
     },
+    // small files that never change (the customer's signature): kept in the script cache for an hour
+    readSmall: id => {
+      const k = 'sf:' + id, hit = cache.get(k); if (hit) try { return JSON.parse(hit); } catch (e) {}
+      let out; try { const b = DriveApp.getFileById(id).getBlob(); out = { type: b.getContentType(), data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; } catch (e) { return { type: '', data: '' }; }
+      try { if (out.data.length < 90000) cache.put(k, JSON.stringify(out), 3600); } catch (e) {}
+      return out;
+    },
     fileUrl: id => id ? 'https://drive.google.com/file/d/' + id + '/view' : '',
-    trash: name => { const it = root.getFoldersByName(name); while (it.hasNext()) it.next().setTrashed(true); },
+    trash: name => { const it = ROOT().getFoldersByName(name); while (it.hasNext()) it.next().setTrashed(true); },
     hash: s => Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''),
     now: () => Date.now(),
     // 5 wrong owner PINs lock owner login for 15 minutes
@@ -220,35 +240,35 @@ function gdb_() {
     useToken: (t, peek) => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + who_()) return false; if (!peek) cache.put('tok:' + t, v, 900); return true; },
     dropToken: t => { if (t) cache.remove('tok:' + t); },
     // Chats: sheet "Chats" in the same private spreadsheet (made the first time a visitor starts a chat)
-    chatGet: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 6).getValue()) : null; },
-    chatAll: () => { const sh = ss.getSheetByName('Chats'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 6, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    chatGet: id => { const sh = SS().getSheetByName('Chats'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 6).getValue()) : null; },
+    chatAll: () => { const sh = SS().getSheetByName('Chats'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 6, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
     chatPut: c => {
-      let sh = ss.getSheetByName('Chats');
-      if (!sh) { sh = ss.insertSheet('Chats'); sh.appendRow(['Chat ID', 'Last message', 'Name', 'Mobile', 'Unread', 'Data (do not edit)']); sh.setFrozenRows(1); }
+      let sh = SS().getSheetByName('Chats');
+      if (!sh) { sh = SS().insertSheet('Chats'); sh.appendRow(['Chat ID', 'Last message', 'Name', 'Mobile', 'Unread', 'Data (do not edit)']); sh.setFrozenRows(1); }
       let j = JSON.stringify(c);
       while (j.length > 45000 && c.msgs.length > 1) { c.msgs.shift(); j = JSON.stringify(c); }   // one cell holds at most 50,000 characters
       const vals = [safe(c.id), new Date(c.last), safe(c.name), safe(c.mobile || ''), c.unreadO || 0, j];
       const i = chatRow(sh, c.id);
       if (i > 1) sh.getRange(i, 1, 1, 6).setValues([vals]); else sh.appendRow(vals);
     },
-    chatDel: id => { const sh = ss.getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    chatDel: id => { const sh = SS().getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
     // Visit bookings: sheet "Visits" in the same private spreadsheet (made the first time someone books)
-    visitGet: id => { const sh = ss.getSheetByName('Visits'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 7).getValue()) : null; },
-    visitAll: () => { const sh = ss.getSheetByName('Visits'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    visitGet: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 7).getValue()) : null; },
+    visitAll: () => { const sh = SS().getSheetByName('Visits'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
     visitPut: v => {
-      let sh = ss.getSheetByName('Visits');
-      if (!sh) { sh = ss.insertSheet('Visits'); sh.appendRow(['Visit ID', 'Date', 'Time', 'Name', 'Mobile', 'Status', 'Data (do not edit)']); sh.setFrozenRows(1); sh.getRange('B:C').setNumberFormat('@'); }
+      let sh = SS().getSheetByName('Visits');
+      if (!sh) { sh = SS().insertSheet('Visits'); sh.appendRow(['Visit ID', 'Date', 'Time', 'Name', 'Mobile', 'Status', 'Data (do not edit)']); sh.setFrozenRows(1); sh.getRange('B:C').setNumberFormat('@'); }
       const vals = [safe(v.id), v.date, v.time, safe(v.name), safe(v.mobile), safe(v.status), JSON.stringify(v)];
       const i = chatRow(sh, v.id);
       if (i > 1) sh.getRange(i, 1, 1, 7).setValues([vals]); else sh.appendRow(vals);
     },
-    visitDel: id => { const sh = ss.getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    visitDel: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
     // Chat email alerts go to the shop's Google account (the account that owns this script)
     mailTo: () => Session.getEffectiveUser().getEmail(),
     notify: (subject, body) => MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: subject, body: body, name: 'eMitra website' }),
     // Owner activity log: sheet "Owner log" in the same private spreadsheet
-    audit: what => { const sh = ss.getSheetByName('Owner log') || ss.insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(API_CTX_ ? 'website: ' + (API_GU_ || '?') : (Session.getActiveUser().getEmail() || '(not signed in)')), safe(String(what))]); },
-    auditList: () => { const sh = ss.getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
+    audit: what => { const sh = SS().getSheetByName('Owner log') || SS().insertSheet('Owner log'); if (sh.getLastRow() === 0) sh.appendRow(['Time', 'Google account', 'What']); sh.appendRow([new Date(), safe(API_CTX_ ? 'website: ' + (API_GU_ || '?') : (Session.getActiveUser().getEmail() || '(not signed in)')), safe(String(what))]); },
+    auditList: () => { const sh = SS().getSheetByName('Owner log'); if (!sh || sh.getLastRow() < 2) return []; const n = Math.min(50, sh.getLastRow() - 1); return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().reverse().map(v => ({ t: new Date(v[0]).getTime(), who: String(v[1]), what: String(v[2]) })); }
   };
 }
 
@@ -285,6 +305,8 @@ function ownerLogout(t) { return run_('ownerLogout', [t]); }
 function ownerPing(t) { return run_('ownerPing', [t]); }
 function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(t) { return run_('ownerList', [t]); }
+function ownerBoot(t) { return run_('ownerBoot', [t]); }
+function ownerPoll(t, w) { return run_('ownerPoll', [t, w]); }
 function ownerCfg(t) { return run_('ownerCfg', [t]); }
 function ownerGet(t, id) { return run_('ownerGet', [t, id]); }
 function ownerFile(t, id, f) { return run_('ownerFile', [t, id, f]); }
