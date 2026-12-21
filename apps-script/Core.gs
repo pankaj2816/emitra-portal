@@ -434,6 +434,9 @@ function makeCore(db) {
       au('Logged in'); return db.newToken();
     },
     ownerLogout(tok) { db.dropToken(String(tok || '')); au('Logged out'); return true; },
+    // installed owner app: remember this phone (opens straight in for 30 days from last use) or forget it
+    ownerDevLogin() { if (!db.devOk || !db.devOk()) E('NOTOWNER'); au('Opened on remembered phone'); return db.newToken(); },
+    ownerDevice(tok, op) { owner(tok); if (!db.devAdd) return ''; if (op === 'del') { db.devDel(); au('Phone forgotten'); return ''; } au('Phone remembered'); return db.devAdd(); },
     ownerPing(tok) { owner(tok); return true; },   // keeps the login alive while the owner is typing
     ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {

@@ -61,13 +61,18 @@ const ERR = {
 };
 let busy = 0;
 let GID = '';   // website owner login step 1: Google sign-in ID token, sent with owner calls only
+// installed owner app: key of this remembered phone (opens straight in for 30 days from last use)
+const PHKEY = (DEMO ? 'demo-' : '') + 'ss-dev';
+let DEV = ''; try { DEV = API ? localStorage.getItem(PHKEY) || '' : ''; } catch (e) {}
+const setDev = k => { DEV = k || ''; try { if (DEV) localStorage.setItem(PHKEY, DEV); else localStorage.removeItem(PHKEY); } catch (e) {} };
+const rememberPhone = () => { if (API && !DEV && ui.pin && isStandalone()) call('ownerDevice', ui.pin, 'add').then(k => { if (k) setDev(k); }).catch(() => {}); };
 let quiet = false;   // background checks do not show the loading bar
 const call = (fn, ...a) => new Promise((res, rej) => {
   const show = !quiet; if (show) { busy++; $('#busy').classList.add('on'); }
   const done = () => { if (show && --busy <= 0) { busy = 0; $('#busy').classList.remove('on'); } };
   const ok = v => { done(); res(v); }, bad = e => { done(); rej(e); };
   try {
-  if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a, g: GID && /^owner/.test(fn) ? GID : undefined }), credentials: 'omit', redirect: 'follow' })
+  if (API) fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, a: a, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined }), credentials: 'omit', redirect: 'follow' })
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
     .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null)).catch(bad);
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
@@ -631,6 +636,8 @@ const OKEY = KP + 'ss-own';
 const saveOwn = () => { try { if (ui.pin) sessionStorage.setItem(OKEY, JSON.stringify({ t: ui.pin, g: GID })); else sessionStorage.removeItem(OKEY); } catch (e) {} };
 const ownerResume = async () => {
   let s = null; try { s = JSON.parse(sessionStorage.getItem(OKEY) || 'null'); } catch (e) {}
+  // remembered phone (installed owner app): get a new login without Google sign-in or PIN
+  if (!(s && s.t) && DEV) { try { const t = await call('ownerDevLogin'); s = { t, g: '' }; } catch (e) { if (/NOTOWNER|GWRONG/.test(String(e && e.message || e))) setDev(''); } }
   if (s && s.t) {
     ui.role = 'owner'; ui.pin = s.t; GID = s.g || ''; ui.ost = { isOwner: true, hasPin: true };
     top(); $('#app').innerHTML = `<section class="band"><div class="wrap" style="max-width:440px"><div class="card logincard"><p class="muted">${L('Opening your dashboard…', 'डैशबोर्ड खुल रहा है…')}</p></div></div></section>`;
@@ -642,11 +649,11 @@ const ownerResume = async () => {
   }
   A.role('owner');
 };
-const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') { GID = ''; ui.ost = { isOwner: false, hasPin: true }; } saveOwn(); render(); } return k; };
+const ownerErr = e => { const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { ui.pin = ''; O = null; if (k === 'NOTOWNER') { GID = ''; setDev(''); ui.ost = { isOwner: false, hasPin: true }; } saveOwn(); render(); } return k; };
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
-  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
-  setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
+  role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID && !DEV) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); if (DEV && !ui.ost.isOwner && !GID) setDev(''); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
+  setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); rememberPhone(); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); render(); },
   svc: a => { if (pendFor !== a) pending = {}; pendFor = a; go('service', { svc: a }); },
@@ -704,8 +711,8 @@ const A = {
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
-  login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); } catch (e) { fail(e); } },
-  logout: () => { if (ui.pin) call('ownerLogout', ui.pin).catch(() => {}).then(() => { if (API) GID = ''; }); ui.pin = ''; saveOwn(); O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
+  login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); rememberPhone(); } catch (e) { fail(e); } },
+  logout: () => { if (ui.pin) { const t = ui.pin; (DEV ? call('ownerDevice', t, 'del').catch(() => {}) : Promise.resolve()).then(() => { setDev(''); return call('ownerLogout', t); }).catch(() => {}).then(() => { if (API) GID = ''; }); } ui.pin = ''; saveOwn(); O = null; OR = null; OC = null; ui.editUp = null; go('reqs'); },
   reload: async () => { try { await loadOwner(); render(); } catch (e) { ownerErr(e); } },
   ov: async a => {
     const have = !!O && (a === 'reqs' ? !!O.list : a === 'chats' ? !!O.chats : a === 'settings' ? !!O.log : a === 'visits' ? !!O.visits : true);
