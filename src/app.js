@@ -1246,7 +1246,7 @@ Object.assign(A, {
   // sugamseva.com: show the page at once from the last saved copy of services/notices (or the copy built into the page),
   // then fetch the latest from Google in the background and update the page if anything changed.
   const PKEY = 'ss-pub';
-  const OWN = location.hash === '#owner';   // sugamseva.com/#owner opens the owner login
+  const OWN = location.hash === '#owner' || !!window.OWNER_PAGE || /\/owner\/?$/.test(location.pathname);   // sugamseva.com/#owner opens the owner login
   if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   let shown = '';
   if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); if (!OWN) { render(); if (HIST && location.hash) fromHash(); } } } catch (e) { shown = ''; } }
