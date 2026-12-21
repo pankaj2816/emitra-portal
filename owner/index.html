@@ -441,8 +441,12 @@ let busy=0;
 let GID='';
 const PHKEY=(DEMO?'demo-':'')+'ss-dev';
 let DEV='';try{DEV=API?localStorage.getItem(PHKEY)||'':'';}catch(e){}
-const setDev=k=>{DEV=k||'';try{if(DEV)localStorage.setItem(PHKEY,DEV);else localStorage.removeItem(PHKEY);}catch(e){}};
-const rememberPhone=()=>{if(API&&!DEV&&ui.pin&&isStandalone())call('ownerDevice',ui.pin,'add').then(k=>{if(k)setDev(k);}).catch(()=>{});};
+const setDev=k=>{DEV=k||'';try{if(DEV)localStorage.setItem(PHKEY,DEV);else localStorage.removeItem(PHKEY);}catch(e){}
+if(API&&'caches'in window)caches.open('ss-push').then(c=>DEV?c.put('dev',new Response(DEV)):c.delete('dev')).catch(()=>{});};
+const devBackup=async()=>{if(DEV||!API||!('caches'in window))return;try{const r=await(await caches.open('ss-push')).match('dev');const k=r?(await r.text()).trim():'';if(/^[0-9a-f]{64}$/.test(k))setDev(k);}catch(e){}};
+const rememberPhone=force=>{if(!API||!ui.pin||(DEV&&!force)||(!force&&!isStandalone()))return Promise.resolve();
+return call('ownerDevice',ui.pin,'add').then(k=>{if(k){setDev(k);if(force)toast(L('This phone is remembered. The owner app will open without signing in.','यह फ़ोन याद रखा गया। संचालक ऐप बिना साइन इन खुलेगा।'));}else toast(L('Could not remember this phone. Please try again.','यह फ़ोन याद नहीं रखा जा सका। फिर से कोशिश करें।'));if(ui.view==='settings')renderKeep();})
+.catch(e=>{toast(L('Could not remember this phone','यह फ़ोन याद नहीं रखा जा सका')+' ('+String(e&&e.message||e).slice(0,20)+')');});};
 let quiet=false;
 const call=(fn,...a)=>new Promise((res,rej)=>{
 const show=!quiet;if(show){busy++;$('#busy').classList.add('on');}
@@ -971,6 +975,7 @@ const OKEY=KP+'ss-own';
 const saveOwn=()=>{try{if(ui.pin)sessionStorage.setItem(OKEY,JSON.stringify({t:ui.pin,g:GID}));else sessionStorage.removeItem(OKEY);}catch(e){}};
 const ownerResume=async()=>{
 let s=null;try{s=JSON.parse(sessionStorage.getItem(OKEY)||'null');}catch(e){}
+await devBackup();
 if(!(s&&s.t)&&DEV){try{const t=await call('ownerDevLogin');s={t,g:''};}catch(e){if(/NOTOWNER|GWRONG/.test(String(e&&e.message||e)))setDev('');}}
 if(s&&s.t){
 ui.role='owner';ui.pin=s.t;GID=s.g||'';ui.ost={isOwner:true,hasPin:true};
@@ -1417,6 +1422,7 @@ else alerts=`<span class="muted small">${L('This browser cannot show notificatio
 return`<p class="muted small">${L('Put the owner page on your phone home screen. It opens straight to this login. Turn on phone alerts to get a notification for every new request, payment screenshot and chat message, even when the app is closed or the phone is locked.','संचालक पेज को फ़ोन की होम स्क्रीन पर जोड़ें। यह सीधे इसी लॉगिन पर खुलेगा। फ़ोन अलर्ट चालू करें: हर नए आवेदन, भुगतान स्क्रीनशॉट और चैट संदेश की सूचना मिलेगी, ऐप बंद या फ़ोन लॉक होने पर भी।')}</p>
   ${API&&!window.OWNER_PAGE&&!app?`<p>${L('To put the owner app on your phone, open the owner app page on the phone and add it to the home screen from there (on iPhone: in Safari, Share, then Add to Home Screen).','संचालक ऐप फ़ोन में जोड़ने के लिए फ़ोन पर संचालक ऐप पेज खोलें और वहीं से होम स्क्रीन पर जोड़ें (iPhone: Safari में शेयर, फिर Add to Home Screen)।')}</p><div class="row"><a class="btn pri" href="owner/#owner">${L('Open the owner app page','संचालक ऐप पेज खोलें')}</a>${alerts}</div><p class="muted small">${esc(location.host)}/owner/</p>`:ios&&!app&&API?iosSteps:`<div class="row">${app?'':`<button class="sm${ios?'':' pri'}" data-act="install">${L('Add owner app to phone','संचालक ऐप फ़ोन में जोड़ें')}</button>`}${alerts}</div>`}
   ${ps&&ui.pushN>(on?1:0)?`<p class="muted small">${L('Phones with alerts on','अलर्ट वाले फ़ोन')}: <b>${ui.pushN}</b> <button class="sm quiet" data-act="pushAllOff">${L('Turn off on every phone','सभी फ़ोन पर बंद करें')}</button></p>`:''}
+  ${API&&(app||window.OWNER_PAGE)?`<p class="small">${DEV?`<span class="ok">✓ ${L('This phone is remembered: the owner app opens without signing in (for 30 days from the last use). Log out to forget it.','यह फ़ोन याद है: संचालक ऐप बिना साइन इन खुलता है (आखिरी इस्तेमाल से 30 दिन)। भूलने के लिए लॉग आउट करें।')}</span>`:`${L('This phone is not remembered, so you sign in each time.','यह फ़ोन याद नहीं है, इसलिए हर बार साइन इन करना पड़ता है।')} <button class="sm pri" data-act="remember">${L('Remember this phone','यह फ़ोन याद रखें')}</button>`}</p>`:''}
   <p class="muted small">${L('Email alerts (below) keep working too.','ईमेल अलर्ट (नीचे) भी चालू रहेंगे।')}</p>`;
 }
 const pushOk=()=>!!API&&'serviceWorker'in navigator&&'PushManager'in window&&canNotify();
@@ -1542,6 +1548,7 @@ try{const r=await call('ownerPush',ui.pin,'del','*');ui.pushN=r.n;}catch(e){retu
 try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe();}catch(e){}
 await setPushCfg(null);ui.push='off';render();toast(L('Alerts are off on every phone','सभी फ़ोन पर अलर्ट बंद'));
 },
+remember:()=>rememberPhone(true),
 appNo:()=>{try{localStorage.setItem('mcc-appno','1');}catch(e){}render();}
 });
 (async()=>{
