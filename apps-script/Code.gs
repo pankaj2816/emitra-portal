@@ -97,10 +97,27 @@ const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custRe
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
-  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek'];
+  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
 let API_CTX_ = false;   // true while answering a call from the shop's website
 let API_G_ = '';       // Google sign-in ID token sent by the website with owner calls
 let API_GU_ = null;    // its verified email (only CLIENT.googleAccount is accepted)
+let API_D_ = '';       // "remembered phone" key sent by the installed owner app (instead of a new Google sign-in each time)
+let API_DU_ = null;
+// Remembered phones: after a full login (Google + PIN) in the installed owner app, the phone gets a long random key.
+// Only its hash is kept (Script Property OWNER_DEVS). It replaces the Google sign-in step for 30 days from last use;
+// the app then opens straight in (Pankaj chose this). Changing the PIN or logging out on the phone forgets it.
+function devList_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('OWNER_DEVS') || '[]'); } catch (e) { return []; } }
+function devOk_() {
+  if (API_DU_ !== null) return API_DU_;
+  API_DU_ = false;
+  if (!API_D_ || API_D_.length > 100 || !CLIENT.googleAccount) return false;
+  const P = PropertiesService.getScriptProperties(), s = P.getProperty('SESS') || '0', h = sha_('dev:' + API_D_), now = Date.now(), l = devList_();
+  const d = l.find(x => x.h === h);
+  if (!d || d.s !== s || !(d.exp > now)) return false;
+  if (d.exp - now < 25 * 864e5) { d.exp = now + 30 * 864e5; P.setProperty('OWNER_DEVS', JSON.stringify(l)); }
+  return (API_DU_ = true);
+}
+function webUser_() { return gUser_() || (devOk_() ? String(CLIENT.googleAccount).toLowerCase() : ''); }
 // Website owner login step 1: "Sign in with Google". The token is checked with Google and must be for this site's
 // sign-in client ID and for exactly the shop's Google account. Step 2 is the PIN (below).
 function gUser_() {
@@ -131,6 +148,7 @@ function doPost(e) {
     if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
     API_CTX_ = true;
     API_G_ = typeof q.g === 'string' ? q.g : '';
+    API_D_ = typeof q.d === 'string' ? q.d : '';
     out = { v: run_(q.fn, Array.isArray(q.a) ? q.a : []) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
@@ -236,7 +254,7 @@ function gdb_() {
     setupOk: API_CTX_ ? (c => { const want = props.getProperty('SETUP_CODE'); return !!want && String(c).replace(/[\s-]/g, '').toUpperCase() === want; }) : undefined,
     setupDone: () => props.deleteProperty('SETUP_CODE'),
     // Owner = the Google account that owns this script, and only CLIENT.googleAccount
-    isOwner: () => { if (API_CTX_) return !!gUser_();   // website: signed in with Google as the shop account (then the PIN)
+    isOwner: () => { if (API_CTX_) return !!webUser_();   // website: signed in with Google as the shop account (then the PIN)
       const a = Session.getActiveUser().getEmail(); const want = String(CLIENT.googleAccount || '').toLowerCase(); return !!a && a === Session.getEffectiveUser().getEmail() && (!want || a.toLowerCase() === want); },
     hasPin: () => !!props.getProperty('PIN_HASH'),
     checkPin: p => { const salt = props.getProperty('PIN_SALT'), h = props.getProperty('PIN_HASH'); return !!h && sha_(salt + ':' + p) === h; },
@@ -245,6 +263,15 @@ function gdb_() {
     newToken: () => { const t = Utilities.getUuid(); cache.put('tok:' + t, sess() + '|' + who_(), 900); return t; },
     useToken: (t, peek) => { if (!t) return false; const v = cache.get('tok:' + t); if (!v || v !== sess() + '|' + who_()) return false; if (!peek) cache.put('tok:' + t, v, 900); return true; },
     dropToken: t => { if (t) cache.remove('tok:' + t); },
+    devAdd: () => {
+      if (!API_CTX_) return '';
+      const k = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''), now = Date.now();
+      const l = devList_().filter(x => x.s === sess() && x.exp > now && x.h !== sha_('dev:' + API_D_)).slice(-4);
+      l.push({ h: sha_('dev:' + k), s: sess(), exp: now + 30 * 864e5, at: now });
+      props.setProperty('OWNER_DEVS', JSON.stringify(l)); return k;
+    },
+    devOk: () => API_CTX_ && devOk_(),
+    devDel: () => { if (!API_CTX_ || !API_D_) return; const h = sha_('dev:' + API_D_); props.setProperty('OWNER_DEVS', JSON.stringify(devList_().filter(x => x.h !== h))); },
     // Chats: sheet "Chats" in the same private spreadsheet (made the first time a visitor starts a chat)
     chatGet: id => { const sh = SS().getSheetByName('Chats'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 6).getValue()) : null; },
     chatAll: () => { const sh = SS().getSheetByName('Chats'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 6, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
@@ -288,7 +315,7 @@ function testEmail() {
 }
 
 // who a login token belongs to: the verified Google account on the website, the signed-in account on the Google owner link
-function who_() { return API_CTX_ ? 'web:' + gUser_() : Session.getActiveUser().getEmail(); }
+function who_() { return API_CTX_ ? 'web:' + webUser_() : Session.getActiveUser().getEmail(); }
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
 function run_(fn, args) {
@@ -411,6 +438,8 @@ function ownerStatus() { return run_('ownerStatus', []); }
 function ownerSetPin(pin) { return run_('ownerSetPin', [pin]); }
 function ownerLogin(pin) { return run_('ownerLogin', [pin]); }
 function ownerLogout(t) { return run_('ownerLogout', [t]); }
+function ownerDevice(t, op) { return run_('ownerDevice', [t, op]); }
+function ownerDevLogin() { return run_('ownerDevLogin', []); }
 function ownerPing(t) { return run_('ownerPing', [t]); }
 function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(t) { return run_('ownerList', [t]); }
