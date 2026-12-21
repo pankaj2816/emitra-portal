@@ -2,7 +2,7 @@
   "name": "Sugam Seva Owner",
   "short_name": "SS Owner",
   "description": "Owner dashboard: requests, documents, chats and visits.",
-  "start_url": "./#owner",
+  "start_url": "./owner/#owner",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fffaf4",
@@ -25,5 +25,5 @@
       "purpose": "maskable"
     }
   ],
-  "id": "./owner"
+  "id": "./owner/"
 }
