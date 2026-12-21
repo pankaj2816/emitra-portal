@@ -1552,7 +1552,7 @@ appNo:()=>{try{localStorage.setItem('mcc-appno','1');}catch(e){}render();}
 });
 (async()=>{
 const PKEY='ss-pub';
-const OWN=location.hash==='#owner';
+const OWN=location.hash==='#owner'||!!window.OWNER_PAGE||/\/owner\/?$/.test(location.pathname);
 if(OWN&&!API)try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
 let shown='';
 if(API){try{shown=localStorage.getItem(PKEY)||'';if(!shown&&window.PUB0)shown=JSON.stringify(window.PUB0);if(shown){P=JSON.parse(shown);if(!OWN){render();if(HIST&&location.hash)fromHash();}}}catch(e){shown='';}}
