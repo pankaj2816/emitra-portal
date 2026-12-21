@@ -136,6 +136,8 @@ function makeCore(db) {
     try { db.notify(subject, body, fileId); if (db.bump) db.bump('chatmail'); } catch (e) {}
   };
   /* Phone alert on the owner's phone (owner app closed too), when the owner turned it on. At most 60 an hour. */
+  // what a request is for, for alerts: "MC-1007 · Electricity or water bill payment"
+  const reqLine = r => r.id + ' · ' + one(svcName(r).en).slice(0, 50);
   const pushOwner = (title, body, tag) => {
     if (!db.push || !db.push.count()) return;
     if ((db.tries ? db.tries('pushn') : 0) >= 60) return;
@@ -222,7 +224,7 @@ function makeCore(db) {
           name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
         db.visitPut(v); return v;
       });
-      pushOwner('Visit booked: ' + one(name).slice(0, 40), date + ' ' + time + (s ? ' · ' + one(s.en).slice(0, 40) : ''), 'visit-' + v.id);
+      pushOwner('📅 Visit booked by ' + one(name).slice(0, 40), date + ' at ' + time + (s ? ' · ' + one(s.en).slice(0, 40) : '') + ' · ' + mobile, 'visit-' + v.id);
       mailOwner('Visit booked: ' + one(name).slice(0, 60) + ', ' + date + ' ' + time,
         'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
         (s ? '\nFor: ' + s.en : '') + (v.note ? '\nNote: ' + v.note : '') + '\n\nSee all visits in your owner link under Visits.\n\nवेबसाइट पर दुकान आने का समय बुक हुआ। संचालक लिंक में "विज़िट" देखें।');
@@ -231,7 +233,7 @@ function makeCore(db) {
     visitGet(id, key) { return forBooker(visitOf(id, key)); },
     visitCancel(id, key) {
       const v0 = visitOf(id, key);
-      return forBooker(tx(() => { const v = db.visitGet(v0.id) || E('VISIT'); if (v.status !== 'booked') E('STATE'); v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); return v; }));
+      return forBooker(tx(() => { const v = db.visitGet(v0.id) || E('VISIT'); if (v.status !== 'booked') E('STATE'); v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); pushOwner('📅 Visit cancelled by ' + one(v.name).slice(0, 40), (v.date || '') + ' at ' + (v.time || ''), 'visit-' + v.id); return v; }));
     },
 
     // ---- visit booking: owner side ----
@@ -283,7 +285,7 @@ function makeCore(db) {
       r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
       tx(() => db.put(r));
-      pushOwner('New request ' + r.id, one(name).slice(0, 40) + ' · ' + one(s.en).slice(0, 60), 'req-' + r.id);
+      pushOwner('📝 New request from ' + one(name).slice(0, 40), reqLine(r) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
       mailOwner('New request ' + r.id + ': ' + one(s.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
         'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(s.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
       return { id: r.id, key: r.key };
@@ -299,20 +301,24 @@ function makeCore(db) {
       const saved = saveFiles(r0.id, docs);
       if (!saved.length) E('DOCS');
       try {
-        return forCustomer(mut(r0.id, r => {
+        const out = forCustomer(mut(r0.id, r => {
           if (r.status !== 'correction') E('STATE');
           saved.forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) { drop([r.docs[j]]); r.docs[j] = d; } else r.docs.push(d); });
           r.msg = ''; mark(r, 'new', 'customer'); return r;
         }));
+        pushOwner('📎 Corrected documents from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · ' + saved.length + (saved.length === 1 ? ' document' : ' documents') + ' sent again', 'req-' + r0.id);
+        return out;
       } catch (e) { drop(saved); throw e; }
     },
     custIssue(id, m, k, text) {
       const r0 = cust(id, m, k), t = T(text, 500) || E('MSG');
-      return forCustomer(mut(r0.id, r => {
+      const out = forCustomer(mut(r0.id, r => {
         if (r.status !== 'preview') E('STATE');
         r.note = (r.note ? r.note + '\n' : '') + 'Customer asked to change: ' + t;
         mark(r, 'review', 'customer'); return r;
       }));
+      pushOwner('✏️ Change asked by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · "' + one(t).slice(0, 90) + '"', 'req-' + r0.id);
+      return out;
     },
     custSign(id, m, k, p) {
       const r0 = cust(id, m, k); if (r0.status !== 'preview') E('STATE');
@@ -321,7 +327,7 @@ function makeCore(db) {
       if (!n || !p.ok || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.img || '') || p.img.length > 6e5) E('SIGN');
       const at = db.now(), img = db.saveFile('approvals', r0.id + '-' + at + '.png', 'image/png', p.img);
       try {
-        return forCustomer(mut(r0.id, r => {
+        const out = forCustomer(mut(r0.id, r => {
           if (r.status !== 'preview') E('STATE');
           r.sign = { name: n, at, img };
           r.ack = { code: '', id: r.id, svcName: svcName(r), name: r.name, mobile: r.mobile, form: JSON.parse(JSON.stringify(r.form)), fee: r.fee,
@@ -331,6 +337,8 @@ function makeCore(db) {
           if (r.pay) mark(r, 'paid', 'customer');   // already paid before a reopen: go straight back to paid
           return r;
         }));
+        pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: payment', 'req-' + r0.id);
+        return out;
       } catch (e) { drop([{ id: img }]); throw e; }
     },
     // Customer says they paid: UTR number and/or a payment screenshot (at least one). The owner gets an email
@@ -351,7 +359,7 @@ function makeCore(db) {
         mark(r, 'paid', 'customer'); return r;
       });
       if (old) drop([old]);
-      pushOwner('Payment to check: ' + r0.id, one(r0.name).slice(0, 40) + ' · Rs ' + (Number(out.fee) || 0) + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
+      pushOwner('💰 Payment to check from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · Rs ' + (Number(out.fee) || 0) + (utr ? ' · UTR ' + utr : '') + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
       mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + (Number(out.fee) || 0) + (pf ? ' (screenshot attached)' : ''),
         one(r0.name) + ' (' + r0.mobile + ') says they paid for ' + r0.id + '.\nAmount: Rs ' + (Number(out.fee) || 0) + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "Payment received" on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
       return forCustomer(out);
@@ -371,7 +379,7 @@ function makeCore(db) {
         name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, mailAt: db.now(), msgs: [] };
       addMsg(c, 'v', text);
       tx(() => db.chatPut(c));
-      chatMail(c, text, true); pushOwner('Message from ' + one(c.name).slice(0, 40), one(text).slice(0, 120), 'chat-' + c.id);
+      chatMail(c, text, true); pushOwner('💬 New chat from ' + one(c.name).slice(0, 40), (c.mobile ? c.mobile + ': ' : '') + one(text).slice(0, 120), 'chat-' + c.id);
       return { id: c.id, key: c.key, chat: forVisitor(c) };
     },
     chatGet(id, key) {
@@ -390,7 +398,7 @@ function makeCore(db) {
         return c;
       });
       if (mail) chatMail(c, t, false);
-      pushOwner('Message from ' + one(c.name).slice(0, 40), one(t).slice(0, 120), 'chat-' + c.id);
+      pushOwner('💬 Chat message from ' + one(c.name).slice(0, 40), one(t).slice(0, 120), 'chat-' + c.id);
       return forVisitor(c);
     },
 
