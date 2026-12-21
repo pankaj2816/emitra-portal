@@ -199,8 +199,13 @@ function gdb_() {
       const vals = [safe(r.id), new Date(r.created), safe(r.status), safe(r.name), safe(r.mobile), safe(r.svc), JSON.stringify(r)];
       const i = rowOf(r.id);
       if (i > 1) RQ().getRange(i, 1, 1, 7).setValues([vals]); else RQ().appendRow(vals);
+      cache.put('rqv', Utilities.getUuid(), 21600);
     },
-    del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); },
+    del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); cache.put('rqv', Utilities.getUuid(), 21600); },
+    // owner list summary (see listSum in Core.gs): valid only while no request changed since it was made
+    sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
+    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
+    sumPut: (v, l) => { try { cache.put('lsum', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum'); } catch (e2) {} } },
     nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {

@@ -22,7 +22,7 @@ function seedServices() {
 
 function makeCore(db) {
   const KEEP_DAYS = 30, MAX_LOOKUP_FAILS = 8;
-  const MAX_REQ_BYTES = 15e6, MAX_REQ_PER_MOBILE = 5, MAX_REQ_PER_HOUR = 30;   // new requests: total upload size, and per hour
+  const MAX_REQ_BYTES = 30e6, MAX_REQ_PER_MOBILE = 5, MAX_REQ_PER_HOUR = 30;   // new requests: total upload size, and per hour
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
   const tx = fn => (db.tx ? db.tx(fn) : fn());   // short write lock; file uploads happen outside it
@@ -53,7 +53,7 @@ function makeCore(db) {
   const OKTYPE = /^data:(image\/jpeg|image\/png|application\/pdf);base64,[A-Za-z0-9+/=]+$/;
   const checkFiles = list => (list || []).slice(0, 12).map(d => {
     if (!d || !OKTYPE.test(d.data || '')) E('FILE');
-    if (d.data.length > 2.2e6) E('BIG');
+    if (d.data.length > 7e6) E('BIG');   // about 5 MB per file (photos are made smaller in the browser first)
     return d;
   });
   const saveFiles = (rid, list) => checkFiles(list).map(d => {
@@ -187,7 +187,15 @@ function makeCore(db) {
   };
 
   // the owner's request list (short summary of every request)
-  const listSum = () => db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+  // Speed: the owner's list is kept as a ready summary in the script cache and only rebuilt after a request changes
+  // (the open owner page asks every 20 seconds; without this every check re-read every request ever made).
+  const listSum = () => {
+    const hit = db.sumGet ? db.sumGet() : null; if (hit) return hit;
+    const v = db.sumVer ? db.sumVer() : '', out = listSum0();
+    if (db.sumPut) db.sumPut(v, out);
+    return out;
+  };
+  const listSum0 = () => db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {

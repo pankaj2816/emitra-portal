@@ -9,10 +9,13 @@ const BRAND = { gcid: (window.BRAND && window.BRAND.gcid) || '', gacct: (window.
 const KP = DEMO ? 'demo-' : '';
 const UKEY = KP + 'mcc-emitra-ui2';
 // One-time clean-up: before 18 Dec 2026 the demo saved its sample request, chats and visits under the real-site keys.
-if (!DEMO) try { if (!localStorage.getItem('ss-clean1')) { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); localStorage.setItem(UKEY, JSON.stringify({ lang: u.lang || 'en', mine: [] })); ['mcc-chat', 'mcc-visits', 'mcc-odraft'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('ss-clean1', '1'); } } catch (e) {}
+if (!DEMO) try { if (!localStorage.getItem('ss-clean1')) { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); localStorage.setItem(UKEY, JSON.stringify({ lang: u.lang, mine: [] })); ['mcc-chat', 'mcc-visits', 'mcc-odraft'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('ss-clean1', '1'); } } catch (e) {}
 const ui = { lang: 'en', role: 'customer', view: 'home', q: '', svc: null, pin: '', filter: 'open', mine: [], oq: '' };
-try { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); if (u.lang) ui.lang = u.lang; if (Array.isArray(u.mine)) ui.mine = u.mine; } catch (e) {}
-const saveUi = () => { try { localStorage.setItem(UKEY, JSON.stringify({ lang: ui.lang, mine: ui.mine.slice(0, 10) })); } catch (e) {} };
+// Language: Hindi first. English only when the visitor chose it, or the phone is set to English outside India.
+ui.lang = /^en(?!-IN)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'en' : 'hi';
+try { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); if (u.lc && u.lang) ui.lang = u.lang; if (Array.isArray(u.mine)) ui.mine = u.mine; } catch (e) {}
+let langChosen = false; try { langChosen = !!JSON.parse(localStorage.getItem(UKEY) || '{}').lc; } catch (e) {}
+const saveUi = () => { try { localStorage.setItem(UKEY, JSON.stringify({ lang: ui.lang, lc: langChosen ? 1 : undefined, mine: ui.mine.slice(0, 10) })); } catch (e) {} };
 const L = (en, hi) => ui.lang === 'hi' && hi ? hi : en;
 const nm = o => o ? (ui.lang === 'hi' && o.hi ? o.hi : o.en) : '';
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -29,7 +32,7 @@ const ERR = {
   NOTFOUND: ['No request found. Check the request ID, mobile number and 6-digit code.', 'आवेदन नहीं मिला। आवेदन संख्या, मोबाइल नंबर और 6 अंकों का कोड जाँचें।'],
   DETAILS: ['Please fill your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
   CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
-  BIG: ['File too large.', 'फ़ाइल बहुत बड़ी है।'], STATE: ['This request has changed. Refreshing.', 'आवेदन बदल गया है। फिर से लोड हो रहा है।'],
+  BIG: ['File too large. Each file can be up to 5 MB.', 'फ़ाइल बहुत बड़ी है। हर फ़ाइल 5 MB तक हो सकती है।'], STATE: ['This request has changed. Refreshing.', 'आवेदन बदल गया है। फिर से लोड हो रहा है।'],
   FULL: ['Demo storage is full in this browser. Use Owner > Settings > Reset demo.', 'इस ब्राउज़र में डेमो स्टोरेज भर गया।'],
   GWRONG: ['This is not the shop\'s Google account. Please sign in with the shop\'s Google account.', 'यह दुकान का Google खाता नहीं है। कृपया दुकान के Google खाते से साइन इन करें।'],
   CODE: ['Wrong setup code. Ask your website developer for the code.', 'सेटअप कोड गलत है। वेबसाइट बनाने वाले से कोड लें।'],
@@ -97,7 +100,7 @@ const CONSENT_SIGN = ['I have checked all details above. They are correct and I 
 const CONSENT_UP = ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 
 /* ---------- files ---------- */
-const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 1.5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
+const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
 const readFile = f => new Promise((res, rej) => {
   if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => /;base64,JVBER/.test(d.data) ? res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }) : rej(new Error('FILE')), rej);
   if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
@@ -154,6 +157,7 @@ const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-
 
 /* ---------- icons and labels ---------- */
 const IC = {
+  pin: '<path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 16.5c.8-1.8 2-2.5 3.5-2.5s2.7.7 3.5 2.5M14 10h4M14 13h3"/>',
@@ -207,6 +211,7 @@ function top() {
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
+  shopLd(s);
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
   const db = $('#demobar'); if (DEMO) { db.hidden = false; db.textContent = L('Preview only: documents uploaded here are NOT sent to the shop. For real work, please visit the shop.', 'केवल प्रीव्यू: यहाँ अपलोड किए दस्तावेज़ दुकान तक नहीं पहुँचते। असली काम के लिए कृपया दुकान पर आएँ।'); }
@@ -256,7 +261,7 @@ function vHome() {
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar', 'खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search', 'खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
   <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request', 'अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.', 'आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
-  <div class="row4"><input id="tid" placeholder="${L('Request ID, e.g. MC-1001', 'आवेदन संख्या, जैसे MC-1001')}" autocomplete="off"><input id="tmob" inputmode="tel" maxlength="16" placeholder="${L('Mobile number', 'मोबाइल नंबर')}"><input id="tkey" inputmode="numeric" maxlength="9" placeholder="${L('6-digit code', '6 अंकों का कोड')}" autocomplete="off"><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
+  <div class="row4 tl"><div><label for="tid">${L('Request ID', 'आवेदन संख्या')}</label><input id="tid" placeholder="${L('e.g. MC-1001', 'जैसे MC-1001')}" autocomplete="off"></div><div><label for="tmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="tmob" inputmode="tel" maxlength="16" autocomplete="tel"></div><div><label for="tkey">${L('6-digit code', '6 अंकों का कोड')}</label><input id="tkey" inputmode="numeric" maxlength="9" autocomplete="off"></div><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)', 'इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.', 'डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>` : ''}</div></div></section>`;
 }
 const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
@@ -349,16 +354,39 @@ function vHelp() {
   const ph = (P.shop.phone || '').replace(/\D/g, '').slice(-10);
   const FAQ = [['How long does it take?', 'कितना समय लगता है?', 'Most forms are prepared the same or next working day. Government processing time is separate.', 'ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'], ['Are my documents safe?', 'क्या मेरे दस्तावेज़ सुरक्षित हैं?', 'They are used only for your form, kept privately, and deleted 30 days after the work is completed.', 'ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'], ['I lost my request ID', 'आवेदन संख्या खो गई', 'Call or WhatsApp us with your mobile number and we will find it.', 'अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'], ['Can I pay in cash?', 'क्या नकद दे सकते हैं?', 'Yes, you can pay at the shop.', 'हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
   return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Help', 'मदद')}</h1><p class="muted">${L('Call, WhatsApp or read the common questions.', 'कॉल करें, WhatsApp करें या आम सवाल पढ़ें।')}</p></div>
-  <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here', 'यहीं हमसे चैट करें')}</button></div>
+  <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub, P.shop.addr].filter(Boolean).join(' · '))}</p>${P.shop.addr ? `<p><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(P.shop.name + ', ' + P.shop.addr)}" target="_blank" rel="noopener">${ic('pin')}${L('Get directions', 'रास्ता देखें')}</a></p>` : ''}${ph ? `<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call', 'कॉल करें')}</a></div>` : `<p class="muted">${L('Please visit the shop for help.', 'मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here', 'यहीं हमसे चैट करें')}</button></div>
   <div class="card"><h3>${L('Common questions', 'आम सवाल')}</h3>${FAQ.map(([q, qh, a, ah]) => `<details class="faq"><summary>${L(q, qh)}</summary><p>${L(a, ah)}</p></details>`).join('')}</div></div></section>`;
 }
 
 const formTable = f => { const keys = Object.keys(f || {}).filter(k => f[k]); return keys.length ? `<table class="kv"><tbody>${keys.map(k => `<tr><td>${esc(k)}</td><td><b>${esc(f[k])}</b></td></tr>`).join('')}</tbody></table>` : ''; };
+// Shop details for Google search and Maps (name, address, phone, opening hours), kept up to date from the shop's Settings
+let ldLast = '';
+const shopLd = s => {
+  if (!API || !s || !s.name) return;
+  const DN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], h = s.hours || {}, ph = String(s.phone || '').replace(/\D/g, '').slice(-10);
+  const o = { '@context': 'https://schema.org', '@type': 'LocalBusiness', name: s.name + (s.sub ? ' ' + s.sub : ''), url: location.origin + '/', image: location.origin + '/icon-512.png',
+    description: 'Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online and pay by UPI.' };
+  if (s.addr) o.address = { '@type': 'PostalAddress', streetAddress: s.addr, addressCountry: 'IN' };
+  if (ph.length === 10) o.telephone = '+91' + ph;
+  if (Array.isArray(h.days) && h.days.length && /^\d\d:\d\d$/.test(h.open || '') && /^\d\d:\d\d$/.test(h.close || '')) o.openingHoursSpecification = [{ '@type': 'OpeningHoursSpecification', dayOfWeek: h.days.map(i => DN[i]).filter(Boolean), opens: h.open, closes: h.close }];
+  const j = JSON.stringify(o); if (j === ldLast) return; ldLast = j;
+  let el = document.getElementById('shopld'); if (!el) { el = document.createElement('script'); el.type = 'application/ld+json'; el.id = 'shopld'; document.head.appendChild(el); }
+  el.textContent = j;
+};
+// The QR code maker is loaded only when a customer reaches the pay step (keeps the first page smaller)
+let qrWait = false;
+const needQR = () => {
+  if (window.qrcode || qrWait || !document.head) return; qrWait = true;
+  const sc = document.createElement('script'); sc.src = 'src/vendor/qrcode.min.js';
+  sc.onload = sc.onerror = () => { qrWait = false; if (typeof renderKeep === 'function') renderKeep(); };
+  document.head.appendChild(sc);
+};
 function payCard(r) {
   const upi = (P.shop.upi || '').trim(), link = upi ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${r.fee}&cu=INR&tn=${encodeURIComponent(r.id)}` : '';
   let qr = '';
+  if (upi && !window.qrcode) needQR();
   if (upi && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(link); q.make(); qr = `<div class="qr">${q.createSvgTag(5, 2)}</div>`; } catch (e) {} }
-  if (!qr) qr = `<div class="qrph">${upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
+  if (!qr) qr = `<div class="qrph">${upi && qrWait ? L('Loading QR code…', 'QR कोड लोड हो रहा है…') : upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
   if (!upi) return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.', 'कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone || '').trim() ? `<p class="small muted">${L('Shop phone', 'दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>` : ''}</div>`;
   return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi ? `<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app', 'UPI ऐप खोलें')}</a>` : ''}</div>
   <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
@@ -419,7 +447,7 @@ function vReqs() {
   const K = [['open', 'Needs your work', 'आपका काम बाकी', cnt('open'), 'hot'], ['pay', 'Payments to confirm', 'भुगतान पुष्टि', cnt('pay'), cnt('pay') ? 'hot' : ''], ['wait', 'Waiting for customer', 'ग्राहक की प्रतीक्षा', cnt('wait'), ''], ['sub', 'Submitted', 'जमा हुए', cnt('sub'), ''], ['done', 'Completed', 'पूरे हुए', cnt('done'), '']];
   return `<section class="band"><div class="wrap">
   <div class="pagehead row sp"><div><h1>${L('Namaste', 'नमस्ते')} 🙏</h1><p class="muted">${esc(now.toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))} · ${newToday} ${L('new today', 'आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
-  <div class="kpis">${K.map(([g, e, h, n, cls]) => `<button class="kpi ${cls} ${ui.filter === g ? 'on' : ''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e, h)}</button>`).join('')}<div class="kpi money"><b>${rupee(money)}</b>${L('Collected this month', 'इस महीने मिला')}</div></div>
+  <div class="kpis">${K.map(([g, e, h, n, cls]) => `<button class="kpi ${cls} ${ui.filter === g ? 'on' : ''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e, h)}</button>`).join('')}<button class="kpi money" data-act="summary"><b>${rupee(money)}</b>${L('Collected this month', 'इस महीने मिला')}<small class="kpis2">${L('Summary and Excel', 'सारांश और Excel')} ›</small></button></div>
   <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({ open: ['Needs your work', 'आपका काम बाकी'], pay: ['Payments to confirm', 'भुगतान पुष्टि'], wait: ['Waiting for customer', 'ग्राहक की प्रतीक्षा'], sub: ['Submitted', 'जमा हुए'], done: ['Completed', 'पूरे हुए'], all: ['All requests', 'सभी आवेदन'] })[ui.filter || 'open'])))}</h2>
   <div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile', 'नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter === 'all' ? 'pri' : ''}" data-act="filter" data-arg="all">${L('All', 'सभी')}</button></div></div>
   ${list.length ? `<div class="rlist">${list.map(r => { const g = grp(r); return `<button class="rcard ${g === 'work' || g === 'pay' ? 'todo' : ''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({ id: r.svc }))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${esc(fmt(r.created))}</small></span><span class="rr">${chip(r.status)}<span class="next">${esc(L(...NEXT_O(r)))} ›</span></span></button>`; }).join('')}</div>` : `<div class="card empty">${ic('check')}<p>${L('Nothing here right now.', 'अभी यहाँ कुछ नहीं है।')}</p></div>`}
@@ -495,7 +523,7 @@ function vSettings() {
   <div class="two">
   ${sec('home', L('Shop', 'दुकान'), '', f('gname', 'name', L('Shop name', 'दुकान का नाम')) + f('gsub', 'sub', L('Second line', 'दूसरी लाइन')) + f('gaddr', 'addr', L('Address', 'पता')) + f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"'))}
   ${sec('lock', L('Payments and login', 'भुगतान और लॉगिन'), '', f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"') + `<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
-  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" autocomplete="new-password" placeholder="6-32 characters"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>`)}
+  <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" autocomplete="new-password" placeholder="${L('8 to 32 characters', '8 से 32 अक्षर')}"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>`)}
   ${sec('track', L('Shop hours', 'दुकान का समय'), L('Indian time. Used for the "shop closed" message in chat and for visit times.', 'भारतीय समय। चैट में "दुकान बंद" संदेश और विज़िट के समय के लिए।'), `
   <div class="two tight"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
   <p class="lab">${L('Open on', 'खुले रहने के दिन')}</p><div class="daypick">${DAYN.map((d, i) => `<label><input type="checkbox" data-day="${i}" ${hr.days.includes(i) ? 'checked' : ''}><span>${L(...d)}</span></label>`).join('')}</div>
@@ -619,7 +647,7 @@ const A = {
   role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
   reloadPage: () => location.reload(),
-  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; saveUi(); render(); },
+  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); render(); },
   svc: a => { if (pendFor !== a) pending = {}; pendFor = a; go('service', { svc: a }); },
   open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; pendFor = ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => { try { R = await call('getRequest', R.id, RM, RK); render(); } catch (e) { fail(e); } },
@@ -784,7 +812,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
-  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('File too large. Use a photo or a PDF under 1.5 MB.', 'फ़ाइल बहुत बड़ी है। फोटो या 1.5 MB से छोटी PDF डालें।')); }
+  const fsz = (t.files[0] || {}).size || 0;
+  let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।')); }
   if (t.dataset.doc !== undefined) { pending[t.dataset.doc] = d; renderKeep(); return; }
   if (t.id === 'payf') { payProof = d; renderKeep(); return; }
   if (t.id === 'pvf' || t.id === 'rcf') {
@@ -1112,7 +1141,34 @@ const showApp = () => { if (isStandalone()) return false; try { return localStor
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 if ((DEMO || API) && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
+/* Owner summary: requests and fees for today and this month, and a download that opens in Excel */
+const sumOf = (from, to) => { const l = (O.list || []).filter(r => r.created >= from && r.created < to), paid = (O.list || []).filter(r => r.paid && r.payAt >= from && r.payAt < to);
+  return { n: l.length, done: l.filter(r => r.status === 'done').length, paidN: paid.length, money: paid.reduce((a, r) => a + (Number(r.fee) || 0), 0), due: l.filter(r => !r.paid && r.status !== 'done').reduce((a, r) => a + (Number(r.fee) || 0), 0) }; };
+const monthStart = (y, m) => new Date(y, m, 1).getTime();
+const csvCell = v => { v = v == null ? '' : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const STN = { new: 'New', review: 'Being checked', correction: 'Correction asked', preview: 'Preview sent', signed: 'Signed, waiting for payment', paid: 'Payment sent', submitted: 'Submitted', done: 'Completed' };
 Object.assign(A, {
+  summary: () => {
+    const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), m0 = monthStart(now.getFullYear(), now.getMonth()), m1 = monthStart(now.getFullYear(), now.getMonth() + 1), p0 = monthStart(now.getFullYear(), now.getMonth() - 1);
+    const T = sumOf(d0, d0 + 864e5), M = sumOf(m0, m1), Pm = sumOf(p0, m0);
+    const mn = t => new Date(t).toLocaleDateString(ui.lang === 'hi' ? 'hi-IN' : 'en-IN', { month: 'long', year: 'numeric' });
+    const row = (k, a, b, c) => `<tr><td>${k}</td><td><b>${a}</b></td><td><b>${b}</b></td><td>${c}</td></tr>`;
+    openModal(L('Summary', 'सारांश'), `<table class="kv sumt"><thead><tr><th></th><th>${L('Today', 'आज')}</th><th>${esc(mn(m0))}</th><th>${esc(mn(p0))}</th></tr></thead><tbody>
+      ${row(L('New requests', 'नए आवेदन'), T.n, M.n, Pm.n)}${row(L('Completed (of these)', 'पूरे हुए (इनमें से)'), T.done, M.done, Pm.done)}${row(L('Payments received', 'भुगतान मिले'), T.paidN, M.paidN, Pm.paidN)}${row(L('Fees collected', 'फीस मिली'), rupee(T.money), rupee(M.money), rupee(Pm.money))}${row(L('Fees still to come', 'फीस बाकी'), rupee(T.due), rupee(M.due), rupee(Pm.due))}
+      </tbody></table><p class="muted small">${L('Fees count when you press "Payment received".', 'फीस तब गिनी जाती है जब आप "भुगतान मिला" दबाते हैं।')}</p>
+      <div class="row"><button class="pri" data-act="sumXls" data-arg="${m0}|${m1}">${ic('download')}${L('Download this month (Excel)', 'इस महीने की सूची (Excel)')}</button><button data-act="sumXls" data-arg="${p0}|${m0}">${ic('download')}${L('Last month', 'पिछला महीना')}</button><button data-act="sumXls" data-arg="0|${m1}">${ic('download')}${L('All', 'सभी')}</button></div>`);
+  },
+  sumXls: a => {
+    const [from, to] = a.split('|').map(Number), l = (O.list || []).filter(r => r.created >= from && r.created < to).sort((x, y) => x.created - y.created);
+    const head = ['Request ID', 'Date', 'Name', 'Mobile', 'Service', 'Status', 'Fee (Rs)', 'Paid', 'Paid on'];
+    const dt = t => t ? new Date(t).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const rows = l.map(r => [r.id, dt(r.created), r.name, r.mobile, (r.svcName && (r.svcName.en || r.svcName.hi)) || r.svc, STN[r.status] || r.status, Number(r.fee) || 0, r.paid ? 'Yes' : 'No', r.paid ? dt(r.payAt) : '']);
+    const tot = l.filter(r => r.paid).reduce((x, r) => x + (Number(r.fee) || 0), 0);
+    rows.push([], ['Total collected', '', '', '', '', '', tot]);
+    const csv = '\ufeff' + [head].concat(rows).map(x => x.map(csvCell).join(',')).join('\r\n');
+    const nm = from ? new Date(from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }).replace(/\s+/g, '-') : 'all';
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), safeName(((P && P.shop && P.shop.name) || 'Shop') + ' requests ' + nm) + '.csv');
+  },
   visit: async () => { if (ui.role !== 'customer') ui.role = 'customer'; try { [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); } catch (e) { fail(e); } go('visit'); },
   vday: a => { ui.vday = a; ui.vtime = ''; renderKeep(); },
   vtime: a => { ui.vtime = a; renderKeep(); },
