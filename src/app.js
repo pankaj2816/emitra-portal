@@ -101,7 +101,7 @@ const CONSENT_SIGN = ['I have checked all details above. They are correct and I 
 const CONSENT_UP = ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 
 /* ---------- files ---------- */
-const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 5e6) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
+const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 5242880) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
 const readFile = f => new Promise((res, rej) => {
   if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => /;base64,JVBER/.test(d.data) ? res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }) : rej(new Error('FILE')), rej);
   if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
