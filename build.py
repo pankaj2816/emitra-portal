@@ -38,6 +38,12 @@ gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
 site=shell.replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
+# owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
+# Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.
+own=shell.replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',app)
+own=re.sub(r'<title>[^<]*</title>','<title>Sugam Seva Owner</title>',own,count=1)
+os.makedirs(os.path.join(d,'owner'),exist_ok=True)
+open(os.path.join(d,'owner/index.html'),'w',encoding='utf-8').write(own)
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
 open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shellq.replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)

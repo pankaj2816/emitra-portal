@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DEMO = !!window.MOCK;
-const API = window.API_URL || '';   // sugamseva.com: talks to the Apps Script customer link as a plain web API (works whatever Google accounts the visitor is signed in to)
+const API = window.API_URL || '';
+const ROOT = window.ROOT || '';   // the owner app page (/owner/) sits one folder down and finds the shared files with ../   // sugamseva.com: talks to the Apps Script customer link as a plain web API (works whatever Google accounts the visitor is signed in to)
 // Website owner login (sugamseva.com/#owner): Google sign-in client ID and the shop Gmail, set by build.py from apps-script/Code.gs (CLIENT)
 const BRAND = { gcid: (window.BRAND && window.BRAND.gcid) || '', gacct: (window.BRAND && window.BRAND.gacct) || '' };
 // The demo (demo.html) and the real site share this browser storage on sugamseva.com, so demo data uses its own keys.
@@ -377,7 +378,7 @@ const shopLd = s => {
 let qrWait = false;
 const needQR = () => {
   if (window.qrcode || qrWait || !document.head) return; qrWait = true;
-  const sc = document.createElement('script'); sc.src = 'src/vendor/qrcode.min.js';
+  const sc = document.createElement('script'); sc.src = ROOT + 'src/vendor/qrcode.min.js';
   sc.onload = sc.onerror = () => { qrWait = false; if (typeof renderKeep === 'function') renderKeep(); };
   document.head.appendChild(sc);
 };
@@ -1106,7 +1107,7 @@ function ownerAppSec() {
   else if (canNotify()) alerts = perm === 'granted' && localStorage.getItem(KP + 'ss-notify') !== 'off' ? `<span class="ok">✓ ${L('Notifications on while the app is open', 'ऐप खुला होने पर सूचनाएँ चालू')}</span><button class="sm" data-act="notifyOff">${L('Turn off', 'बंद करें')}</button>` : `<button class="sm" data-act="notifyOn">${L('Turn on notifications', 'सूचनाएँ चालू करें')}</button>`;
   else alerts = `<span class="muted small">${L('This browser cannot show notifications.', 'यह ब्राउज़र सूचनाएँ नहीं दिखा सकता।')}</span>`;
   return `<p class="muted small">${L('Put the owner page on your phone home screen. It opens straight to this login. Turn on phone alerts to get a notification for every new request, payment screenshot and chat message, even when the app is closed or the phone is locked.', 'संचालक पेज को फ़ोन की होम स्क्रीन पर जोड़ें। यह सीधे इसी लॉगिन पर खुलेगा। फ़ोन अलर्ट चालू करें: हर नए आवेदन, भुगतान स्क्रीनशॉट और चैट संदेश की सूचना मिलेगी, ऐप बंद या फ़ोन लॉक होने पर भी।')}</p>
-  ${ios && !app && API ? iosSteps : `<div class="row">${app ? '' : `<button class="sm${ios ? '' : ' pri'}" data-act="install">${L('Add owner app to phone', 'संचालक ऐप फ़ोन में जोड़ें')}</button>`}${alerts}</div>`}
+  ${API && !window.OWNER_PAGE && !app ? `<p>${L('To put the owner app on your phone, open the owner app page on the phone and add it to the home screen from there (on iPhone: in Safari, Share, then Add to Home Screen).', 'संचालक ऐप फ़ोन में जोड़ने के लिए फ़ोन पर संचालक ऐप पेज खोलें और वहीं से होम स्क्रीन पर जोड़ें (iPhone: Safari में शेयर, फिर Add to Home Screen)।')}</p><div class="row"><a class="btn pri" href="owner/#owner">${L('Open the owner app page', 'संचालक ऐप पेज खोलें')}</a>${alerts}</div><p class="muted small">${esc(location.host)}/owner/</p>` : ios && !app && API ? iosSteps : `<div class="row">${app ? '' : `<button class="sm${ios ? '' : ' pri'}" data-act="install">${L('Add owner app to phone', 'संचालक ऐप फ़ोन में जोड़ें')}</button>`}${alerts}</div>`}
   ${ps && ui.pushN > (on ? 1 : 0) ? `<p class="muted small">${L('Phones with alerts on', 'अलर्ट वाले फ़ोन')}: <b>${ui.pushN}</b> <button class="sm quiet" data-act="pushAllOff">${L('Turn off on every phone', 'सभी फ़ोन पर बंद करें')}</button></p>` : ''}
   <p class="muted small">${L('Email alerts (below) keep working too.', 'ईमेल अलर्ट (नीचे) भी चालू रहेंगे।')}</p>`;
 }
@@ -1127,19 +1128,19 @@ const pushState = async () => {
 let installEvt = null;
 /* Owner app: on the owner page the "Add to phone" app opens straight to the owner login (its own icon and name),
    and it can show phone notifications for new requests and chat messages while it is open or in the background. */
-const ownerApp = on => { const l = document.querySelector('link[rel="manifest"]'); if (!l || !(API || DEMO)) return; const want = on ? 'owner.webmanifest' : 'manifest.webmanifest'; if (!l.getAttribute('href').endsWith(want)) l.setAttribute('href', want); };
+const ownerApp = on => { if (window.OWNER_PAGE) return; const l = document.querySelector('link[rel="manifest"]'); if (!l || !(API || DEMO)) return; const want = on ? 'owner.webmanifest' : 'manifest.webmanifest'; if (!l.getAttribute('href').endsWith(want)) l.setAttribute('href', want); };
 const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
 const notifyOwner = (title, body, tag) => {
   if (!canNotify() || Notification.permission !== 'granted' || localStorage.getItem(KP + 'ss-notify') === 'off') return;
   if (localStorage.getItem(KP + 'ss-push') === '1') return;   // phone alerts are on: the push alert shows it (no double buzz)
   if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // the owner is looking at the page: the pop-up message is enough
-  navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
+  navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: ROOT + 'icon-192.png', badge: ROOT + 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
 };
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (ui.role === 'customer' && ui.view === 'home') render(); });
 const isStandalone = () => !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
 const showApp = () => { if (isStandalone()) return false; try { return localStorage.getItem('mcc-appno') !== '1'; } catch (e) { return true; } };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-if ((DEMO || API) && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if ((DEMO || API) && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register(ROOT + 'sw.js').catch(() => {}));
 
 /* Owner summary: requests and fees for today and this month, and a download that opens in Excel */
 const sumOf = (from, to) => { const l = (O.list || []).filter(r => r.created >= from && r.created < to), paid = (O.list || []).filter(r => r.paid && r.payAt >= from && r.payAt < to);
@@ -1224,7 +1225,7 @@ Object.assign(A, {
       } catch (e) { if (e && /^[A-Z]{2,12}$/.test(e.message)) ownerErr(e); else toast(L('Could not turn on alerts on this phone. Try again from the app on your home screen.', 'इस फ़ोन पर अलर्ट चालू नहीं हो सके। होम स्क्रीन वाले ऐप से फिर कोशिश करें।')); }
       return render();
     }
-    if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: 'icon-192.png' })); } } catch (e) {} render(); },
+    if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: ROOT + 'icon-192.png' })); } } catch (e) {} render(); },
   notifyOff: async () => {
     try { localStorage.setItem(KP + 'ss-notify', 'off'); } catch (e) {}
     const c = await pushCfg();
