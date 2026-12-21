@@ -400,8 +400,12 @@ function setPushSubs_(l) { PropertiesService.getScriptProperties().setProperty('
 function pushMsgs_() { try { return JSON.parse(CacheService.getScriptCache().get('pushmsgs') || '[]'); } catch (e) { return []; } }
 function pushSend_(title, body, tag) {
   const subs = pushSubs_(); if (!subs.length) return;
+  // one at a time, so two alerts at the same moment do not overwrite each other
+  const lk = LockService.getScriptLock(), held = lk.tryLock(5000);
+  try {
   const msgs = pushMsgs_().concat([{ t: String(title).slice(0, 80), b: String(body || '').slice(0, 160), tag: String(tag || ''), at: Date.now() }]).slice(-10);
   CacheService.getScriptCache().put('pushmsgs', JSON.stringify(msgs), 21600);
+  } finally { if (held) lk.releaseLock(); }
   const reqs = subs.map(s => ({ url: s.e, method: 'post', payload: '', muteHttpExceptions: true, followRedirects: false,
     headers: { Authorization: vapidAuth_(s.e.match(/^https:\/\/[^/]+/)[0]), TTL: '86400', Urgency: 'high' } }));
   let res = []; try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { return; }
