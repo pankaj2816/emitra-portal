@@ -3,7 +3,7 @@
   "short_name": "SS Owner",
   "description": "Owner dashboard: requests, documents, chats and visits.",
   "start_url": "./owner/#owner",
-  "scope": "./",
+  "scope": "./owner/",
   "display": "standalone",
   "background_color": "#fffaf4",
   "theme_color": "#7a1636",

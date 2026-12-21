@@ -353,11 +353,11 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 @media(max-width:760px){.savebar{bottom:76px}}
 /* last dates */
 .datesband{padding-bottom:0}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--s3)}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:var(--s3)}
 .dcard{display:flex;gap:var(--s3);align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
 .dcard.soon{border-left-color:var(--bad)}
 .dleft{width:58px;flex:none;text-align:center;line-height:1}.dleft b{display:block;font-size:30px;font-weight:800;color:var(--rani2)}.dcard.soon .dleft b{color:var(--bad)}.dleft small{color:var(--mut);font-size:13px}
-.dbody{flex:1;display:flex;flex-direction:column;gap:2px;align-items:flex-start}.dbody b{font-size:17px;line-height:1.25}.dbody small{color:var(--mut)}.dbody button{margin-top:6px}
+.dbody{flex:1;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:2px;align-items:flex-start}.dbody b{font-size:17px;line-height:1.25}.dbody small{color:var(--mut)}.dbody button{margin-top:6px}
 /* app card and review card */
 .appcard{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 26%,var(--card)),var(--card));border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
 .appcard>.ic{width:40px;height:40px;color:var(--rani2)}

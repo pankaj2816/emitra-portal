@@ -337,11 +337,11 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 .savebar .pri{flex:1 1 220px}
 @media(max-width:760px){.savebar{bottom:76px}}
 .datesband{padding-bottom:0}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--s3)}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:var(--s3)}
 .dcard{display:flex;gap:var(--s3);align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
 .dcard.soon{border-left-color:var(--bad)}
 .dleft{width:58px;flex:none;text-align:center;line-height:1}.dleft b{display:block;font-size:30px;font-weight:800;color:var(--rani2)}.dcard.soon .dleft b{color:var(--bad)}.dleft small{color:var(--mut);font-size:13px}
-.dbody{flex:1;display:flex;flex-direction:column;gap:2px;align-items:flex-start}.dbody b{font-size:17px;line-height:1.25}.dbody small{color:var(--mut)}.dbody button{margin-top:6px}
+.dbody{flex:1;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:2px;align-items:flex-start}.dbody b{font-size:17px;line-height:1.25}.dbody small{color:var(--mut)}.dbody button{margin-top:6px}
 .appcard{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 26%,var(--card)),var(--card));border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
 .appcard>.ic{width:40px;height:40px;color:var(--rani2)}
 .appcard>div:not(.row){flex:1 1 220px;display:flex;flex-direction:column}.appcard small{color:var(--mut)}
@@ -473,7 +473,7 @@ const isSig=d=>/signature/i.test(d.en);
 const trDoc=l=>{if(!l||ui.lang!=='hi')return l;const list=(typeof R!=='undefined'&&R&&(R.svcDocs||(svcById(R.svc)||{}).docs))||[];const x=list.find(y=>y.en===l);return(x&&x.hi)||l;};
 const CONSENT_SIGN=['I have checked all details above. They are correct and I allow the shop to submit this form for me.','मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'];
 const CONSENT_UP=['My documents will be used only for this form and deleted 30 days after the work is completed.','मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
-const rawRead=f=>new Promise((res,rej)=>{if(!f.size)return rej(new Error('EMPTY'));if(f.size>5e6)return rej(new Error('BIG'));const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type||'application/octet-stream',data:r.result});r.onerror=()=>rej(new Error('read'));r.readAsDataURL(f);});
+const rawRead=f=>new Promise((res,rej)=>{if(!f.size)return rej(new Error('EMPTY'));if(f.size>5242880)return rej(new Error('BIG'));const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type||'application/octet-stream',data:r.result});r.onerror=()=>rej(new Error('read'));r.readAsDataURL(f);});
 const readFile=f=>new Promise((res,rej)=>{
 if(f.type==='application/pdf'||/\.pdf$/i.test(f.name))return rawRead(f).then(d=>/;base64,JVBER/.test(d.data)?res({...d,type:'application/pdf',data:d.data.replace(/^data:[^;]*;/,'data:application/pdf;')}):rej(new Error('FILE')),rej);
 if(!/^image\//.test(f.type))return rej(new Error('FILE'));

@@ -48,3 +48,14 @@ os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
 open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shellq.replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)
 print('built'+('' if gcid else ' (website owner login off: googleClientId empty in apps-script/Code.gs)'))
+
+# iPhone home screen name: fixed from each manifest's short_name (else iPhone uses the page title, which can show an unread count)
+import json as _j
+for _p, _m in (('index.html', 'manifest.webmanifest'), ('owner/index.html', 'owner.webmanifest')):
+    _root = os.path.dirname(os.path.abspath(__file__)); _p = os.path.join(_root, _p); _m = os.path.join(_root, _m)
+    if os.path.exists(_p) and os.path.exists(_m):
+        _t = _j.load(open(_m, encoding='utf-8')).get('short_name', '')
+        _h = open(_p, encoding='utf-8').read()
+        if _t and 'apple-mobile-web-app-title' not in _h:
+            _h = _h.replace('<link rel="manifest"', '<meta name="apple-mobile-web-app-title" content="' + _t.replace('&', '&amp;').replace('"', '&quot;') + '">\n<link rel="manifest"', 1)
+            open(_p, 'w', encoding='utf-8').write(_h)
