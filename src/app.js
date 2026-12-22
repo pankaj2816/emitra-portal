@@ -109,8 +109,21 @@ function pageTiming() {
   const record = (k, ms) => {
     if (Number.isFinite(ms)) sample[k] = Math.min(60000, Math.max(0, Math.round(ms)));
   };
+  let acknowledged = false;
   const save = () => {
-    try { localStorage.setItem(key, JSON.stringify(sample)); } catch (e) {}
+    const prior = acknowledged ? {} : report;
+    const out = { ...prior, ...sample };
+    const count = Math.min(998, prior.navigationCount || ('ttfb' in prior ? 1 : 0));
+    out.navigationCount = count + 1;
+    out.ttfbMax = Math.max(prior.ttfbMax || prior.ttfb || 0, sample.ttfb || 0);
+    if ('catalogue' in sample) {
+      const n = Math.min(998, prior.catalogueCount || ('catalogue' in prior ? 1 : 0));
+      out.catalogueCount = n + 1;
+      out.catalogue = Math.round(((prior.catalogue || 0) * n + sample.catalogue) / (n + 1));
+      out.catalogueMax = Math.max(prior.catalogueMax || prior.catalogue || 0, sample.catalogue);
+      out.catalogueFailures = Math.min(999, (prior.catalogueFailures || 0) + sample.catalogueFailures);
+    }
+    try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
   };
   const nav = performance.getEntriesByType('navigation')[0];
   if (!nav) return null;
@@ -123,7 +136,7 @@ function pageTiming() {
   try { previous = JSON.parse(localStorage.getItem(key)); } catch (e) {}
   // Do not forward arbitrary stored fields, even if the storage entry was modified.
   const report = {};
-  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker']) {
+  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax']) {
     const n = previous?.[k];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
   }
@@ -138,10 +151,15 @@ function pageTiming() {
     }).observe({ type, buffered: true });
   } catch (e) {}
   window.addEventListener('pagehide', () => { active = false; save(); }, { once: true });
-  setTimeout(save, 5000);
+  setTimeout(() => { if (active) save(); }, 5000);
   return {
-    report: 'ttfb' in report ? report : undefined,
-    finish: start => { record('catalogue', performance.now() - start); save(); }
+    get report() { return !acknowledged && 'ttfb' in report ? report : undefined; },
+    finish(start, ok) {
+      if (ok) acknowledged = true;
+      record('catalogue', performance.now() - start);
+      sample.catalogueFailures = ok ? 0 : 1;
+      save();
+    }
   };
 }
 let timing;
@@ -155,6 +173,7 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   if (API) {
     const controller = new AbortController();
     const monitor = fn === 'getPublic' && typeof timing !== 'undefined' && timing;
+    let success = false;
     const started = monitor && performance.now();
     const body = JSON.stringify({ fn, a, timing: monitor ? monitor.report : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
@@ -165,9 +184,9 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     const timeout = setTimeout(() => controller.abort(), ms);
     fetch(API, { signal: controller.signal, method: 'POST', body, credentials: 'omit', redirect: 'follow' })
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
-    .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null))
+    .then(j => { success = !!j?.v && !j.e; return j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null); })
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started); });
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -434,7 +453,7 @@ function svcCards() {
   return (q ? `<p class="small muted qcount">${list.length} ${L(list.length === 1 ? 'service found' : 'services found', 'सेवाएँ मिलीं')}</p>` : '') + list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><span class="sico">${ic(icOf(s))}</span><span class="sbody"><b>${esc(nm(s))}</b><small>${s.docs.filter(d => !d.opt).length} ${L('documents', 'दस्तावेज़')} · <span class="fee">${rupee(s.fee)}</span></small></span><span class="go">›</span></button>`).join('');
 }
 const docRows = (s, again) => s.docs.map((d, i) => {
-  const f = pending[i], img = f && /^data:image\//.test(f.data);
+  const f = selectedDoc(i), img = f && /^data:image\//.test(f.data);
   return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${f ? ic('check') : ''}</span>
   <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
   <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
@@ -476,7 +495,7 @@ function vTrack() {
     <p></p><div class="row"><button class="pri big" data-act="sign">${ic('pen')}${L('Approve and sign', 'स्वीकार करें और साइन करें')}</button><button class="bad" data-act="issue">${L('Something is wrong', 'कुछ गलत है')}</button></div>
     <div id="issueBox" hidden><label for="itext">${L('What should we change?', 'क्या बदलना है?')}</label><textarea id="itext"></textarea><p></p><button data-act="sendIssue">${L('Send to shop', 'दुकान को भेजें')}</button></div></div>`;
   } else if (r.status === 'signed') {
-    main = (r.payBad ? `<div class="note bad"><b>${L('The shop could not find your payment', 'दुकान को आपका भुगतान नहीं मिला')}</b> (UTR ${esc(r.payBad.utr)})${r.payBad.why ? ': ' + esc(r.payBad.why) : ''}. ${L('Please check the UTR and try again, or contact the shop.', 'कृपया UTR जाँचकर फिर से भेजें, या दुकान से संपर्क करें।')}</div>` : '') + payCard(r);
+    main = (r.payBad ? `<div class="note bad"><b>${L('The shop could not find your payment', 'दुकान को आपका भुगतान नहीं मिला')}</b> (UTR ${esc(r.payBad.utr)})${r.payBad.why ? ': ' + esc(r.payBad.why) : ''}. ${L('Please check the UTR and try again, or contact the shop.', 'कृपया UTR जाँचकर फिर से भेजें, या दुकान से संपर्क करें।')}</div>` : '') + `<div id="paymentPanel">${payCard(r)}</div>`;
   } else if (r.status === 'paid') {
     main = r.pay.unknown ? `<div class="card">${L('The shop needs to verify the previous payment. Please contact the shop before paying again.', 'पिछले भुगतान की जाँच बाकी है। दोबारा भुगतान से पहले दुकान से संपर्क करें।')}</div>` : r.pay.adjustment ? `<div class="card">${L('Received', 'मिला')} ${rupee(r.pay.received)}. ${r.fee > r.pay.received ? L('Balance due', 'बाकी') : L('Refund due', 'वापसी बाकी')} ${rupee(Math.abs(r.fee - r.pay.received))}. ${L('Please contact the shop.', 'दुकान से संपर्क करें।')}</div>` : `<div class="card"><h3>${L('Payment sent', 'भुगतान भेजा गया')}</h3>${r.pay.utr ? `<p>UTR: <b>${esc(r.pay.utr)}</b></p>` : ''}${r.pay.proof ? `<p>✓ ${L('Payment screenshot sent', 'भुगतान का स्क्रीनशॉट भेजा गया')}</p>` : ''}<p class="muted small">${L('The shop will check it and confirm.', 'दुकान जाँचकर पुष्टि करेगी।')}</p></div>`;
   } else if (r.status === 'submitted' || r.status === 'done') {
@@ -529,8 +548,8 @@ function featureView(name, props) {
       .catch(() => failedViews.add(name)).finally(() => {
         loadingViews.delete(name);
         if (name === 'chat' && ui.chatOpen) paintChat();
-        if (name === 'payment' && ui.view === 'track' && R?.status === 'signed') renderKeep();
-        if (name === 'booking' && ui.view === 'visit') renderKeep();
+        if (name === 'payment') updatePayment();
+        if (name === 'booking') updateBooking();
       });
     loadingViews.set(name, task);
   }
@@ -546,9 +565,20 @@ let qrWait = false, qrFailed = false;
 const needQR = () => {
   if (window.qrcode || qrWait || qrFailed || !document.head) return; qrWait = true;
   const sc = document.createElement('script'); sc.src = ROOT + 'src/vendor/qrcode.min.js';
-  sc.onload = sc.onerror = () => { qrWait = false; qrFailed = !window.qrcode; if (ui.view === 'track' && R?.status === 'signed') renderKeep(); };
+  sc.onload = sc.onerror = () => { qrWait = false; qrFailed = !window.qrcode; updatePayment('#paymentQR'); };
   document.head.appendChild(sc);
 };
+function updatePayment(selector) {
+  const panel = $('#paymentPanel');
+  if (!panel || ui.view !== 'track' || R?.status !== 'signed') return;
+  if (!selector) { panel.innerHTML = payCard(R); return; }
+  const old = panel.querySelector(selector);
+  if (!old) return;
+  const template = document.createElement('template');
+  template.innerHTML = payCard(R);
+  const next = template.content.querySelector(selector);
+  if (next) old.replaceWith(next);
+}
 function payCard(r) {
   if (r.paymentUpi) needQR();
   return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof });
@@ -737,8 +767,31 @@ function vSettings() {
 // @owner-end
 /* ---------- render ---------- */
 let sigPad = null, mPad = null;
+// Keep correction files independent of the pinned new application.
+let attachmentScope = '', corrections = new Map(), proofRead = 0;
+const requestScope = () => ui.role === 'customer' && ui.view === 'track' && R
+  ? JSON.stringify([R.id, R.rev, R.status]) : '';
+function bindAttachments() {
+  const scope = requestScope();
+  if (scope === attachmentScope) return;
+  attachmentScope = scope;
+  corrections = new Map();
+  payProof = null;
+  proofRead++;
+}
+function correctionLabel(i) {
+  return (R.svcDocs || svcById(R.svc)?.docs || [])[i]?.en;
+}
+function selectedDoc(i) {
+  return ui.view === 'track' ? corrections.get(correctionLabel(i)) : pending[i];
+}
+function selectDoc(i, file) {
+  if (ui.view === 'track') corrections.set(correctionLabel(i), file);
+  else pending[i] = file;
+}
 let payProof = null;   // payment screenshot chosen by the customer, not sent yet
 function render(restoreDraft = true) {
+  bindAttachments();
   top();
   if (!P) return;
   let h;
@@ -778,23 +831,38 @@ let sending = false;
 const keepCur = () => { try { sessionStorage.setItem('ss-cur', JSON.stringify({ id: R.id, m: RM, k: RK })); } catch (e) {} };
 const viewHash = () => ui.role === 'owner' && API ? '#owner' : ui.role !== 'customer' ? '' : ui.view === 'service' && ui.svc ? '#svc=' + ui.svc : ui.view === 'track' && R ? '#req=' + R.id : ['help', 'visit'].includes(ui.view) ? '#' + ui.view : '';
 const pushView = replace => { if (!HIST) return; const h = viewHash(); if ((location.hash || '') !== h) try { history[replace ? 'replaceState' : 'pushState'](null, '', h || location.pathname + location.search); } catch (e) {} };
+let catalogueLoading = false, pendingLink = '';
 const fromHash = async () => {
-  const h = decodeURIComponent(location.hash || '');
+  pendingLink = '';
+  let h = location.hash || '';
+  try { h = decodeURIComponent(h); } catch (e) { h = '#invalid'; }
   if (h === '#owner') { if (API && ui.role !== 'owner') ownerResume(); return; } let v = 'home', extra = {};
   if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; pinService(h.slice(5)); extra.svc = h.slice(5); }
   else if (h.startsWith('#req=')) {
     const id = h.slice(5);
-    if (!(R && R.id === id)) { let c = null; try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {} if (!c || c.id !== id) { const m = ui.mine.find(x => x.id === id); if (m) c = { id, m: m.mobile, k: m.key }; }
-      if (c) { try { R = await call('getRequest', c.id, c.m, c.k || ''); RM = c.m; RK = c.k || ''; } catch (e) { R = null; } } }
+    if (R?.id !== id || R.status === 'signed') {
+      let c = R?.id === id ? { id, m: RM, k: RK } : null;
+      if (!c) try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {} if (!c || c.id !== id) { const m = ui.mine.find(x => x.id === id); if (m) c = { id, m: m.mobile, k: m.key }; }
+      if (c) {
+        const route = location.hash;
+        try {
+          const next = await call('getRequest', c.id, c.m, c.k || '');
+          if (location.hash !== route) return;
+          R = next; RM = c.m; RK = c.k || '';
+        } catch (e) {
+          if (location.hash !== route) return;
+          R = null;
+        }
+      }
+    }
     if (R && R.id === id) v = 'track';
   } else if (h === '#visit') {
     v = 'visit';
-    Promise.all([qcall('visitSlots'), loadMyVisits()]).then(([slots]) => {
-      if (ui.view === 'visit') { VS = slots; renderKeep(); }
-    }).catch(fail);
+    startBooking();
   } else if (h === '#help') v = 'help';
+  else if (h.startsWith('#svc=') && catalogueLoading) pendingLink = location.hash;
   else if (h.startsWith('#svc=') && P) toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।'));
-  Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h) pushView(true); window.scrollTo(0, 0);
+  Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h && !pendingLink) pushView(true); window.scrollTo(0, 0);
 };
 if (HIST) window.addEventListener('popstate', () => { if (skipPop) { skipPop = false; return; } if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; return; } if (ui.role === 'customer') fromHash(); });
 // leaving the page while documents are chosen but not sent: ask first
@@ -821,6 +889,18 @@ const mob = v => { const d = String(v || '').replace(/\D/g, ''); return d.length
 const rid = v => { const x = String(v || '').toUpperCase().replace(/[\s_]/g, ''); const m = x.match(/^(?:MC-?)?(\d+)$/); return m ? 'MC-' + m[1] : x; };
 const remember = r => { ui.mine = [{ id: r.id, key: r.key || RK, mobile: r.mobile, name: r.name, svcName: r.svcName }, ...ui.mine.filter(m => m.id !== r.id)]; saveUi(); };
 // Speed: the whole dashboard comes in one call (ownerBoot). Older Google script: four calls at once, as before.
+function validCatalogue(c) {
+  const str = x => typeof x === 'string';
+  const named = x => x && str(x.en) && (x.hi == null || str(x.hi));
+  const list = (a, fn) => Array.isArray(a) && a.every(fn);
+  const h = c?.shop?.hours;
+  return str(c?.shop?.name) && ['phone','sub','addr','review','upi'].every(k => c.shop[k] == null || str(c.shop[k])) &&
+    (!h || (str(h.open) && str(h.close) && list(h.days, d => Number.isInteger(d) && d >= 0 && d <= 6))) &&
+    list(c.services, s => named(s) && str(s.id) && Number.isFinite(s.fee) &&
+      list(s.docs, named) && list(s.fields, str)) &&
+    list(c.updates, u => named(u) && (u.date == null || str(u.date))) &&
+    list(c.dates, d => named(d) && str(d.date) && /^\d{4}-\d{2}-\d{2}$/.test(d.date));
+}
 const PKEY = 'ss-pub', PTIME = 'ss-pub-at';
 function cachePublic(json) {
   if (API) try {
@@ -867,6 +947,18 @@ const ownerErr = e => { if (e && e.message === 'STALE') return; const k = fail(e
 const retryKey = KP + 'ss-submission';
 let attempt = null;
 const hexBytes = data => Array.from(data, b => b.toString(16).padStart(2, '0')).join('');
+let visitAttempt;
+const visitRetryKey = KP + 'ss-visit-attempt';
+async function bookingToken(details) {
+  const text = JSON.stringify(details);
+  const digest = crypto.subtle ? hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))) : '';
+  if (digest && !visitAttempt) try { visitAttempt = JSON.parse(sessionStorage.getItem(visitRetryKey)); } catch (e) {}
+  if (visitAttempt && (digest ? visitAttempt.digest === digest : visitAttempt.text === text)) return visitAttempt.token;
+  const token = hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+  visitAttempt = digest ? { digest, token } : { text, token };
+  if (digest) try { sessionStorage.setItem(visitRetryKey, JSON.stringify(visitAttempt)); } catch (e) {}
+  return token;
+}
 async function submissionToken(payload) {
   // Translated wording is recorded on the first receipt. Identity uses the consent version.
   const text = JSON.stringify({ ...payload, consentText: undefined, schema: undefined });
@@ -1063,15 +1155,16 @@ const A = {
   role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID && !DEV) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); if (DEV && !ui.ost.isOwner && !GID) setDev(''); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); rememberPhone(); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
 // @owner-end
+  retryQR: () => { qrFailed = false; updatePayment('#paymentQR'); },
   retryView: name => {
     if (!failedViews.delete(name)) return;
     featurePaths[name] += '&retry=1';
-    if (name === 'chat') paintChat(); else renderKeep();
+    if (name === 'chat') paintChat(); else if (name === 'payment') updatePayment(); else updateBooking();
   },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else render(); },
   svc: a => { pinService(a); go('service', { svc: a }); },
-  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; pending = {}; pendFor = ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
+  open: async a => { const [id, m, k] = a.split('|'); try { R = await call('getRequest', id, m, k || ''); RM = m; RK = k || ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => {
     const open = R;
     try {
@@ -1086,6 +1179,7 @@ const A = {
     if (sending) return;
     const s = pinnedService, n = val('cn'), m = mob(val('cm'));
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
+    if (s.docs.length > 20) return toast(L('Maximum 20 documents.', 'अधिकतम 20 दस्तावेज़।'));
     if (s.docs.some((d, i) => !d.opt && !pending[i])) return toast(L(...ERR.DOCS));
     if (!$('#cok').checked) return toast(L(...ERR.CONSENT));
     // one send at a time: both Send buttons (card and bottom bar) are locked until it finishes
@@ -1130,9 +1224,10 @@ const A = {
       document.querySelectorAll('[data-act="submitReq"]').forEach(x => { x.disabled = false; x.textContent = x.closest('.actionbar') ? L('Send', 'भेजें') : L('Send documents', 'दस्तावेज़ भेजें'); }); }
   },
   resend: async () => {
-    const sd = R.svcDocs || (svcById(R.svc) || { docs: [] }).docs; const docs = Object.keys(pending).filter(i => sd[i]).map(i => ({ ...pending[i], label: sd[i].en }));
+    if (!attachmentScope || attachmentScope !== requestScope()) return;
+    const docs = Array.from(corrections, ([label, file]) => ({ ...file, label }));
     if (!docs.length) return toast(L('Upload the corrected document first.', 'पहले सही दस्तावेज़ अपलोड करें।'));
-    try { R = await call('custResend', R.id, RM, RK, docs, R.rev); pending = {}; pendFor = ''; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { customerError(e); }
+    try { const scope = corrections, result = await call('custResend', R.id, RM, RK, docs, R.rev); if (scope !== corrections) return; R = result; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { customerError(e); }
   },
   clearSig: () => sigPad && sigPad.clear(),
   issue: () => { const b = $('#issueBox'); b.hidden = !b.hidden; },
@@ -1144,21 +1239,21 @@ const A = {
     try { R = await call('custSign', R.id, RM, RK, { rev: R.rev, name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
     catch (e) { customerError(e); b.disabled = false; }
   },
-  paid: async (a, b) => { const u = val('utr').replace(/\s/g, '');
+  paid: async (a, b) => { if (!attachmentScope || attachmentScope !== requestScope()) return; const u = val('utr').replace(/\s/g, '');
     if (u && !/^\d{12}$/.test(u)) return toast(L('The UTR number has 12 digits.', 'UTR नंबर 12 अंकों का होता है।'));
     if (!u && !payProof) return toast(L('Attach the payment screenshot or enter the 12-digit UTR number.', 'भुगतान का स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।'));
     if (b) b.disabled = true;
-    try { R = await call('custPaid', R.id, RM, RK, u, payProof ? { name: payProof.name, data: payProof.data } : null, R.rev); payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
+    try { const scope = corrections, result = await call('custPaid', R.id, RM, RK, u, payProof ? { name: payProof.name, data: payProof.data } : null, R.rev); if (scope !== corrections) return; R = result; payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
     catch (e) { if (b) b.disabled = false; customerError(e); } },
   viewProof: () => { if (payProof) showFile(payProof, L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')); },
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w, R.rev); showFile(f); } catch (e) { customerError(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
   clearDsig: () => mPad && mPad.clear(),
-  viewDoc: (a, t) => { const f = pending[a]; if (!f) return; const row = t && t.closest('.docrow'), title = row ? row.querySelector('.n b').childNodes[0].textContent.trim() : f.name;
+  viewDoc: (a, t) => { const f = selectedDoc(a); if (!f) return; const row = t && t.closest('.docrow'), title = row ? row.querySelector('.n b').childNodes[0].textContent.trim() : f.name;
     const tip = `<p class="note small">${L('Check that all text, photo and numbers are clear and easy to read. If it is blurry, dark or cut off, close this and tap Retake.', 'देखें कि सारा लिखा हुआ, फोटो और नंबर साफ़ पढ़ने में आ रहे हैं। अगर धुंधला, अंधेरा या कटा हुआ है तो बंद करके "फिर से" दबाएँ।')}</p>`;
     if (/^data:image\//.test(f.data)) return openModal(title, `${tip}<img src="${esc(f.data)}" alt="">`);
     showFile(f, title); $('#mb').insertAdjacentHTML('afterbegin', tip); },
-  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); pending[a] = { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }; mPad = null; A.closeModal(); renderKeep(); },
+  saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); selectDoc(a, { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }); mPad = null; A.closeModal(); renderKeep(); },
   viewAck: () => { const r = ui.role === 'owner' ? OR : R; if (r && r.ack) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), ackHtml(r)); },
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
@@ -1268,6 +1363,8 @@ const A = {
   saveSvc: async a => {
     const en = val('sen'); if (!en) return toast(L('Enter a name', 'नाम लिखें'));
     const docs = val('sdocs').split('\n').map(x => x.trim()).filter(Boolean).map(l => { const opt = l[0] === '?'; const [e, h] = l.replace(/^\?/, '').split('|'); return { en: e.trim(), hi: (h || '').trim(), opt }; });
+    if (docs.length > 20 || new Set(docs.map(d => d.en)).size !== docs.length || docs.some(d => !d.en || d.en.length > 120))
+      return toast(L('Use up to 20 unique document names, each 1–120 characters.', 'अधिकतम 20 अलग दस्तावेज़ नाम लिखें, प्रत्येक 1–120 अक्षर।'));
     try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), cat: val('scat'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); refreshPub(); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); refreshPub(); go('services'); } catch (e) { ownerErr(e); } },
@@ -1349,10 +1446,16 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
+  const scope = corrections, view = ui.view, proof = t.id === 'payf' ? ++proofRead : 0;
+  const label = view === 'track' && t.dataset.doc !== undefined ? correctionLabel(t.dataset.doc) : '';
   const selection = pending, fileRequest = OR, fsz = (t.files[0] || {}).size || 0;
   let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।')); }
-  if (t.dataset.doc !== undefined) { if (selection !== pending) return; pending[t.dataset.doc] = d; renderKeep(); return; }
-  if (t.id === 'payf') { payProof = d; renderKeep(); return; }
+  if (t.dataset.doc !== undefined) {
+    if (view !== ui.view || scope !== corrections || selection !== pending) return;
+    if (view === 'track' && (!label || label !== correctionLabel(t.dataset.doc))) return;
+    selectDoc(t.dataset.doc, d); renderKeep(); return;
+  }
+  if (t.id === 'payf') { if (scope !== corrections || proof !== proofRead || !attachmentScope) return; payProof = d; updatePayment('.payproof'); return; }
 // @owner-begin
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
@@ -1624,6 +1727,24 @@ async function loadMyVisits() {
   MV = out.filter(v => v.status === 'booked' ? v.date >= istToday() : daysLeft(v.date) >= -3);
 }
 let slotVersion = 0;
+function startBooking() {
+  VS = null;
+  ui.vtime = '';
+  const version = ++slotVersion;
+  Promise.all([qcall('visitSlots'), loadMyVisits()]).then(([slots]) => {
+    if (version !== slotVersion || ui.view !== 'visit') return;
+    VS = slots;
+    updateBooking();
+  }).catch(() => {
+    if (version !== slotVersion || ui.view !== 'visit') return;
+    VS = { failed: true, days: [] };
+    updateBooking();
+  });
+}
+function updateBooking() {
+  const panel = $('#bookingPanel');
+  if (panel && ui.view === 'visit') panel.innerHTML = bookingBody();
+}
 async function refreshSlots() {
   const version = ++slotVersion;
   try {
@@ -1632,7 +1753,8 @@ async function refreshSlots() {
     VS = slots; renderKeep();
   } catch (e) { if (ui.view === 'visit') toast(L('Reopen this page to refresh times.', 'समय अपडेट करने के लिए पेज फिर खोलें।')); }
 }
-function vVisit() {
+function vVisit() { return `<div id="bookingPanel">${bookingBody()}</div>`; }
+function bookingBody() {
   return featureView("booking", { P, VS, MV, DAYN, ui, L, esc, nm, fdate, hm, vchip, ic, hoursText, istToday });
 }
 
@@ -1762,7 +1884,7 @@ Object.assign(A, {
     saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), safeName(((P && P.shop && P.shop.name) || 'Shop') + ' requests ' + nm) + '.csv');
   },
 // @owner-end
-  visit: async () => { if (ui.role !== 'customer') ui.role = 'customer'; try { [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); } catch (e) { fail(e); } go('visit'); },
+  visit: () => { ui.role = 'customer'; startBooking(); go('visit'); },
   vday: a => { ui.vday = a; ui.vtime = ''; renderKeep(); },
   vtime: a => { ui.vtime = a; renderKeep(); },
   visitBook: async (a, b) => {
@@ -1771,7 +1893,13 @@ Object.assign(A, {
     if (!name || !/^[6-9]\d{9}$/.test(mobile)) return toast(L('Please enter your name and a 10-digit mobile number.', 'कृपया नाम और 10 अंकों का मोबाइल नंबर लिखें।'));
     b.disabled = true;
     try {
-      const r = await call('visitBook', { name, mobile, date: ui.vday, time: ui.vtime, svc: val('vsvc'), note: val('vnote'), website: val('vweb') });
+      const details = { name, mobile, date: ui.vday, time: ui.vtime, svc: val('vsvc'), note: val('vnote'), website: val('vweb') };
+      const token = await bookingToken(details);
+      const r = await call('visitBook', { ...details, attempt: token });
+      if (visitAttempt?.token === token) {
+        visitAttempt = null;
+        try { sessionStorage.removeItem(visitRetryKey); } catch (e) {}
+      }
       saveVisitKeys([{ id: r.id, key: r.key }, ...myVisitKeys().filter(x => x.id !== r.id)]);
       const v = r.visit; ui.vtime = '';
       MV = [{ ...v, key: r.key }, ...MV.filter(x => x.id !== r.id)];
@@ -1849,25 +1977,34 @@ Object.assign(A, {
   const OWN = location.hash === '#owner' || !!window.OWNER_PAGE || /\/owner\/?$/.test(location.pathname);   // sugamseva.com/#owner opens the owner login
   if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   let shown = '';
+  catalogueLoading = !!API && !OWN;
   if (API) {
     // A blocked or damaged browser cache must never hide the built-in catalogue.
+    const clearPublic = () => {
+      try { localStorage.removeItem(PKEY); localStorage.removeItem(PTIME); } catch (e) {}
+    };
     try {
       const cached = JSON.parse(localStorage.getItem(PKEY) || 'null');
-      if (typeof cached?.shop?.name === 'string' && Array.isArray(cached.services) &&
-          cached.services.every(s => s && typeof s.id === 'string' && Array.isArray(s.docs)) &&
-          Array.isArray(cached.updates) && Array.isArray(cached.dates)) P = cached;
-    } catch (e) {}
+      if (validCatalogue(cached)) P = cached;
+      else clearPublic();
+    } catch (e) { clearPublic(); }
     if (!P) P = window.PUB0;
     if (P) {
       shown = JSON.stringify(P);
-      if (!OWN) {
-        if (HIST && location.hash && !location.hash.startsWith('#req=')) fromHash();
+      if (!OWN) try {
+        if (HIST && location.hash && !location.hash.startsWith('#req=')) await fromHash();
         else if (HIST && location.hash) { render(); fromHash(); }
         else {
           render();
           if (['findSvc', 'toSvc', 'toTrack'].includes(window.initialAction)) A[window.initialAction]();
           delete window.initialAction;
         }
+      } catch (e) {
+        clearPublic();
+        P = window.PUB0;
+        shown = JSON.stringify(P);
+        ui.view = 'home';
+        render();
       }
     }
   }
@@ -1878,11 +2015,20 @@ Object.assign(A, {
   if (API && shown && !OWN) try {
     const savedAt = Number(localStorage.getItem(PTIME)), now = Date.now(), age = now - savedAt;
     const day = time => Math.floor((time + 330 * 60000) / 864e5);
-    if (age >= 0 && age < 300000 && day(now) === day(savedAt) && shown === localStorage.getItem(PKEY)) return;
+    if (!pendingLink && age >= 0 && age < 300000 && day(now) === day(savedAt) && shown === localStorage.getItem(PKEY)) {
+      catalogueLoading = false;
+      return;
+    }
   } catch (e) {}
   try {
     const fresh = await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
+    if (!validCatalogue(fresh)) throw Error('CATALOGUE');
     cachePublic(s);
+    catalogueLoading = false;
+    if (pendingLink && location.hash === pendingLink && ui.view === 'home') {
+      P = fresh;
+      return fromHash();
+    }
     if (s !== shown) {
       P = fresh;
       if (!shown) render();
@@ -1897,8 +2043,10 @@ Object.assign(A, {
           if (old && el && !el.isEqualNode(old)) old.replaceWith(el);
         }
       } else if (ui.view === 'help') renderKeep();
+      else if (ui.view === 'visit') top();
     }
   } catch (e) {
+    catalogueLoading = false;
     if (ownFast) return;
     if (shown) { toast(L('No internet connection. Showing saved information.', 'इंटरनेट कनेक्शन नहीं है। सेव की हुई जानकारी दिखा रहे हैं।')); return; }   // the saved copy is already on screen
     top(); $('#app').innerHTML = `<section class="band"><div class="wrap"><div class="card"><h2>${L('Could not connect', 'कनेक्ट नहीं हो सका')}</h2><p>${L('Please check your internet connection and try again.', 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।')}</p><button class="pri" data-act="reloadPage">${L('Try again', 'फिर से कोशिश करें')}</button></div></div></section>`;

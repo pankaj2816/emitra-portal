@@ -84,8 +84,8 @@ self.addEventListener('fetch', e => {
   const saved = () => cached(r).then(m => m || (r.mode === 'navigate' && !own ? cached('./') : undefined)).then(clean).catch(() => null);
   if (r.mode !== 'navigate') {
     // Never serve a different feature version to a page after an update.
-    const asset = caches.open(C).then(cache => cache.match(r)).catch(() => null);
-    return e.respondWith(net.catch(() => asset.then(m => m || Response.error())));
+    const asset = () => caches.open(C).then(cache => cache.match(r)).catch(() => null);
+    return e.respondWith(net.catch(() => asset().then(m => m || Response.error())));
   }
   e.respondWith(new Promise(done => {
     let over = false; const finish = x => { if (!over) { over = true; done(x); } };

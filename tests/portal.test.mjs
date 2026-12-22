@@ -778,7 +778,7 @@ test('static home includes both translations and excludes owner actions, credent
     assert.doesNotMatch(body, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
     for (const subset of ['latin','devanagari']) for (const weight of [400,600,800]) {
       const path = 'fonts/mukta-' + subset + '-' + weight + '-normal.woff2';
-      assert.ok(body.includes(path));
+      assert.equal(body.includes(path), subset !== 'devanagari' || weight !== 600);
       assert.equal(readFileSync(path).subarray(0,4).toString(), 'wOF2');
     }
   }
@@ -846,4 +846,121 @@ test('worker returns same-page cache after 1.2s and finishes updating in the bac
   assert.equal(stored,'fresh');
   handle({request: { ...request, method: 'POST' }});
   handle({request: { ...request, url: 'https://script.google.com/' }});
+});
+
+test('config reader crossing a flush cannot republish old settings', () => {
+  const code = read('apps-script/Code.gs'), cache = new Map([['publicRev','first']]);
+  let sheet = '{"shop":{"upi":"old"}}', pause, fail = false;
+  const range = {
+    setNumberFormat(){}, setValues(v){ sheet = v[0][0]; },
+    getValues(){ const snapshot = sheet; if (pause) { const go = pause; pause = null; go(); } return [[snapshot]]; }
+  };
+  const make = vm.runInNewContext(code.slice(code.indexOf('function gdb_()'),code.indexOf('function testEmail()')) + '\ngdb_', {
+    CacheService:{ getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)}) },
+    PropertiesService:{getScriptProperties:()=>({getProperty:()=>'id'})},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getLastRow:()=>1,getRange:()=>range})}),flush(){if(fail) throw Error('flush');}},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}, Utilities:{getUuid:()=>crypto.randomUUID()},
+    pushDb_:()=>null, API_CTX_:false, sha_:String
+  });
+  const writer = make();
+  pause = () => writer.tx(()=>writer.setCfg({shop:{upi:'new'}}));
+  assert.equal(make().cfg().shop.upi,'old');
+  assert.equal(make().cfg().shop.upi,'new');
+  cache.set('cfg:'+cache.get('publicRev'),'{"shop":{"upi":"bad"}}');
+  assert.equal(make().paymentUpi(),'new');
+  fail = true;
+  assert.throws(()=>writer.tx(()=>writer.setCfg({shop:{upi:'next'}})),/flush/);
+  assert.equal(cache.has('publicRev'),false);
+  assert.equal(make().cfg().shop.upi,'next');
+  const {db,act,sign,read:customer} = workflow();
+  db.paymentUpi = () => 'authoritative';
+  act('preview'); sign();
+  assert.equal(customer().paymentUpi,'authoritative');
+});
+
+test('failed temporary signature removal is retried on manual deletion', () => {
+  const {db,act,sign,files,id} = workflow();
+  act('preview');
+  const save = db.saveFile, drop = db.dropFile;
+  db.saveFile = (...a) => { const result = save(...a); act('draft',{fee: 42}); return result; };
+  db.dropFile = () => { throw Error('Drive'); };
+  assert.throws(()=>sign(), /STATE/);
+  assert.equal(db.pendingApprovals().length,1);
+  assert.equal(files().length,3);
+  db.dropFile = drop;
+  act('delete');
+  assert.equal(db.get(id),null);
+  assert.equal(files().length,0);
+  assert.equal(db.pendingApprovals().length,0);
+});
+
+test('lost signature acknowledgement never trashes a committed approval', () => {
+  const {db,act,sign,files,id,api} = workflow();
+  act('preview');
+  const put = db.put;
+  db.put = r => { put(r); throw Error('lost'); };
+  assert.throws(()=>sign(), /lost/);
+  db.put = put;
+  db.deferApproval(id,db.get(id).sign.img);
+  api.purgeOld();
+  assert.equal(db.pendingApprovals().length,0);
+  assert.equal(files().length,3);
+  assert.equal(db.get(id).status,'signed');
+});
+
+test('retry booking with a lost response returns one receipt and one alert', () => {
+  const {db,api} = setup(), day = api.visitSlots().days.find(d=>d.slots.some(s=>s.free>=2));
+  const request = {name:'Test', mobile:payload().mobile, date:day.date, time:day.slots.find(s=>s.free>=2).t, attempt:'b'.repeat(32)};
+  let alerts = 0;
+  db.push = {count:()=>1,send:()=>alerts++};
+  const receipt = api.visitBook(request);
+  assert.deepEqual(api.visitBook(request),receipt);
+  assert.equal(db.visitAll().length,1);
+  assert.equal(alerts,1);
+  assert.throws(()=>api.visitBook({...request,name:'Changed'}),/DETAILS/);
+  assert.notEqual(api.visitBook({...request,attempt:'c'.repeat(32)}).id,receipt.id);
+  assert.deepEqual(api.visitBook(request),receipt);
+});
+
+for (const n of [12,13,20,21]) test('direct and staged upload count '+n, () => {
+  const {api,files} = setup(), token = api.ownerLogin('123456'), p = payload();
+  const service = api.getPublic().services.find(s=>s.id===p.svc);
+  service.docs = Array.from({length:n},(_,i)=>({en:'Doc '+i,opt:i%2===1}));
+  p.docs = service.docs.map(d=>file(d.en));
+  const {uploadPart_,restoreParts_} = uploadFixture();
+  const staged = {...p,docs:p.docs.map(d=>({...d,length:4,data:'data:image/png;base64,'}))};
+  if(n>20){
+    assert.throws(()=>api.ownerSaveService(token,service),/DOCS/);
+    assert.throws(()=>api.createRequest(p),/DOCS/);
+    assert.throws(()=>restoreParts_(staged),/DOCS/);
+    assert.equal(files().length,0);
+    return;
+  }
+  api.ownerSaveService(token,service);
+  uploadPart_(p.submission,p.mobile,0,'AAAA'.repeat(n));
+  restoreParts_(staged);
+  assert.deepEqual(staged.docs.map(d=>d.data),p.docs.map(d=>d.data));
+  const {id,key} = api.createRequest(p);
+  assert.equal(files().length,n);
+  const rev = api.ownerGet(token,id).rev;
+  api.ownerAct(token,id,'fix',{rev,msg:'correct'});
+  const resend = docs => api.custResend(id,p.mobile,key,docs,api.getRequest(id,p.mobile,key).rev);
+  assert.throws(()=>resend([file('unknown')]),/DOCS/);
+  assert.throws(()=>resend([p.docs[0],p.docs[0]]),/DOCS/);
+  assert.equal(resend(staged.docs).docs.length,n);
+  assert.equal(files().length,n);
+});
+
+test('asset cache lookup only happens on network failure and matches the exact version', async () => {
+  let handle, result, update, offline = false, matches = 0;
+  const request = {method:'GET',url:'https://portal.test/src/features/payment.js?v=1'};
+  vm.runInNewContext(read('sw.js'),{
+    location:{origin:'https://portal.test'},self:{addEventListener:(type,fn)=>{if(type==='fetch')handle=fn;}},
+    fetch:async()=>{if(offline)throw Error('offline');return new Response('live');},
+    caches:{open:async()=>({put(){},match(r,options){matches++;assert.equal(r,request);assert.equal(options,undefined);return new Response('saved');}})},Response,URL
+  });
+  const get = async()=>{ handle({request,respondWith:p=>result=p,waitUntil:p=>update=p});await update;return (await result).text(); };
+  assert.equal(await get(),'live');assert.equal(matches,0);
+  offline=true;
+  assert.equal(await get(),'saved');assert.equal(matches,1);
 });

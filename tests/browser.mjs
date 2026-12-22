@@ -49,6 +49,7 @@ try {
         if (mode === 'lost') { mode = 'retry'; return route.abort(); }
         if (mode === 'legacy') delete result.v.request;
       }
+      if (fn === 'visitBook' && mode === 'lost-booking') { mode = 'slots-down'; return route.abort(); }
     } catch (e) { result = { e: e.message }; }
     await route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: result });
   });
@@ -98,9 +99,12 @@ try {
   await page.locator('[data-act="vtime"]:enabled').first().click();
   await page.fill('#vname', 'Local Test');
   await page.fill('#vmob', '9000000001');
-  mode = 'slots-down';
+  mode = 'lost-booking';
+  await page.click('[data-act="visitBook"]');
+  await page.waitForSelector('#toast.on');
   await page.click('[data-act="visitBook"]');
   await page.waitForSelector('#modal.on .okbig');
+  assert.equal(db.visitAll().length,1);
   assert.equal(db.visitAll()[0].status, 'booked');
   await page.locator('#modal.on [data-act="closeModal"]').first().click();
   const cancel = page.locator('[data-act="visitCancel"]').first();
@@ -108,7 +112,7 @@ try {
   await cancel.click();
   await cancel.waitFor({ state: 'hidden' });
   assert.equal(db.visitAll()[0].status, 'cancelled');
-  assert.equal(calls.filter(fn => fn === 'visitBook').length, 1);
+  assert.equal(calls.filter(fn => fn === 'visitBook').length, 2);
   console.log('PASS booking and cancellation survive failed slot refresh');
   const publicCount = () => calls.filter(x => x === 'getPublic').length;
   const count = publicCount();

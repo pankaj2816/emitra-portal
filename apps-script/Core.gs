@@ -51,7 +51,12 @@ function makeCore(db) {
   };
   // Only photos (JPEG, PNG) and PDF are accepted
   const OKTYPE = /^data:(image\/jpeg|image\/png|application\/pdf);base64,[A-Za-z0-9+/=]+$/;
-  const checkFiles = list => (list || []).slice(0, 12).map(d => {
+  const documentList = list => {
+    if (list == null) return [];
+    if (!Array.isArray(list) || list.length > 20) E('DOCS');
+    return list;
+  };
+  const checkFiles = list => documentList(list).map(d => {
     if (!d || !OKTYPE.test(d.data || '')) E('FILE');
     if (d.data.length > 7e6) E('BIG');   // about 5 MB per file (photos are made smaller in the browser first)
     return d;
@@ -76,6 +81,25 @@ function makeCore(db) {
       const refs = r ? [...r.docs, ...(r.voided || []).map(v => ({ id: v.img })), r.preview, r.draft && r.draft.preview, r.receipt, r.pay && r.pay.proof, { id: r.sign && r.sign.img }] : [];
       drop(files.filter(f => !refs.some(x => x && x.id === f.id)));
     } catch (e) { console.warn('Could not verify file references'); }
+  };
+  // Only signatures created by a failed operation can enter this queue.
+  // A lost acknowledgement can leave a perfectly valid signed row.
+  const checkApproval = (id, file) => {
+    const r = db.get(id);
+    if (!r || ![r.sign, ...(r.voided || [])].some(s => s && s.img === file)) db.dropFile(file);
+  };
+  const retryApprovals = only => {
+    if (!db.pendingApprovals) return;
+    for (const {id, file} of db.pendingApprovals()) {
+      if (only && only !== id) continue;
+      try {
+        tx(() => checkApproval(id, file));
+        db.clearApproval(file);
+      } catch (e) {
+        au('Signature cleanup pending ' + id);
+        if (only) throw e;
+      }
+    }
   };
   // read-modify-write one request under the lock
   const revision = r => r.rev || 0;
@@ -120,7 +144,7 @@ function makeCore(db) {
     'कृपया इस वेबसाइट पर अपनी सेवा चुनें और दस्तावेज़ अपलोड करें। फॉर्म तैयार करके आपको जाँचने और साइन करने के लिए भेजा जाएगा।'];
   const quickOf = c => Array.isArray(c.quick) ? c.quick : QUICK0;
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' ? pubShop().upi : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
+    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
     form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
@@ -254,14 +278,26 @@ function makeCore(db) {
     visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.visitAll(), db.now()); },
     visitBook(p) {
       p = p || {};
-      if (!visitsOf(cfg().shop.visits).on) E('NOVISIT');
+      const token = p.attempt;
+      if (token !== undefined && (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token))) E('DETAILS');
       if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
       const name = T(p.name, 60), mobile = T(p.mobile, 10), date = T(p.date, 10), time = T(p.time, 5);
       if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
-      const s = p.svc ? cfg().services.find(x => x.id === p.svc && x.active) : null;
-      if ((db.tries ? db.tries('visitnew') : 0) >= 40) E('BUSY');
+      let s, replay = false;
       const v = tx(() => {
         const all = db.visitAll(), today = dayStr(db.now());
+        const prior = token && all.find(x => x.attempt === token);
+        if (prior) {
+          if (prior.name !== name || prior.mobile !== mobile || prior.date !== date || prior.time !== time ||
+              prior.note !== T(p.note, 200) || prior.svc !== (p.svc || '')) E('DETAILS');
+          replay = true;
+          return prior;
+        }
+        C = db.cfg();
+        if (!visitsOf(C.shop.visits).on) E('NOVISIT');
+        s = p.svc ? C.services.find(x => x.id === p.svc && x.active) : null;
+        if (p.svc && !s) E('SERVICE');
+        if ((db.tries ? db.tries('visitnew') : 0) >= 40) E('BUSY');
         const day = slotsFrom(all, db.now()).days.find(d => d.date === date), slot = day && day.slots.find(x => x.t === time);
         if (!slot) E('SLOT'); if (slot.free < 1) E('SLOTFULL');
         // at most 2 upcoming visits for one mobile number
@@ -269,8 +305,10 @@ function makeCore(db) {
         if (db.bump) db.bump('visitnew');
         const v = { id: 'V-' + db.hash(db.rand() + ':' + db.now()).slice(0, 6).toUpperCase(), key: (db.hash(db.rand() + '|v1') + db.hash(db.rand() + '|v2')).slice(0, 32),
           name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
+        if (token) v.attempt = token;
         db.visitPut(v); return v;
       });
+      if (replay) return { id: v.id, key: v.key, visit: forBooker(v) };
       pushOwner('📅 Visit booked by ' + one(name).slice(0, 40), date + ' at ' + time + (s ? ' · ' + one(s.en).slice(0, 40) : '') + ' · ' + mobile, 'visit-' + v.id);
       mailOwner('Visit booked: ' + one(name).slice(0, 60) + ', ' + date + ' ' + time,
         'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
@@ -378,6 +416,10 @@ function makeCore(db) {
     custResend(id, m, k, docs, rev) {
       const r0 = cust(id, m, k); if (r0.status !== 'correction') E('STATE');
       check(r0, rev);
+      const allowed = new Set(svcDocs(r0).map(d => d.en));
+      if (!docs || documentList(docs).some(d => !d || !allowed.has(d.label)) ||
+          new Set(docs.map(d => d.label)).size !== docs.length) E('DOCS');
+      if (checkFiles(docs).reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
       const saved = saveFiles(r0.id, docs);
       if (!saved.length) E('DOCS');
       const replaced = [];
@@ -422,7 +464,11 @@ function makeCore(db) {
         }));
         pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: payment', 'req-' + r0.id);
         return out;
-      } catch (e) { discardUncommitted(r0.id, [{ id: img }]); throw e; }
+      } catch (e) {
+        try { tx(() => checkApproval(r0.id, img)); }
+        catch (failure) { db.deferApproval(r0.id, img); }
+        throw e;
+      }
     },
     // Customer says they paid: UTR number and/or a payment screenshot (at least one). The owner gets an email
     // naming the customer, with the screenshot attached, and a notification in the owner app.
@@ -567,6 +613,7 @@ function makeCore(db) {
         });
         if (a === 'delete') {
           try {
+            retryApprovals(id);
             cleanFiles(record);
             tx(() => {
               const current = db.get(id);
@@ -657,8 +704,9 @@ function makeCore(db) {
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
       const o = { id: T(s.id, 40) || ('s' + db.now().toString(36)), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: Math.max(0, Number(s.fee) || 0), active: !!s.active, cat: ['id', 'cert', 'edu', 'bill', 'other'].includes(s.cat) ? s.cat : 'other',
-        docs: (s.docs || []).slice(0, 20).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt })).filter(d => d.en),
+        docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
+      if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
       const out = tx(() => { const c = db.cfg(); const i = c.services.findIndex(x => x.id === o.id); if (i >= 0) c.services[i] = o; else c.services.push(o); setCfg(c); return c.services; });
       au('Saved service: ' + o.en); return out;
     },
@@ -705,6 +753,7 @@ function makeCore(db) {
        Also deletes chats 30 days after their last message, and visit bookings 30 days after the visit date.
        Kept: request ID, name, mobile, service, dates, and the approval code (with a note that it matched at deletion time). */
     purgeOld() {
+      retryApprovals();
       const cut = db.now() - KEEP_DAYS * 864e5; let n = 0;
       db.all().forEach(r0 => {
         if (r0.status !== 'done' || !r0.doneAt || r0.doneAt >= cut || r0.purged) return;

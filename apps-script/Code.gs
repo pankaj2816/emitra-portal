@@ -166,7 +166,7 @@ function uploadPart_(token, mobile, index, data) {
   return data.length;
 }
 function restoreParts_(p) {
-  if (!Array.isArray(p.docs) || p.docs.length > 12) throw Error('DOCS');
+  if (!Array.isArray(p.docs) || p.docs.length > 20) throw Error('DOCS');
   let total = 0;
   for (const d of p.docs) {
     if (!d || !Number.isInteger(d.length) || d.length <= 0 || d.length > 7e6 ||
@@ -238,11 +238,21 @@ function gdb_() {
   const CHUNK = 45000;
   // Speed: a copy of the config (services, fees, notices, shop details) is kept in the script cache, so the website's
   // most common call (getPublic) does not open the spreadsheet at all. Every save updates the copy at once.
-  const cfgCache = j => { try { cache.put('cfg', j, 21600); } catch (e) { try { cache.remove('cfg'); } catch (e2) {} } };
-  const cfgRead = () => {
-    if (!inTx) { const hit = cache.get('cfg'); if (hit) try { return JSON.parse(hit); } catch (e) {} }
+  // A delayed reader can only populate the generation it started with.
+  const cfgRead = (fresh = false) => {
+    let key;
+    if (!inTx && !fresh) try {
+      const rev = cache.get('publicRev');
+      if (rev) {
+        key = 'cfg:' + rev;
+        const hit = cache.get(key);
+        if (hit) return JSON.parse(hit);
+      }
+    } catch (e) {}
     const n = Math.max(1, CF().getLastRow()); const j = CF().getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('');
-    const c = JSON.parse(j); cfgCache(j); return c;
+    const c = JSON.parse(j);
+    if (key) try { cache.put(key, j, 21600); } catch (e) {}
+    return c;
   };
   const cfgWrite = c => {
     const j = JSON.stringify(c), parts = [];
@@ -250,12 +260,18 @@ function gdb_() {
     const old = CF().getLastRow();
     const rg = CF().getRange(1, 1, parts.length, 1); rg.setNumberFormat('@'); rg.setValues(parts);
     if (old > parts.length) CF().getRange(parts.length + 1, 1, old - parts.length, 1).clearContent();
-    cfgCache(j);
+
   };
   const chatRow = (sh, id) => { const f = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
+    paymentUpi: () => cfgRead(true).shop.upi,
+    deferApproval: (id, file) => props.setProperty('pendingApproval:' + file, id),
+    pendingApprovals: () => Object.entries(props.getProperties())
+      .filter(([key]) => key.startsWith('pendingApproval:'))
+      .map(([key, id]) => ({ id, file: key.slice('pendingApproval:'.length) })),
+    clearApproval: file => props.deleteProperty('pendingApproval:' + file),
     push: pushDb_(),   // phone alerts (see below)
     setCfg: c => { cfgWrite(c); changed.add('publicRev'); },
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
@@ -263,9 +279,11 @@ function gdb_() {
       const lock = LockService.getScriptLock();
       lock.waitLock(20000);
       inTx = true;
+      let flushed = false;
       try {
         const out = fn();
         SpreadsheetApp.flush();
+        flushed = true;
         return out;
       } finally {
         // Publish versions after the sheet write is visible. A cache failure must
@@ -273,7 +291,7 @@ function gdb_() {
         inTx = false;
         try {
           changed.forEach(k => {
-            try { cache.put(k, Utilities.getUuid(), 21600); }
+            try { if (flushed) cache.put(k, Utilities.getUuid(), 21600); else cache.remove(k); }
             catch (e) { try { cache.remove(k); } catch (ignored) {} }
           });
           changed.clear();
@@ -555,9 +573,9 @@ function logWebTiming_(sample) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
   if (!sample || typeof sample !== 'object') return;
   const timing = {};
-  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker']) {
+  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax']) {
     const n = sample[field];
-    if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : Math.round(n / 100) * 100;
+    if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) : Math.round(n / 100) * 100;
   }
   if ('ttfb' in timing) console.log('public page timing ms', JSON.stringify(timing));
 }
