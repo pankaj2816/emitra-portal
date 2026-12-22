@@ -79,7 +79,10 @@ def fonts(shell, root, localized=False):
             if lang == 'devanagari':
                 url = f'{root}fonts/mukta-devanagari-400-hi.woff2'
                 chars = 'U+0900-097F,U+200C-200D,U+20B9,U+25CC'
-            local = 'local("Nirmala UI"),local("Noto Sans Devanagari"),local("Kohinoor Devanagari"),' if localized and root == './' and lang == 'devanagari' else ''
+            local = ''
+            if localized and root == './':
+                local = ('local("Nirmala UI"),local("Noto Sans Devanagari"),local("Kohinoor Devanagari"),'
+                         if lang == 'devanagari' else 'local("Mukta"),local("Segoe UI"),local("Roboto"),local("Helvetica Neue"),')
             css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:{local}url('{url}') format('woff2');unicode-range:{chars}}}")
     if localized:
         # A rupee sign or the language switch alone should not fetch the full Hindi font.

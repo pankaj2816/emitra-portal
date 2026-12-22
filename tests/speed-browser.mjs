@@ -137,9 +137,14 @@ try {
   await page.waitForSelector('link[rel=preconnect]',{state:'attached'});
   assert.deepEqual(await page.locator('link[rel=preconnect][crossorigin=anonymous]').evaluateAll(links=>links.map(l=>new URL(l.href).hostname)),['script.googleusercontent.com']);
   await page.evaluate(() => document.fonts.ready);
-  assert.equal(requests.filter(path=>path.includes('mukta-latin')).length,1);
   await page.evaluate(() => document.fonts.load('400 16px Mukta','Service'));
-  assert.ok(requests.some(p => p.includes('mukta-latin-400')));
+  assert.ok(await page.evaluate(()=>document.fonts.check('400 16px Mukta','Service')));
+  assert.ok(requests.filter(path=>path.includes('mukta-latin')).length <= 1);
+  for (const width of [320,360,390,1280]) {
+    await page.setViewportSize({width,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'English overflow at '+width);
+  }
+  await page.setViewportSize({width:390,height:844});
   assert.ok(!requests.some(p => p.includes('mukta-devanagari-')));
   await page.locator('[data-act="lang"]:visible').first().click();
   await page.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));

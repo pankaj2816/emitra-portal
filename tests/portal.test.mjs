@@ -1705,5 +1705,6 @@ test('public homepage fits compressed budgets and keeps form code off the initia
   assert.ok(Buffer.byteLength(page)<125000);
   assert.doesNotMatch(page,/Signature-on-screen|Sign the way you sign on paper|Maximum 20 documents allowed|\.docrow\{/);
   assert.match(page,/local\("Nirmala UI"\)/);
+  assert.match(page,/local\("Segoe UI"\)/);
   assert.ok(readFileSync('fonts/mukta-devanagari-400-hi.woff2').length<58000);
 });
