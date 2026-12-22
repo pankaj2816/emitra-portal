@@ -24,7 +24,7 @@ def customer(source):
     result = re.sub(r'const heroArt = .<svg.*?</svg>.;',
                     """const heroArt = document.querySelector('#initial .hero .wrap > svg').outerHTML;""", result, count=1, flags=re.S)
     # Keep customer errors, including FEE for old previews. Remove dashboard-only strings.
-    result = re.sub(r'^  (?:CLEANUP|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
+    result = re.sub(r'^  (?:CLEANUP|PAYKEY|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result

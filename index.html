@@ -414,6 +414,9 @@ FILE:['Only photos (JPG, PNG) or PDF files can be uploaded.','केवल फ�
 SIGN:['Please sign, type your name and tick the box.','कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
 UTR:['Enter the 12-digit UTR number.','12 अंकों का UTR नंबर लिखें।'],MSG:['Please write a message first.','पहले संदेश लिखें।'],
 PAY:['Confirm the payment first.','पहले भुगतान की पुष्टि करें।'],SERVICE:['This service is not available right now. Please contact the shop.','यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+NOPAY:['Online payment is not available right now. Please pay by UPI QR or at the shop.','ऑनलाइन भुगतान अभी उपलब्ध नहीं है। UPI QR से या दुकान पर भुगतान करें।'],
+PAYNET:['Could not reach Razorpay. If you already paid, do not pay again. Check again in a few minutes.','Razorpay से संपर्क नहीं हुआ। अगर भुगतान कर चुके हैं तो दोबारा न करें। कुछ मिनट बाद फिर जाँचें।'],
+PAYWAIT:['Your payment is being processed. Please do not pay again.','आपका भुगतान प्रक्रिया में है। कृपया दोबारा भुगतान न करें।'],
 CHAT:['This chat was ended or removed. You can start a new chat.','यह चैट बंद हो गई या हटा दी गई। आप नई चैट शुरू कर सकते हैं।'],
 CHATDETAILS:['Please write your name. The mobile number is optional, but must be 10 digits.','कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
 SLOW:['You are sending messages too fast. Please wait a minute.','आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
@@ -796,7 +799,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=6344bfe8423c","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=76bfcfb1dde5","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -862,9 +865,33 @@ template.innerHTML=payCard(R);
 const next=template.content.querySelector(selector);
 if(next)old.replaceWith(next);
 }
+let paying={id:'',s:''};
+const setPaying=(id,s)=>{paying={id,s};if(R&&R.id===id)updatePayment();};
+let rzpLoad=null;
+const loadRzp=()=>window.Razorpay?Promise.resolve():rzpLoad||=new Promise((ok,bad)=>{
+const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';
+s.onload=()=>window.Razorpay?ok():bad(Error('PAYNET'));s.onerror=()=>bad(Error('PAYNET'));
+document.head.appendChild(s);
+}).catch(e=>{rzpLoad=null;throw e;});
+async function confirmOnline(id,success){
+const here=()=>R&&R.id===id&&ui.view==='track';
+if(!here())return;
+setPaying(id,success?'checking':'');
+for(const wait of success?[0,3e3,6e3,10e3]:[0]){
+if(wait)await new Promise(r=>setTimeout(r,wait));
+if(!here())break;
+try{
+const open=R,next=await qcall('custPayCheck',id,RM,RK);
+if(R!==open){if(here()&&R.status!=='signed')break;continue;}
+R=next;
+if(R.status!=='signed'){paying={id:'',s:''};payProof=null;render();window.scrollTo(0,0);if(R.pay&&R.pay.ok)toast(L('Payment received. Thank you!','भुगतान मिल गया। धन्यवाद!'));return;}
+}catch(e){}
+}
+setPaying(id,success?'sent':'');
+}
 function payCard(r){
 if(r.paymentUpi)needQR();
-return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof});
+return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof,paying:paying.id===r.id?paying.s:''});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;
@@ -892,6 +919,7 @@ reading.delete(String(i));
 if(ui.view==='track')corrections.set(correctionLabel(i),file);
 else pending[i]=file;
 }
+let demoPay=null;
 let payProof=null;
 function render(restoreDraft=true){
 if(ui.view!=='service'&&pinnedService)clearDraft();
@@ -1081,7 +1109,7 @@ if(name==='faq')updateFaq();else if(name==='chat')paintChat();else if(name==='pa
 reloadPage:()=>location.reload(),
 lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else render();},
 svc:a=>{pinService(a);go('service',{svc:a});},
-open:async a=>{if(!views.tracking)trackingBody();const[id,m,k]=a.split('|');const epoch=++trackingEpoch;try{const next=await call('getRequest',id,m,k||'');if(epoch!==trackingEpoch)return;R=next;RM=m;RK=k||'';if(ui.keepMine!==false)remember(R);keepCur();go('track');}catch(e){const k2=fail(e);const old=ui.mine.find(x=>x.id===id&&!x.key);if(k2==='NOTFOUND'&&old){ui.mine=ui.mine.filter(x=>x!==old);saveUi();render();toast(L('This old saved request could not be opened, so it was removed from this device.','यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।'));}}},
+open:async a=>{if(!views.tracking)trackingBody();const[id,m,k]=a.split('|');const epoch=++trackingEpoch;try{const next=await call('getRequest',id,m,k||'');if(epoch!==trackingEpoch)return;R=next;RM=m;RK=k||'';if(ui.keepMine!==false)remember(R);keepCur();go('track');if(R.payOpen)pollTrack();}catch(e){const k2=fail(e);const old=ui.mine.find(x=>x.id===id&&!x.key);if(k2==='NOTFOUND'&&old){ui.mine=ui.mine.filter(x=>x!==old);saveUi();render();toast(L('This old saved request could not be opened, so it was removed from this device.','यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।'));}}},
 refresh:async()=>{
 const open=R;
 try{
@@ -1182,6 +1210,43 @@ if(!u&&!payProof)return toast(L('Attach the payment screenshot or enter the 12-d
 if(b)b.disabled=true;
 try{const scope=corrections,result=await call('custPaid',R.id,RM,RK,u,payProof?{name:payProof.name,data:payProof.data}:null,R.rev);if(scope!==corrections)return;R=result;payProof=null;render();toast(L('Sent. The shop will check your payment.','भेज दिया। दुकान आपका भुगतान जाँचेगी।'));}
 catch(e){if(b)b.disabled=false;customerError(e);}},
+payOnline:async()=>{
+if(!R||(paying.id===R.id&&paying.s)||filesBusy())return;
+const id=R.id;
+setPaying(id,'opening');
+try{
+if(!DEMO)await loadRzp();
+if(!R||R.id!==id){paying={id:'',s:''};return;}
+const o=await call('custOrder',id,RM,RK,R.rev);
+if(!R||R.id!==id||ui.view!=='track'){paying={id:'',s:''};return;}
+R=o.request;
+if(!o.order){paying={id:'',s:''};render();return;}
+paying={id,s:'open'};
+let success=false;
+const opt={key:o.key,order_id:o.order,amount:o.amount,currency:'INR',name:P.shop.name,description:'Request '+id,
+prefill:{name:R.name,contact:'+91'+R.mobile},theme:{color:'#7a1636'},
+handler:()=>{success=true;confirmOnline(id,true);},
+modal:{confirm_close:true,ondismiss:()=>{if(!success)confirmOnline(id,false);}}};
+if(DEMO){demoPay=opt;openModal('Razorpay (demo)',`<p>${L('Demo only. On the real site, the Razorpay window opens here.','केवल डेमो। असली साइट पर यहाँ Razorpay की विंडो खुलती है।')}</p><button class="pri big" data-act="demoPay">${L('Pay','भुगतान करें')} ${rupee(R.fee)}</button>`);setPaying(id,'');}
+else new Razorpay(opt).open();
+}catch(e){
+setPaying(id,'');
+if(/\b(NET|TIMEOUT|ERROR)\b/.test(e.message)){toast(L('Could not open online payment. Please try again.','ऑनलाइन भुगतान नहीं खुला। फिर से कोशिश करें।'));pollTrack();}
+else customerError(e);
+}
+},
+demoPay:()=>{const o=demoPay;if(!o)return;demoPay=null;window.MOCKPAY(o.order_id,o.amount);A.closeModal();o.handler();},
+payAgain:async(a,b)=>{
+const id=R.id;b.disabled=true;
+try{
+const next=await call('custPayCheck',id,RM,RK);
+if(!R||R.id!==id||ui.view!=='track')return;
+const was=paying.id===id?paying.s:'';R=next;
+if(R.status!=='signed'){paying={id:'',s:''};render();return;}
+setPaying(id,was);
+toast(R.payWait||was?L(...ERR.PAYWAIT):L('Razorpay has not received a payment yet.','Razorpay को अभी कोई भुगतान नहीं मिला है।'));
+}catch(e){fail(e);b.disabled=false;}
+},
 viewProof:()=>{if(payProof)showFile(payProof,L('Payment screenshot','भुगतान का स्क्रीनशॉट'));},
 custFile:async w=>{try{const f=await call('getFile',R.id,RM,RK,w,R.rev);showFile(f);}catch(e){customerError(e);}},
 drawDoc:a=>{openModal(L('Sign on screen','स्क्रीन पर साइन करें'),`<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.','जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear','मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature','यह साइन लगाएँ')}</button></div>`);mPad=pad($('#dsig'));},
@@ -1323,11 +1388,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
 if(ui.role==='customer'&&ui.view==='track'&&R&&Date.now()-trackAt>5e3)pollTrack();
 });
 let trackAt=Date.now(),trackBusy=false;
-const trackSig=r=>JSON.stringify(r?[r.rev,r.paymentUpi,r.status,r.msg,r.appNo,r.fee,r.form,r.preview,r.receipt,r.pay,r.payBad,r.docs,r.sign,r.voided]:null);
+const trackSig=r=>JSON.stringify(r?[r.rev,r.paymentUpi,r.payOnline,r.payOpen,!!r.payWait,r.status,r.msg,r.appNo,r.fee,r.form,r.preview,r.receipt,r.pay,r.payBad,r.docs,r.sign,r.voided]:null);
 async function pollTrack(){
 if(trackBusy||sending||!R)return;trackBusy=true;trackAt=Date.now();
 try{
-const open=R,id=R.id,n=await qcall('getRequest',id,RM,RK);
+const open=R,id=R.id,n=await qcall(R.payOpen?'custPayCheck':'getRequest',id,RM,RK);
 if(R!==open||ui.view!=='track'||trackSig(n)===trackSig(R))return;
 if((sigPad&&sigPad.has())||$('#modal').classList.contains('on'))return;
 const moved=n.status!==R.status;R=n;if(moved||n.status==='preview')render();else renderKeep();

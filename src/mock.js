@@ -43,6 +43,17 @@ function mockDb() {
     visitPut: v => { (D.visits = D.visits || {})[v.id] = cp(v); save(); },
     visitDel: id => { if (D.visits) delete D.visits[id]; save(); },
     dropToken: t => { delete TOK[t]; },
+    // Demo: no real Razorpay. The page shows a sample payment window that calls fakePay.
+    rzp: {
+      info: () => { const k = D.rzp || { id: 'rzp_live_DemoOnly', on: true }; return { id: k.id, on: !!(k.id && k.on), test: /^rzp_test_/.test(k.id) }; },
+      save: (id, secret, on) => { D.rzp = { id, on }; save(); },
+      order: () => { const id = 'order_demo' + (D.fseq++); save(); return id; },
+      payments: order => cp((D.rzpPays || []).filter(p => p.order_id === order)),
+      fakePay: (order, amount, more) => { (D.rzpPays = D.rzpPays || []).push(Object.assign({ id: 'pay_demo' + (D.fseq++), order_id: order, amount, currency: 'INR', status: 'captured', created_at: Math.floor(Date.now() / 1000), acquirer_data: { rrn: '' } }, more)); save(); },
+      watch: (o, id) => { (D.rzpWatch = D.rzpWatch || {})[o.id] = { id, o: cp(o) }; save(); },
+      unwatch: order => { if (D.rzpWatch) delete D.rzpWatch[order]; save(); },
+      watched: () => Object.values(D.rzpWatch || {}).map(cp)
+    },
     // Demo: no email is really sent; alerts are only listed here
     mailTo: () => 'demo (no email is sent)',
     notify: (subject, body) => { (D.mails = D.mails || []).unshift({ t: Date.now(), subject, body }); D.mails = D.mails.slice(0, 20); save(); },

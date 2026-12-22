@@ -54,6 +54,10 @@ const ERR = {
   SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
   UTR: ['Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।'], MSG: ['Please write a message first.', 'पहले संदेश लिखें।'],
   PAY: ['Confirm the payment first.', 'पहले भुगतान की पुष्टि करें।'], SERVICE: ['This service is not available right now. Please contact the shop.', 'यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+  NOPAY: ['Online payment is not available right now. Please pay by UPI QR or at the shop.', 'ऑनलाइन भुगतान अभी उपलब्ध नहीं है। UPI QR से या दुकान पर भुगतान करें।'],
+  PAYNET: ['Could not reach Razorpay. If you already paid, do not pay again. Check again in a few minutes.', 'Razorpay से संपर्क नहीं हुआ। अगर भुगतान कर चुके हैं तो दोबारा न करें। कुछ मिनट बाद फिर जाँचें।'],
+  PAYWAIT: ['Your payment is being processed. Please do not pay again.', 'आपका भुगतान प्रक्रिया में है। कृपया दोबारा भुगतान न करें।'],
+  PAYKEY: ['Razorpay did not accept these keys. Copy the Key ID and Key Secret again from the Razorpay dashboard.', 'Razorpay ने ये keys स्वीकार नहीं कीं। Razorpay डैशबोर्ड से Key ID और Key Secret फिर कॉपी करें।'],
   CHAT: ['This chat was ended or removed. You can start a new chat.', 'यह चैट बंद हो गई या हटा दी गई। आप नई चैट शुरू कर सकते हैं।'],
   CHATDETAILS: ['Please write your name. The mobile number is optional, but must be 10 digits.', 'कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
   SLOW: ['You are sending messages too fast. Please wait a minute.', 'आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
@@ -649,9 +653,36 @@ function updatePayment(selector) {
   const next = template.content.querySelector(selector);
   if (next) old.replaceWith(next);
 }
+/* Online payment. Razorpay's own script is loaded only when the customer presses Pay online.
+   paying: '' | opening | open | checking | sent (paid according to the payment window, not yet confirmed by the server) */
+let paying = { id: '', s: '' };
+const setPaying = (id, s) => { paying = { id, s }; if (R && R.id === id) updatePayment(); };
+let rzpLoad = null;
+const loadRzp = () => window.Razorpay ? Promise.resolve() : rzpLoad ||= new Promise((ok, bad) => {
+  const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+  s.onload = () => window.Razorpay ? ok() : bad(Error('PAYNET')); s.onerror = () => bad(Error('PAYNET'));
+  document.head.appendChild(s);
+}).catch(e => { rzpLoad = null; throw e; });
+// The answer comes from our server, which asks Razorpay. success: the payment window said the payment went through.
+async function confirmOnline(id, success) {
+  const here = () => R && R.id === id && ui.view === 'track';
+  if (!here()) return;
+  setPaying(id, success ? 'checking' : '');
+  for (const wait of success ? [0, 3e3, 6e3, 10e3] : [0]) {
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    if (!here()) break;
+    try {
+      const open = R, next = await qcall('custPayCheck', id, RM, RK);
+      if (R !== open) { if (here() && R.status !== 'signed') break; continue; }
+      R = next;
+      if (R.status !== 'signed') { paying = { id: '', s: '' }; payProof = null; render(); window.scrollTo(0, 0); if (R.pay && R.pay.ok) toast(L('Payment received. Thank you!', 'भुगतान मिल गया। धन्यवाद!')); return; }
+    } catch (e) {}   // the page keeps checking, and so does the server
+  }
+  setPaying(id, success ? 'sent' : '');
+}
 function payCard(r) {
   if (r.paymentUpi) needQR();
-  return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof });
+  return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof, paying: paying.id === r.id ? paying.s : '' });
 }
 const voidNote = r => r.voided && r.voided.length ? `<div class="card"><h3>${L('Cancelled approvals', 'रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v => `<p class="small">${esc(v.code || '')} · ${esc(v.name || '')} · ${L('cancelled', 'रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>` : '';
 const ackText = a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`;
@@ -747,7 +778,7 @@ function vOReq() {
   }
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok, delta = r.fee - (r.pay?.received || 0);
-    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>${!ok && !r.pay.adjustment && r.pay.amount != null ? esc(rupee(r.pay.amount)) + ' · ' : ''}${r.pay.utr ? `UTR: <b>${esc(r.pay.utr)}</b> · ` : ''}${esc(fmt(r.pay.at))}</p>${r.pay.proof && r.pay.proof.id ? `<div class="row"><button class="sm pri" data-act="ofile" data-arg="${esc(r.pay.proof.id)}">${ic('eye')}${L('View payment screenshot', 'भुगतान का स्क्रीनशॉट देखें')}</button><button class="sm" data-act="odlProof">${ic('download')}${L('Download', 'डाउनलोड')}</button></div>` : ''}${ok ? '' : `<p class="muted small">${L('Check this payment in your bank or UPI app before confirming.', 'पुष्टि से पहले यह भुगतान अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
+    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>${!ok && !r.pay.adjustment && r.pay.amount != null ? esc(rupee(r.pay.amount)) + ' · ' : ''}${r.pay.utr ? `UTR: <b>${esc(r.pay.utr)}</b> · ` : ''}${r.pay.rid ? `Razorpay: <b>${esc(r.pay.rid)}</b> · ` : ''}${esc(fmt(r.pay.at))}</p>${r.pay.test ? `<div class="note bad"><b>${L('TEST payment. No real money was received.', 'टेस्ट भुगतान। असली पैसे नहीं मिले।')}</b></div>` : ''}${r.pay.proof && r.pay.proof.id ? `<div class="row"><button class="sm pri" data-act="ofile" data-arg="${esc(r.pay.proof.id)}">${ic('eye')}${L('View payment screenshot', 'भुगतान का स्क्रीनशॉट देखें')}</button><button class="sm" data-act="odlProof">${ic('download')}${L('Download', 'डाउनलोड')}</button></div>` : ''}${ok ? '' : `<p class="muted small">${L('Check this payment in your bank or UPI app before confirming.', 'पुष्टि से पहले यह भुगतान अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}${r.payOpen ? `<div class="note">${L('The customer opened online payment. A finished payment shows here by itself.', 'ग्राहक ने ऑनलाइन भुगतान खोला था। पूरा हुआ भुगतान यहाँ अपने आप दिखेगा।')} <button class="sm" data-act="opayCheck">${L('Check now', 'अभी जाँचें')}</button></div>` : ''}
     <div class="row">${r.pay?.unknown ? `<label for="verifiedAmount">${L('Previous amount unknown. Check the original payment and enter the amount actually received.', 'पिछली राशि उपलब्ध नहीं है। जाँच कर मिली हुई राशि दर्ज करें।')}</label><input id="verifiedAmount" type="number" min="0" step="0.01"><button data-act="oact" data-arg="verifyAmount">${L('Confirm amount received', 'मिली राशि की पुष्टि करें')}</button>` : r.pay?.adjustment ? `<p>${L('Already received', 'पहले मिला')} ${rupee(r.pay.received)}</p><button class="pri big" data-act="oact" data-arg="adjust">${delta > 0 ? L('Confirm additional payment received', 'अतिरिक्त भुगतान की पुष्टि करें') : L('Confirm refund issued', 'वापसी की पुष्टि करें')} ${rupee(Math.abs(delta))}</button>` : r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
     ${r.pay && !ok && !r.pay.adjustment && !(r.pay.unknown && r.pay.utr === 'CASH') ? `<div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="payBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>` : ''}${r.payBad && !r.pay ? `<p class="small muted">${L('Last UTR was rejected', 'पिछला UTR अस्वीकार किया')}: ${esc(r.payBad.utr)}</p>` : ''}
     <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
@@ -759,6 +790,7 @@ function vOReq() {
   const waBtn = `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp ${L('customer', 'ग्राहक')}</a>`;
   return `<section class="band"><div class="wrap"><button class="sm" data-act="ov" data-arg="reqs">← ${L('All requests', 'सभी आवेदन')}</button>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({ id: r.svc }))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r)}</div>
+  ${(r.extraPay || []).map(x => `<div class="note bad"><b>${x.test ? 'TEST: ' : ''}${L('Second online payment received', 'दूसरा ऑनलाइन भुगतान मिला')} ${rupee(x.amount)}</b> · ${esc(x.rid)}. ${L('This request was already paid. If it is not due, refund it from the Razorpay dashboard.', 'इस आवेदन का भुगतान पहले ही हो चुका था। ज़रूरत न हो तो Razorpay डैशबोर्ड से वापस करें।')}</div>`).join('')}
   <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
   <div class="odet"><div class="omainc">
   <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key ? `<tr><td>${L('Customer code', 'ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>` : ''}${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
@@ -772,7 +804,7 @@ function vOReq() {
     <p class="muted small">${L('Keeping or archiving removes this request from inactive review only. It stays in its normal work list. New activity resets this choice.', 'रखा या संग्रहित आवेदन केवल निष्क्रिय सूची से हटेगा। काम की सूची नहीं बदलेगी। नई गतिविधि पर यह विकल्प हट जाएगा।')}</p>
     <div class="row">${r.keep || r.archived ? `<button data-act="reviewChoice" data-arg="restore">${L('Restore to review', 'समीक्षा में लौटाएँ')}</button>` : `<button data-act="reviewChoice" data-arg="keep">${L('Keep', 'रखें')}</button><button data-act="reviewChoice" data-arg="archive">${L('Archive', 'संग्रहित करें')}</button>`}</div>
   </div>` : ''}
-  <div class="card"><h3>${L('History', 'इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log', 'पूरा लॉग')}</summary><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : l.receipt ? L('Documents received', 'दस्तावेज़ मिले') : l.s === 'review' ? L('Under review', 'जाँच जारी है') : l.s === 'paid' && l.by === 'owner' ? L('Payment verified', 'भुगतान की जाँच हुई') : esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
+  <div class="card"><h3>${L('History', 'इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log', 'पूरा लॉग')}</summary><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : l.by === 'razorpay' ? (l.extra ? L('Second online payment', 'दूसरा ऑनलाइन भुगतान') + ' ' + esc(rupee(l.extra)) : L('Paid online (Razorpay)', 'ऑनलाइन भुगतान (Razorpay)')) : l.receipt ? L('Documents received', 'दस्तावेज़ मिले') : l.s === 'review' ? L('Under review', 'जाँच जारी है') : l.s === 'paid' && l.by === 'owner' ? L('Payment verified', 'भुगतान की जाँच हुई') : esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
   </div><div class="oaside">${act || `<div class="card actcard"><h3>${L('Waiting for customer', 'ग्राहक की प्रतीक्षा')}</h3><p class="muted">${L('Send them a WhatsApp reminder.', 'उन्हें WhatsApp पर याद दिलाएँ।')}</p>${waBtn}</div>`}</div></div>
   </div></section>`;
 }
@@ -797,6 +829,15 @@ function vUpdates() {
   return `<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h1>${L('Updates and last dates', 'सूचनाएँ और आखिरी तारीखें')}</h1><p class="muted">${L('News and deadlines shown to customers on the home page.', 'होम पेज पर ग्राहकों को दिखने वाली खबरें और आखिरी तारीखें।')}</p></div><div class="two"><div class="card"><h3>${ui.editUp ? L('Edit update', 'सूचना बदलें') : L('Post an update', 'सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.', 'ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu ? eu.en : '')}</textarea><label for="uhi">हिंदी (${L('optional', 'वैकल्पिक')})</label><textarea id="uhi">${esc(eu ? eu.hi : '')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu ? L('Save changes', 'बदलाव सेव करें') : L('Post', 'डालें')}</button>${eu ? `<button data-act="cancelUp">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>
   <div class="col"><div class="card"><h3>${L('Current updates', 'मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length ? O.cfg.updates.map(u => `<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi ? `<br><span class="muted">${esc(u.hi)}</span>` : ''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit', 'बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove', 'हटाएँ')}</button></div></div>`).join('') : `<p class="muted">${L('No updates.', 'कोई सूचना नहीं।')}</p>`}</div>${datesCard()}</div></div></div></section>`;
 }
+function onlineSec() {
+  const k = O.cfg.shop.online || { id: '', on: false, test: false };
+  return `<div id="rzbox"><p>${!k.id ? L('Not connected.', 'जुड़ा नहीं है।') : k.on ? k.test ? `<b class="bad">${L('On in TEST mode. No real money is received. Use only for a trial.', 'टेस्ट मोड में चालू। असली पैसे नहीं मिलेंगे। केवल जाँच के लिए।')}</b>` : `<b class="ok">✓ ${L('On. Customers can pay online.', 'चालू। ग्राहक ऑनलाइन भुगतान कर सकते हैं।')}</b>` : L('Connected, but turned off.', 'जुड़ा है, पर बंद है।')}</p>
+  <label for="rzid">${L('Razorpay Key ID', 'Razorpay Key ID')}</label><input id="rzid" value="${esc(k.id)}" placeholder="rzp_live_..." autocomplete="off" spellcheck="false">
+  <label for="rzsec">${L('Razorpay Key Secret', 'Razorpay Key Secret')}</label><input id="rzsec" type="password" autocomplete="new-password" placeholder="${k.id ? L('Saved. Leave empty to keep.', 'सेव है। वही रखने के लिए खाली छोड़ें।') : ''}">
+  <p class="muted small">${L('Get both from the Razorpay dashboard under API Keys. The secret is stored privately and is never shown again. Do not send it to anyone.', 'दोनों Razorpay डैशबोर्ड में API Keys से मिलेंगे। Secret निजी रहता है और फिर कभी नहीं दिखता। इसे किसी को न भेजें।')}</p>
+  <label class="chk"><input type="checkbox" id="rzon" ${k.on || !k.id ? 'checked' : ''}><span>${L('Let customers pay online', 'ग्राहकों को ऑनलाइन भुगतान करने दें')}</span></label>
+  <div class="row" style="margin-top:12px"><button class="sm pri" data-act="savePay">${L('Save online payment', 'ऑनलाइन भुगतान सेव करें')}</button>${k.id ? `<button class="sm bad" data-act="savePay" data-arg="off">${L('Remove keys', 'Keys हटाएँ')}</button>` : ''}</div></div>`;
+}
 function vSettings() {
   const sh = O.cfg.shop, hr = sh.hours || { on: false, open: '10:00', close: '19:00', days: [1, 2, 3, 4, 5, 6], msg: '' }, vs = sh.visits || { on: false, slot: 30, per: 2, ahead: 7 };
   const f = (id, k, lab, extra = '') => `<label for="${id}">${lab}</label><input id="${id}" value="${esc(sh[k])}" ${extra}>`;
@@ -807,6 +848,7 @@ function vSettings() {
   ${sec('home', L('Shop', 'दुकान'), '', f('gname', 'name', L('Shop name', 'दुकान का नाम')) + f('gsub', 'sub', L('Second line', 'दूसरी लाइन')) + f('gaddr', 'addr', L('Address', 'पता')) + f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"'))}
   ${sec('lock', L('Payments and login', 'भुगतान और लॉगिन'), '', f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"') + `<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
   <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" autocomplete="new-password" placeholder="${L('8 to 32 characters', '8 से 32 अक्षर')}"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>`)}
+  ${sec('lock', L('Online payment (Razorpay)', 'ऑनलाइन भुगतान (Razorpay)'), L('Customers pay by UPI, card or net banking and the payment is confirmed by itself. The UPI QR above keeps working.', 'ग्राहक UPI, कार्ड या नेट बैंकिंग से भुगतान करते हैं और पुष्टि अपने आप होती है। ऊपर का UPI QR भी चलता रहेगा।'), onlineSec())}
   ${sec('track', L('Shop hours', 'दुकान का समय'), L('Indian time. Used for the "shop closed" message in chat and for visit times.', 'भारतीय समय। चैट में "दुकान बंद" संदेश और विज़िट के समय के लिए।'), `
   <div class="two tight"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
   <p class="lab">${L('Open on', 'खुले रहने के दिन')}</p><div class="daypick">${DAYN.map((d, i) => `<label><input type="checkbox" data-day="${i}" ${hr.days.includes(i) ? 'checked' : ''}><span>${L(...d)}</span></label>`).join('')}</div>
@@ -856,6 +898,7 @@ function selectDoc(i, file) {
   if (ui.view === 'track') corrections.set(correctionLabel(i), file);
   else pending[i] = file;
 }
+let demoPay = null;
 let payProof = null;   // payment screenshot chosen by the customer, not sent yet
 function render(restoreDraft = true) {
   if (ui.view !== 'service' && pinnedService) clearDraft();
@@ -1223,7 +1266,7 @@ const A = {
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else render(); },
   svc: a => { pinService(a); go('service', { svc: a }); },
-  open: async a => { if (!views.tracking) trackingBody(); const [id, m, k] = a.split('|'); const epoch = ++trackingEpoch; try { const next = await call('getRequest', id, m, k || ''); if (epoch !== trackingEpoch) return; R = next; RM = m; RK = k || ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
+  open: async a => { if (!views.tracking) trackingBody(); const [id, m, k] = a.split('|'); const epoch = ++trackingEpoch; try { const next = await call('getRequest', id, m, k || ''); if (epoch !== trackingEpoch) return; R = next; RM = m; RK = k || ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); if (R.payOpen) pollTrack(); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => {
     const open = R;
     try {
@@ -1329,6 +1372,44 @@ const A = {
     if (b) b.disabled = true;
     try { const scope = corrections, result = await call('custPaid', R.id, RM, RK, u, payProof ? { name: payProof.name, data: payProof.data } : null, R.rev); if (scope !== corrections) return; R = result; payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
     catch (e) { if (b) b.disabled = false; customerError(e); } },
+  payOnline: async () => {
+    if (!R || (paying.id === R.id && paying.s) || filesBusy()) return;
+    const id = R.id;
+    setPaying(id, 'opening');
+    try {
+      if (!DEMO) await loadRzp();
+      if (!R || R.id !== id) { paying = { id: '', s: '' }; return; }
+      const o = await call('custOrder', id, RM, RK, R.rev);
+      if (!R || R.id !== id || ui.view !== 'track') { paying = { id: '', s: '' }; return; }
+      R = o.request;
+      if (!o.order) { paying = { id: '', s: '' }; render(); return; }   // it was already paid
+      paying = { id, s: 'open' };
+      let success = false;
+      const opt = { key: o.key, order_id: o.order, amount: o.amount, currency: 'INR', name: P.shop.name, description: 'Request ' + id,
+        prefill: { name: R.name, contact: '+91' + R.mobile }, theme: { color: '#7a1636' },
+        handler: () => { success = true; confirmOnline(id, true); },
+        modal: { confirm_close: true, ondismiss: () => { if (!success) confirmOnline(id, false); } } };
+      if (DEMO) { demoPay = opt; openModal('Razorpay (demo)', `<p>${L('Demo only. On the real site, the Razorpay window opens here.', 'केवल डेमो। असली साइट पर यहाँ Razorpay की विंडो खुलती है।')}</p><button class="pri big" data-act="demoPay">${L('Pay', 'भुगतान करें')} ${rupee(R.fee)}</button>`); setPaying(id, ''); }
+      else new Razorpay(opt).open();
+    } catch (e) {
+      setPaying(id, '');
+      // The order may have been saved although the reply was lost. Read it again, so the next press reuses it.
+      if (/\b(NET|TIMEOUT|ERROR)\b/.test(e.message)) { toast(L('Could not open online payment. Please try again.', 'ऑनलाइन भुगतान नहीं खुला। फिर से कोशिश करें।')); pollTrack(); }
+      else customerError(e);
+    }
+  },
+  demoPay: () => { const o = demoPay; if (!o) return; demoPay = null; window.MOCKPAY(o.order_id, o.amount); A.closeModal(); o.handler(); },
+  payAgain: async (a, b) => {
+    const id = R.id; b.disabled = true;
+    try {
+      const next = await call('custPayCheck', id, RM, RK);
+      if (!R || R.id !== id || ui.view !== 'track') return;
+      const was = paying.id === id ? paying.s : ''; R = next;
+      if (R.status !== 'signed') { paying = { id: '', s: '' }; render(); return; }
+      setPaying(id, was);
+      toast(R.payWait || was ? L(...ERR.PAYWAIT) : L('Razorpay has not received a payment yet.', 'Razorpay को अभी कोई भुगतान नहीं मिला है।'));
+    } catch (e) { fail(e); b.disabled = false; }
+  },
   viewProof: () => { if (payProof) showFile(payProof, L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')); },
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w, R.rev); showFile(f); } catch (e) { customerError(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
@@ -1470,6 +1551,20 @@ const A = {
     toast({ preview: L('Preview sent. Send the customer a WhatsApp so they check it.', 'प्रीव्यू भेज दिया। ग्राहक को WhatsApp कर दें ताकि वे जाँच लें।'), reopen: L('Approval cancelled. Edit the form and send a new preview.', 'स्वीकृति रद्द। फॉर्म बदलें और नया प्रीव्यू भेजें।') }[a] || L('Saved', 'सेव हो गया'));
   },
   reopen: () => { const b = $('#reopenBox'); b.hidden = !b.hidden; },
+  opayCheck: async (a, b) => {
+    const open = OR; b.disabled = true;
+    try { const next = await call('ownerPayCheck', ui.pin, open.id); if (OR !== open) return; if (next.rev === open.rev) toast(L('Razorpay has not received a payment yet.', 'Razorpay को अभी कोई भुगतान नहीं मिला है।')); else { OR = next; renderKeep(); } }
+    catch (e) { ownerErr(e); }
+    finally { b.disabled = false; }
+  },
+  savePay: async (a, b) => {
+    const id = a === 'off' ? '' : val('rzid'), secret = val('rzsec');
+    if (a === 'off' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to remove', 'हटाने के लिए फिर दबाएँ'); return; }
+    if (a !== 'off' && (!/^rzp_(test|live)_\w+$/.test(id) || (!secret && id !== (O.cfg.shop.online || {}).id))) return toast(L(...ERR.PAYKEY));
+    b.disabled = true;
+    try { O.cfg.shop.online = await call('ownerSavePay', ui.pin, { id, secret, on: $('#rzon').checked }); $('#rzbox').outerHTML = onlineSec(); toast(L('Saved', 'सेव हो गया')); }
+    catch (e) { ownerErr(e); b.disabled = false; }
+  },
   payBadBox: () => { const b = $('#payBadBox'); b.hidden = !b.hidden; },
   reviewChoice: async (action, b) => {
     if (await writeRequest(action, reviewSnapshot(OR), b)) renderKeep();
@@ -1793,11 +1888,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 // @owner-end
 });
 let trackAt = Date.now(), trackBusy = false;
-const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
+const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.payOnline, r.payOpen, !!r.payWait, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
 async function pollTrack() {
   if (trackBusy || sending || !R) return; trackBusy = true; trackAt = Date.now();
   try {
-    const open = R, id = R.id, n = await qcall('getRequest', id, RM, RK);
+    const open = R, id = R.id, n = await qcall(R.payOpen ? 'custPayCheck' : 'getRequest', id, RM, RK);
     if (R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
     if ((sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup
     const moved = n.status !== R.status; R = n; if (moved || n.status === 'preview') render(); else renderKeep();
