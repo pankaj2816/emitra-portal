@@ -437,3 +437,155 @@ test('stalled push lookup and inaccessible cache still request visible alerts wi
     assert.equal(alerts[0].renotify, true);
   }
 });
+
+// Exercise the real action and poll handlers with controllable API timing.
+function ownerPage() {
+  const original = { id: 'MC-1', status: 'new', activity: 100, fee: 10, log: [{ t: 100, s: 'new', by: 'customer' }] };
+  const latest = { ...original, activity: 200, status: 'review', fee: 20,
+    log: [...original.log, { t: 200, s: 'review', by: 'owner' }] };
+  const messages = [], calls = [];
+  const ctx = {
+    OR: original, O: { list: [{ ...original, paid: false }], chats: [] }, OC: null,
+    ui: { view: 'oreq', pin: 'session' }, FC: {}, chatBusy: false, knownIds: new Set([original.id]),
+    L: en => en, ERR: { STATE: ['Refreshing'] }, toast: msg => messages.push(msg),
+    top() {}, renderKeep() {}, dropDraft() {}, go: view => { ctx.ui.view = view; },
+    ownerErr: e => messages.push(e.message), isOld: () => false, notifyOwner() {},
+    read: async () => latest, write: async () => { throw Error('STATE'); },
+    poll: async () => ({ list: [latest] })
+  };
+  ctx.call = ctx.qcall = async (fn, ...args) => {
+    calls.push([fn, ...args]);
+    if (fn === 'ownerAct') return ctx.write();
+    if (fn === 'ownerGet') return ctx.read();
+    if (fn === 'ownerPoll') return ctx.poll();
+    throw Error('Unexpected call ' + fn);
+  };
+  const handlers = vm.runInNewContext(section('let writingRequest =', 'const A = {') +
+    section('let pollOld =', '// Checks for new messages') +
+    '\nrenderRequestUpdate = () => {};\n({ pollOwner, writeRequest,' + section('  reviewChoice: async', '  editSvc:') + '})', ctx);
+  return { ctx, original, latest, messages, calls, ...handlers };
+}
+
+test('pre-save poll arriving after owner save cannot replace the new row or notify', async () => {
+  const p = ownerPage();
+  let finish;
+  p.ctx.poll = () => new Promise(resolve => { finish = resolve; });
+  const waiting = p.pollOwner();
+  p.ctx.write = async () => p.latest;
+  await p.writeRequest('draft', {}, {});
+  finish({ list: [p.original] });
+  await waiting;
+  assert.equal(p.ctx.OR, p.latest);
+  assert.equal(p.ctx.O.list[0].fee, 20);
+  assert.deepEqual(p.calls.map(c => c[0]), ['ownerPoll', 'ownerAct']);
+  assert.deepEqual(p.messages, []);
+});
+
+test('a delayed detail read cannot overwrite a newer owner save', async () => {
+  const p = ownerPage();
+  let finish;
+  p.ctx.read = () => new Promise(resolve => { finish = resolve; });
+  const waiting = p.pollOwner();
+  await new Promise(resolve => setImmediate(resolve));
+  p.ctx.write = async () => ({ ...p.latest, fee: 30, activity: 300 });
+  await p.writeRequest('draft', {}, {});
+  finish(p.latest);
+  await waiting;
+  assert.equal(p.ctx.OR.fee, 30);
+  assert.deepEqual(p.messages, []);
+});
+
+test('only a new customer history entry earns a customer-specific notification', async () => {
+  for (const by of ['customer', 'owner', 'unknown', 'no-new-entry']) {
+    const p = ownerPage();
+    if (by === 'no-new-entry') p.latest.log = p.original.log;
+    else p.latest.log[1].by = by;
+    await p.pollOwner();
+    assert.equal(p.ctx.OR.activity, 200);
+    assert.deepEqual(p.messages, [by === 'customer' ? 'The customer updated this request.' : 'This request was updated.']);
+  }
+});
+
+test('delete conflict reads current details once and requires two fresh taps', async () => {
+  const p = ownerPage(), b = { dataset: {} };
+  await p.delReq('', b);
+  assert.equal(p.calls.length, 0);
+  await p.delReq('', b);
+  assert.deepEqual(p.calls.map(c => c[0]), ['ownerAct', 'ownerGet']);
+  assert.equal(p.ctx.OR.activity, 200);
+  assert.equal(p.ctx.O.list[0].status, 'review');
+  assert.equal(b.dataset.sure, undefined);
+  assert.equal(b.disabled, false);
+  assert.match(p.messages.at(-1), /Nothing deleted/);
+  p.ctx.write = async () => null;
+  await p.delReq('', b);
+  assert.equal(p.calls.length, 2);
+  await p.delReq('', b);
+  assert.equal(p.calls[2][4].activity, 200);
+  assert.equal(p.ctx.ui.view, 'reqs');
+  assert.equal(p.ctx.O.list.length, 0);
+});
+
+for (const action of ['keep', 'archive', 'restore']) {
+  test(action + ' conflict refreshes once without repeating the action', async () => {
+    const p = ownerPage(), b = {};
+    await p.reviewChoice(action, b);
+    assert.deepEqual(p.calls.map(c => c[0]), ['ownerAct', 'ownerGet']);
+    assert.equal(p.calls[0][3], action);
+    assert.equal(p.ctx.OR, p.latest);
+    assert.equal(b.disabled, false);
+    assert.match(p.messages.at(-1), /Latest details loaded/);
+  });
+}
+
+test('a failed conflict refresh resets delete and reports the failure', async () => {
+  const p = ownerPage(), b = { dataset: {} };
+  p.ctx.read = async () => { throw Error('TIMEOUT'); };
+  await p.delReq('', b);
+  await p.delReq('', b);
+  assert.match(p.messages.at(-1), /Could not refresh/);
+  assert.equal(b.dataset.sure, undefined);
+  assert.equal(b.disabled, false);
+  await p.delReq('', b);
+  assert.equal(p.calls.length, 2);
+});
+
+test('a conflict read cannot change a different request or restore a logged out session', async () => {
+  for (const leave of ['logout', 'navigate']) {
+    const p = ownerPage();
+    let finish;
+    p.ctx.read = () => new Promise(resolve => { finish = resolve; });
+    const waiting = p.reviewChoice('keep', {});
+    await new Promise(resolve => setImmediate(resolve));
+    const next = leave === 'logout' ? null : { id: 'MC-2' };
+    p.ctx.OR = next;
+    if (!next) p.ctx.ui.pin = '';
+    finish(p.latest);
+    await waiting;
+    assert.equal(p.ctx.OR, next);
+    assert.deepEqual(p.messages, ['Refreshing']);
+  }
+});
+
+test('a request removed elsewhere leaves the detail view without a second delete', async () => {
+  const p = ownerPage();
+  p.ctx.read = async () => { throw Error('NOTFOUND'); };
+  await p.reviewChoice('keep', {});
+  assert.equal(p.ctx.ui.view, 'reqs');
+  assert.equal(p.ctx.OR, null);
+  assert.deepEqual(p.calls.map(c => c[0]), ['ownerAct', 'ownerGet']);
+});
+
+test('a concurrent review choice protects against stale delete without resetting inactivity', () => {
+  const { api, db, files } = setup();
+  const id = api.createRequest(payload()).id, token = api.ownerLogin('123456');
+  const { activity, archived, keep } = api.ownerGet(token, id);
+  const snapshot = { activity, archived, keep };
+  const updated = api.ownerAct(token, id, 'archive', snapshot);
+  assert.equal(updated.activity, activity);
+  for (const action of ['keep', 'delete', 'restore']) {
+    assert.throws(() => api.ownerAct(token, id, action, snapshot), /STATE/);
+  }
+  assert.equal(db.get(id).reviewChoice, 'archive');
+  assert.equal(files().length, 2);
+});

@@ -110,12 +110,58 @@ try {
   await page.click('[data-act="login"]');
   await page.locator('[data-act="filter"][data-arg="inactive"]').click();
   await page.locator('[data-act="filter"][data-arg="all"]').click();
-  await page.locator('[data-act="oreq"]').first().click();
+  await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
   await page.waitForSelector('[data-act="odlAll"]');
+  // Simulate another owner session updating the demo between displaying and writing.
+  // No live request endpoint is involved in this exercise.
+  await page.waitForSelector('#ffee');
+  await page.fill('#fmsg', 'Unsaved note for this customer');
+  await page.evaluate(() => {
+    const original = window.MOCK.ownerAct;
+    window.originalOwnerAct = original;
+    window.testOps = [];
+    window.MOCK.ownerAct = (token, id, action, params) => {
+      window.testOps.push(action);
+      if (window.testOps.length === 1) original(token, id, 'draft', { fee: 777 });
+      return original(token, id, action, params);
+    };
+  });
+  const remove = page.locator('[data-act="delReq"]');
+  await remove.click();
+  await remove.click();
+  await page.waitForFunction(() => document.querySelector('#ffee')?.value === '777');
+  assert.equal(await page.inputValue('#fmsg'), 'Unsaved note for this customer');
+  assert.equal(await remove.getAttribute('data-sure'), null);
+  assert.match(await page.textContent('#toast'), /Nothing deleted/);
+  await remove.click();
+  assert.deepEqual(await page.evaluate(() => window.testOps), ['delete']);
+  assert.match(await remove.textContent(), /Tap again/);
+  console.log('PASS stale deletion refreshed, unsaved message preserved, new confirmation required');
+  await page.evaluate(() => {
+    const previous = window.MOCK.ownerAct;
+    window.MOCK.ownerAct = (token, id, action, params) => {
+      if (action === 'archive') previous(token, id, 'draft', { fee: 888 });
+      return previous(token, id, action, params);
+    };
+  });
+  await page.locator('[data-act="reviewChoice"][data-arg="archive"]').click();
+  await page.waitForFunction(() => document.querySelector('#ffee')?.value === '888');
+  assert.equal(await remove.getAttribute('data-sure'), null);
+  assert.equal(await page.inputValue('#fmsg'), 'Unsaved note for this customer');
+  assert.equal(await page.locator('[data-act="reviewChoice"][data-arg="restore"]').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.testOps), ['delete','draft','archive']);
+  console.log('PASS stale archive refreshed without acting again');
+  await page.evaluate(() => { window.MOCK.ownerAct = window.originalOwnerAct; });
+
   await page.locator('[data-act="reviewChoice"][data-arg="archive"]').click();
   await page.locator('[data-act="reviewChoice"][data-arg="restore"]').click();
   await page.locator('[data-act="reviewChoice"][data-arg="keep"]').click();
   await page.locator('[data-act="reviewChoice"][data-arg="restore"]').waitFor();
+  await page.locator('#app [data-act="ov"][data-arg="reqs"]').click();
+  await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
+  assert.equal(await page.inputValue('#ffee'), '888');
+  assert.equal(await page.inputValue('#fmsg'), 'Unsaved note for this customer');
+  console.log('PASS reopening preserves only edited fields and displays the current fee');
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.locator('[data-act="logout"]:visible').first().click();
   await page.waitForSelector('#pin');

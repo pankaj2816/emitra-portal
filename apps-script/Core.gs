@@ -517,7 +517,9 @@ function makeCore(db) {
       if (['keep', 'archive', 'restore', 'delete'].includes(a)) {
         const record = tx(() => {
           const r = db.get(id) || E('NOTFOUND');
-          if (p.activity !== undefined && p.activity !== reviewInfo(r).activity) E('STATE');
+          // Review choices intentionally do not reset inactivity. Compare them separately.
+          const current = reviewInfo(r);
+          if (['activity', 'keep', 'archived'].some(k => p[k] !== undefined && p[k] !== current[k])) E('STATE');
           if (a === 'delete') db.del(id);
           else {
             if (r.status === 'done') E('STATE');

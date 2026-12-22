@@ -992,7 +992,7 @@ return`<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h
 }
 let sigPad=null,mPad=null;
 let payProof=null;
-function render(){
+function render(restoreDraft=true){
 top();
 if(!P)return;
 let h;
@@ -1003,7 +1003,7 @@ $('#app').innerHTML=h;
 document.body.classList.toggle('owner',ui.role==='owner'&&!!ui.pin&&!!O);
 document.body.classList.toggle('hasbar',ui.role==='customer'&&ui.view==='service');
 sigPad=null;const c=$('#sig');if(c)sigPad=pad(c);
-if(ui.role==='owner'&&ui.view==='oreq')applyDraft();
+if(restoreDraft&&ui.role==='owner'&&ui.view==='oreq')applyDraft();
 if(!ui.pin)OC=null;
 paintChat();toBottom('#omsgs');setTitle();
 }
@@ -1132,6 +1132,100 @@ throw e;
 }
 }finally{panel.hidden=true;}
 }
+let writingRequest=null;
+const reviewSnapshot=r=>({activity:r.activity,keep:!!r.keep,archived:!!r.archived});
+function requestSummary(r){
+return{status:r.status,paid:!!(r.pay&&r.pay.ok),payAt:r.pay?r.pay.at:0,
+fee:r.fee,activity:r.activity,keep:!!r.keep,archived:!!r.archived};
+}
+function acceptOwnerRequest(updated){
+OR=updated;
+const summary=requestSummary(updated);
+O.list=O.list.map(row=>row.id===updated.id?{...row,...summary}:row);
+}
+function requestChanged(open,summary){
+if(summary.activity&&open.activity&&summary.activity<open.activity)return false;
+const old=requestSummary(open);
+return Object.keys(old).some(k=>summary[k]!==undefined&&old[k]!==summary[k]);
+}
+function updateMessage(open,updated){
+const log=updated.log||[],last=log[log.length-1];
+const customer=last&&last.by==='customer'&&last.s===updated.status&&
+log.length>(open.log||[]).length&&last.t>=(open.activity||0);
+return customer?L('The customer updated this request.','ग्राहक ने यह आवेदन अपडेट किया।')
+:L('This request was updated.','यह आवेदन अपडेट हुआ है।');
+}
+function renderRequestUpdate(){
+const key=i=>i.dataset.field?'field:'+i.dataset.field:i.id;
+const inputs=()=>Array.from(document.querySelectorAll('#app .actcard input[id], #app .actcard textarea[id]')).filter(i=>i.type!=='file');
+const edits=new Map(),y=window.scrollY;
+const focus=document.activeElement,expanded=$('#app .ofields')?.open;
+for(const i of inputs())if(i.value!==i.defaultValue)edits.set(key(i),i.value);
+render(false);
+if(expanded&&$('#app .ofields'))$('#app .ofields').open=true;
+for(const i of inputs()){
+if(edits.has(key(i)))i.value=edits.get(key(i));
+if(focus&&focus.id&&key(i)===key(focus)){
+i.focus({preventScroll:true});
+if(focus.selectionStart!=null)i.setSelectionRange(focus.selectionStart,focus.selectionEnd);
+}
+}
+if(edits.size)saveDraft();
+window.scrollTo(0,y);
+}
+function removeOwnerRequest(id){
+O.list=O.list.filter(row=>row.id!==id);
+OR=null;
+go('reqs');
+}
+async function writeRequest(action,params,button){
+const open=OR,token=ui.pin,cache=FC;
+if(!open||!token||writingRequest===open)return;
+const current=()=>OR===open&&ui.pin===token&&ui.view==='oreq'&&FC===cache;
+writingRequest=open;
+button.disabled=true;
+try{
+const updated=await call('ownerAct',token,open.id,action,params);
+if(!current())return;
+if(action==='delete'){
+dropDraft(open.id);
+removeOwnerRequest(open.id);
+toast(L('Request deleted.','आवेदन हटा दिया गया।'));
+return;
+}
+acceptOwnerRequest(updated);
+return updated;
+}catch(error){
+if(!current())return;
+if(/\bNOTFOUND\b/.test(String(error.message||error))){
+removeOwnerRequest(open.id);
+toast(L('This request is no longer available.','यह आवेदन अब उपलब्ध नहीं है।'));
+return;
+}
+if(!/\bSTATE\b/.test(String(error.message||error))){ownerErr(error);return;}
+toast(L(...ERR.STATE));
+try{
+const latest=await call('ownerGet',token,open.id);
+if(!current())return;
+acceptOwnerRequest(latest);
+renderRequestUpdate();
+toast(action==='delete'
+?L('Nothing deleted. Review the latest details before deleting.','कुछ नहीं हटाया गया। हटाने से पहले नई जानकारी जाँचें।')
+:L('Latest details loaded. Review them before trying again.','नई जानकारी लोड हो गई है। फिर प्रयास करने से पहले जाँचें।'));
+}catch(readError){
+if(!current())return;
+const message=String(readError.message||readError);
+if(/\bNOTFOUND\b/.test(message)){
+removeOwnerRequest(open.id);
+toast(L('This request is no longer available.','यह आवेदन अब उपलब्ध नहीं है।'));
+}else if(/\b(SESSION|NOTOWNER|PIN)\b/.test(message))ownerErr(readError);
+else toast(L('Could not refresh. Reopen this request before trying again.','रीफ़्रेश नहीं हुआ। फिर कोशिश करने से पहले आवेदन दोबारा खोलें।'));
+}
+}finally{
+if(writingRequest===open)writingRequest=null;
+button.disabled=false;
+}
+}
 const A={
 home:()=>go(ui.role==='owner'?'reqs':'home'),
 role:async a=>{ui.role=a;ui.chatOpen=false;if(a==='owner'&&!ui.pin&&API&&BRAND.gcid&&!GID&&!DEV)ui.ost={isOwner:false,hasPin:true};else if(a==='owner'&&!ui.pin){try{ui.ost=await call('ownerStatus');if(DEV&&!ui.ost.isOwner&&!GID)setDev('');}catch(e){if(fail(e)==='GWRONG')GID='';ui.ost={isOwner:false,hasPin:true};}}go(a==='owner'?'reqs':'home');},
@@ -1252,27 +1346,28 @@ if(a==='submitted')p.appNo=val('appno');
 if(a==='done')p.msg=val('dmsg');
 if(a==='payBad')p.msg=val('pbmsg');
 if(a==='reopen'){p.why=val('rreason');if(!p.why)return toast(L('Write a reason','कारण लिखें'));}
-b.disabled=true;
-try{
-OR=await call('ownerAct',ui.pin,OR.id,a,p);if(['draft','preview','fix'].includes(a))dropDraft();render();
+const updated=await writeRequest(a,p,b);
+if(!updated)return;
+if(['draft','preview','fix'].includes(a))dropDraft(updated.id);
+render();
 toast({preview:L('Preview sent. Send the customer a WhatsApp so they check it.','प्रीव्यू भेज दिया। ग्राहक को WhatsApp कर दें ताकि वे जाँच लें।'),reopen:L('Approval cancelled. Edit the form and send a new preview.','स्वीकृति रद्द। फॉर्म बदलें और नया प्रीव्यू भेजें।')}[a]||L('Saved','सेव हो गया'));
-}catch(e){if(ownerErr(e)==='STATE')A.oreq(OR.id);else b.disabled=false;}
 },
 reopen:()=>{const b=$('#reopenBox');b.hidden=!b.hidden;},
 payBadBox:()=>{const b=$('#payBadBox');b.hidden=!b.hidden;},
-reviewChoice:async(a,b)=>{
-const open=OR;
-b.disabled=true;
-try{
-const updated=await call('ownerAct',ui.pin,open.id,a,{activity:open.activity});
-if(open!==OR||!ui.pin)return;
-OR=updated;
-const row=O.list.find(r=>r.id===open.id);
-if(row)Object.assign(row,{keep:updated.keep,archived:updated.archived});
-renderKeep();
-}catch(e){b.disabled=false;ownerErr(e);}
+reviewChoice:async(action,b)=>{
+if(await writeRequest(action,reviewSnapshot(OR),b))renderKeep();
 },
-delReq:async(a,b)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again to delete','हटाने के लिए फिर दबाएँ');return;}try{await call('ownerAct',ui.pin,OR.id,'delete',{activity:OR.activity});clearDocs();OR=null;await loadOwner();go('reqs');}catch(e){ownerErr(e);}},
+delReq:async(a,b)=>{
+if(!OR||b.disabled||writingRequest===OR)return;
+if(b.dataset.sure!==OR.id){
+b.dataset.sure=OR.id;
+b.textContent=L('Tap again to delete','हटाने के लिए फिर दबाएँ');
+return;
+}
+delete b.dataset.sure;
+b.textContent=L('Delete request and documents','आवेदन और दस्तावेज़ हटाएँ');
+await writeRequest('delete',reviewSnapshot(OR),b);
+},
 editSvc:a=>go('osvc',{svc:a}),
 saveSvc:async a=>{
 const en=val('sen');if(!en)return toast(L('Enter a name','नाम लिखें'));
@@ -1299,14 +1394,27 @@ const ping=()=>{if(!ui.pin||Date.now()-lastPing<4*60e3)return;lastPing=Date.now(
 if(API)qcall('ownerPing',ui.pin).then(ok,bad);else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin);else{try{window.MOCK.ownerPing(ui.pin);}catch(e){bad(e);}}};
 ['click','keydown','input'].forEach(t=>document.addEventListener(t,()=>{seen=Date.now();ping();},true));
 const DKEY=KP+'mcc-odraft';
-const saveDraft=()=>{if(ui.view!=='oreq'||!OR)return;const d={id:OR.id,f:{},fee:val('ffee'),msg:val('fmsg')};document.querySelectorAll('[data-field]').forEach(i=>{d.f[i.dataset.field]=i.value;});try{localStorage.setItem(DKEY,JSON.stringify(d));}catch(e){}};
-const dropDraft=()=>{try{localStorage.removeItem(DKEY);}catch(e){}};
+const saveDraft=()=>{
+if(ui.view!=='oreq'||!OR||!$('#ffee'))return;
+const d={id:OR.id,f:{}};
+document.querySelectorAll('[data-field]').forEach(i=>{
+if(i.value!==i.defaultValue)d.f[i.dataset.field]=i.value;
+});
+for(const[id,key]of[['ffee','fee'],['fmsg','msg']]){
+const i=$('#'+id);
+if(i&&i.value!==i.defaultValue)d[key]=i.value;
+}
+try{localStorage.setItem(DKEY,JSON.stringify(d));}catch(e){}
+};
+const dropDraft=id=>{
+try{if(JSON.parse(localStorage.getItem(DKEY)||'null')?.id===id)localStorage.removeItem(DKEY);}catch(e){}
+};
 const applyDraft=()=>{
 let d=null;try{d=JSON.parse(localStorage.getItem(DKEY)||'null');}catch(e){}
-if(!d||!OR||d.id!==OR.id||!$('[data-field]'))return;
+if(!d||!OR||d.id!==OR.id||!$('#ffee'))return;
 let changed=false;document.querySelectorAll('[data-field]').forEach(i=>{const v=d.f[i.dataset.field];if(v!=null&&v!==i.value){i.value=v;changed=true;}});
-if($('#ffee')&&d.fee!==''&&d.fee!==$('#ffee').value){$('#ffee').value=d.fee;changed=true;}
-if($('#fmsg')&&d.msg&&d.msg!==$('#fmsg').value){$('#fmsg').value=d.msg;changed=true;}
+if($('#ffee')&&d.fee!=null&&d.fee!==$('#ffee').value){$('#ffee').value=d.fee;changed=true;}
+if($('#fmsg')&&d.msg!=null&&d.msg!==$('#fmsg').value){$('#fmsg').value=d.msg;changed=true;}
 if(changed)toast(L('Your unsaved changes were restored. Press Save draft or Send preview.','आपके बिना सेव किए बदलाव वापस लाए गए। ड्राफ़्ट सेव करें या प्रीव्यू भेजें।'));
 };
 setInterval(()=>{if(ui.pin&&Date.now()-seen>15*60e3){A.logout('idle');toast(L(...ERR.SESSION));}},30e3);
@@ -1329,14 +1437,17 @@ if(e.target.id==='oq'){ui.oq=e.target.value;const p=e.target.selectionStart;rend
 });
 document.addEventListener('change',async e=>{
 const t=e.target;if(t.type!=='file'||!t.files[0])return;
-const fsz=(t.files[0]||{}).size||0;
+const fileRequest=OR,fsz=(t.files[0]||{}).size||0;
 let d;try{d=await readFile(t.files[0]);}catch(err){t.value='';return toast(/EMPTY/.test(err&&err.message)?L('This file is empty. Please choose the file again.','यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।'):/FILE/.test(err&&err.message)?L(...ERR.FILE):L('This PDF is '+(fsz/1048576).toFixed(1)+' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.','यह PDF '+(fsz/1048576).toFixed(1)+' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।'));}
 if(t.dataset.doc!==undefined){pending[t.dataset.doc]=d;renderKeep();return;}
 if(t.id==='payf'){payProof=d;renderKeep();return;}
 if(t.id==='pvf'||t.id==='rcf'){
 const p={file:{...d,label:t.id==='pvf'?'Form preview':'Receipt'}};
 if(t.id==='pvf'){p.form={};document.querySelectorAll('[data-field]').forEach(i=>{p.form[i.dataset.field]=i.value.trim();});p.fee=val('ffee');}
-try{OR=await call('ownerAct',ui.pin,OR.id,t.id==='pvf'?'previewFile':'receipt',p);renderKeep();toast(L('File saved','फ़ाइल सेव हो गई'));}catch(err){ownerErr(err);}
+if(!t.isConnected||OR!==fileRequest)return;
+if(await writeRequest(t.id==='pvf'?'previewFile':'receipt',p,t)){
+renderKeep();toast(L('File saved','फ़ाइल सेव हो गई'));
+}
 }
 });
 const CKEY=KP+'mcc-chat';
@@ -1443,15 +1554,30 @@ const t=$('#cthread');if(t&&OC){const typed=val('otext'),stick=nearBottom('#omsg
 };
 let pollOld=false;
 async function pollOwner(){
-if(!ui.pin||!O||chatBusy)return;
+if(!ui.pin||!O||chatBusy||writingRequest)return;
 chatBusy=true;ownerChatAt=Date.now();
+const dashboard=O,token=ui.pin,open=OR;
+const current=()=>O===dashboard&&ui.pin===token;
 try{
-const dashboard=O,token=ui.pin,current=()=>O===dashboard&&ui.pin===token;
 const oldChats=O.chats,oldList=O.list,oldVisits=O.visits;
 let got=null;
 if(!pollOld)try{got=await qcall('ownerPoll',ui.pin,{list:1,visits:ui.view==='visits'?1:0,versions:O.versions});}catch(e){if(!isOld(e))throw e;pollOld=true;}
 if(!got)got={chats:await qcall('ownerChats',token,true)};
-if(!current()||O.chats!==oldChats||O.list!==oldList||O.visits!==oldVisits)return;
+const stale=()=>!current()||writingRequest||OR!==open||O.chats!==oldChats||O.list!==oldList||O.visits!==oldVisits;
+if(stale())return;
+if(open&&ui.view==='oreq'&&got.list){
+const row=got.list.find(r=>r.id===open.id);
+if(row&&requestChanged(open,row)){
+const updated=await qcall('ownerGet',token,open.id);
+if(stale()||ui.view!=='oreq')return;
+if(requestChanged(open,requestSummary(updated))){
+OR=updated;
+Object.assign(row,requestSummary(updated));
+renderRequestUpdate();
+toast(updateMessage(open,updated));
+}
+}
+}
 if(got.chats)O.chats=got.chats;
 O.versions=got.versions;
 if(got&&got.list){const fresh=got.list.filter(r=>knownIds&&!knownIds.has(r.id));
@@ -1459,7 +1585,7 @@ const previous=new Map(oldList.map(x=>[x.id,x]));
 got.list.forEach(r=>{const o=previous.get(r.id);if(o&&r.status==='paid'&&!r.paid&&(o.status!=='paid'||o.payAt!==r.payAt)){notifyOwner(L('Payment to check: ','भुगतान जाँचें: ')+r.id,r.name+' · '+rupee(r.fee),'pay-'+r.id);toast(L('Payment to check: ','भुगतान जाँचें: ')+r.id+' · '+r.name);}});
 fresh.forEach(r=>notifyOwner(L('New request ','नया आवेदन ')+r.id,r.name+' · '+nm(r.svcName),'req-'+r.id));O.list=got.list;knownIds=new Set(got.list.map(r=>r.id));
 if(fresh.length)toast(fresh.length===1?L('New request: ','नया आवेदन: ')+fresh[0].id+' · '+fresh[0].name:L(fresh.length+' new requests',fresh.length+' नए आवेदन'));
-if(OR&&ui.view==='oreq'){const x=got.list.find(r=>r.id===OR.id);if(x&&(x.status!==OR.status||x.paid!==!!(OR.pay&&OR.pay.ok))){const open=OR,updated=await qcall('ownerGet',token,OR.id);if(!current()||OR!==open)return;OR=updated;renderKeep();toast(L('The customer updated this request.','ग्राहक ने यह आवेदन अपडेट किया।'));}}}
+}
 if(got&&got.visits)O.visits=got.visits;
 const listChanged=got.list&&JSON.stringify(oldList)!==JSON.stringify(got.list);
 const visitsChanged=got.visits&&JSON.stringify(oldVisits)!==JSON.stringify(got.visits);
@@ -1467,7 +1593,7 @@ if((listChanged&&ui.view==='reqs')||(visitsChanged&&ui.view==='visits'))renderKe
 else if(listChanged||visitsChanged)top();
 if(OC&&ui.view==='chats'){const s=O.chats.find(c=>c.id===OC.id);if(s&&(s.last!==OC.last||s.unread)){const open=OC,chat=await qcall('ownerChat',token,OC.id,true);if(!current()||OC!==open)return;OC=chat;}if(s)s.unread=0;}
 if(got.chats&&JSON.stringify(oldChats)!==JSON.stringify(O.chats)){const old=new Map((oldChats||[]).map(x=>[x.id,x]));(O.chats||[]).forEach(c=>{const o=old.get(c.id);if(c.lastBy!=='o'&&c.unread&&(!o||o.last!==c.last))notifyOwner(L('Message from ','संदेश: ')+c.name,c.lastText||'','chat-'+c.id);});top();paintOwnerChats();setTitle();}
-}catch(e){const m=String(e&&e.message||e);if(/SESSION|NOTOWNER/.test(m))ownerErr(e);}
+}catch(e){const m=String(e&&e.message||e);if(current()&&/SESSION|NOTOWNER/.test(m))ownerErr(e);}
 finally{chatBusy=false;}
 }
 setInterval(()=>{
