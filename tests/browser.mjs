@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import { uploadFixture } from './upload-fixture.mjs';
+const parts = uploadFixture();
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const read = path => readFileSync(path, 'utf8');
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -28,7 +30,17 @@ try {
     if (mode === 'slots-down' && fn === 'visitSlots') return route.abort();
     let result;
     try {
-      result = { v: api[fn](...a) };
+      if (fn === 'uploadPart') {
+        const n = parts.uploadPart_(...a);
+        if (a[2] === 1) {
+          const sent = await page.locator('#transferMeter').evaluate(el => el.value);
+          assert.equal(sent, 1800000);
+        }
+        result = { v: n };
+      } else {
+        if (a[0]?.staged) parts.restoreParts_(a[0]);
+        result = { v: api[fn](...a) };
+      }
       if (fn === 'createRequest') {
         submissions.push(a[0].submission);
         if (mode === 'lost') { mode = 'retry'; return route.abort(); }
@@ -38,12 +50,12 @@ try {
     await route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: result });
   });
   const submit = page.locator('[data-act="submitReq"]:visible').first();
-  async function fill() {
+  async function fill(large = false) {
     await page.goto('https://portal.test/#svc=aadhaar');
     await page.waitForSelector('#cn');
     for (const i of [0,1]) {
       await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
-        name: 'sample.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF')
+        name: 'sample.pdf', mimeType: 'application/pdf', buffer: large ? Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(850000, 65)]) : Buffer.from('%PDF-1.4\n%%EOF')
       });
       await page.locator('.dpdf').nth(i).waitFor();
     }
@@ -52,10 +64,12 @@ try {
     await page.check('#cok');
     await submit.click();
   }
-  await fill();
+  await fill(true);
   await page.waitForFunction(() => document.querySelector('#toast').textContent.length > 0);
   await submit.click();
   await page.waitForSelector('#modal.on .big');
+  assert.equal(calls.filter(x => x === 'uploadPart').length, 4);
+  assert.equal(parts.entries.size, 0);
   assert.equal(submissions.length, 2);
   assert.match(submissions[0], /^[0-9a-f]{32}$/);
   assert.equal(submissions[0], submissions[1]);
@@ -94,8 +108,14 @@ try {
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
   await page.fill('#pin', '123456');
   await page.click('[data-act="login"]');
+  await page.locator('[data-act="filter"][data-arg="inactive"]').click();
+  await page.locator('[data-act="filter"][data-arg="all"]').click();
   await page.locator('[data-act="oreq"]').first().click();
   await page.waitForSelector('[data-act="odlAll"]');
+  await page.locator('[data-act="reviewChoice"][data-arg="archive"]').click();
+  await page.locator('[data-act="reviewChoice"][data-arg="restore"]').click();
+  await page.locator('[data-act="reviewChoice"][data-arg="keep"]').click();
+  await page.locator('[data-act="reviewChoice"][data-arg="restore"]').waitFor();
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.locator('[data-act="logout"]:visible').first().click();
   await page.waitForSelector('#pin');

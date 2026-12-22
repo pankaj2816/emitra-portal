@@ -152,14 +152,17 @@ test('owner and worker share settings, migrate legacy entries and never replay s
     '\n({setPushCfg,pushCfg})', { caches: storage('/owner/'), Response, window: { caches: {} } });
   const cfg = { api: 'mock', k: 'test', since: 0 };
   entries.set('/owner/cfg', Response.json(cfg));
+  const options = [];
   let offline = false;
   vm.runInNewContext(read('sw.js'), {
     self: { addEventListener: (name, handler) => { handlers[name] = handler; },
-      registration: { showNotification: title => alerts.push(title) } },
-    caches: storage('/sw.js'), Response,
+      registration: { getNotifications: async () => alerts, showNotification: (title, opts) => {
+        alerts.push(title); options.push(opts);
+      } } },
+    caches: storage('/sw.js'), Response, setTimeout, clearTimeout, AbortController,
     fetch: async () => {
       if (offline) throw Error('Offline');
-      return Response.json({ v: [{ t: 'sample', b: 'test', at: 7 }] });
+      return Response.json({ v: alerts.length ? [] : [{ t: 'sample', b: 'test', at: 7 }] });
     }
   });
   const push = () => handlers.push({ waitUntil: promise => promise });
@@ -169,9 +172,17 @@ test('owner and worker share settings, migrate legacy entries and never replay s
   assert.equal(entries.has('/owner/cfg'), false);
   await page.setPushCfg({ ...cfg, last: [{ t: 'old' }] });
   assert.ok(entries.has('/cfg'));
+  for (let i = 0; i < 3; i++) {
+    await push();
+    assert.equal(alerts.length, i + 2);
+    assert.equal(options.at(-1).renotify, false);
+  }
   offline = true;
   await push();
-  assert.deepEqual(alerts, ['sample', 'New activity']);
+  assert.equal(alerts.length, 5);
+  assert.equal(alerts.at(-1), 'New activity');
+  assert.equal(options.at(-1).renotify, true);
+  assert.notEqual(options.at(-1).silent, true);
   await page.setPushCfg(null);
   assert.equal(entries.size, 0);
 });
@@ -297,4 +308,132 @@ test('network deadlines restore loading state and distinguish uncertain writes',
   await assert.rejects(call('getPublic'), /TIMEOUT/);
   await assert.rejects(call('createRequest', payload()), /UNCERTAIN/);
   assert.equal(ctx.busy, 0);
+});
+
+import { uploadFixture } from './upload-fixture.mjs';
+
+test('acknowledged parts reconstruct exactly, expire safely and do not mix sessions', () => {
+  const { entries, uploadPart_, restoreParts_ } = uploadFixture();
+  const p = payload();
+  const header = 'data:image/png;base64,';
+  const raw = ['A'.repeat(1600000), 'B'.repeat(200004)];
+  p.docs.forEach((d,i) => { d.length = raw[i].length; d.data = header; });
+  const data = raw.join('');
+  const send = () => {
+    for (let i = 0; i < data.length; i += 1800000) {
+      const part = data.slice(i, i + 1800000);
+      assert.equal(uploadPart_(p.submission, p.mobile, i / 1800000, part), part.length);
+    }
+  };
+  assert.throws(() => uploadPart_(p.submission, p.mobile, 0, 'x'.repeat(1800001)), /BIG/);
+  assert.throws(() => uploadPart_(p.submission, p.mobile, 0, 'invalid!'), /FILE/);
+  send();
+  assert.throws(() => restoreParts_({ ...p, submission: 'f'.repeat(32) }), /PARTS/);
+  entries.delete(entries.keys().next().value);
+  assert.throws(() => restoreParts_(p), /PARTS/);
+  send();
+  restoreParts_(p);
+  assert.equal(entries.size, 0);
+  p.docs.forEach((d,i) => assert.equal(d.data, header + raw[i]));
+});
+
+test('large upload timeout scales with payload, normal reads keep short deadline', async () => {
+  const ms = [];
+  const call = vm.runInNewContext(section('const call = (fn,', 'const qcall =') + '\ncall', {
+    API: 'mock', DEV: '', GID: '', AbortController, quiet: true,
+    setTimeout: (_, n) => ms.push(n), clearTimeout() {},
+    fetch: async () => Response.json({ v: 1 })
+  });
+  await call('getPublic');
+  await call('uploadPart', 'A'.repeat(1800000));
+  await call('createRequest', 'A'.repeat(30000000));
+  assert.equal(ms[0], 35000);
+  assert.ok(ms[1] > 120000 && ms[1] < ms[2]);
+  assert.ok(ms[2] > 480000);
+});
+
+test('scheduled cleanup never deletes unfinished records or files, including archived applications', () => {
+  for (const status of ['new','review','correction','preview','signed','paid','submitted','done']) {
+    const { db, api, files } = setup();
+    const { id } = api.createRequest(payload());
+    const row = db.get(id);
+    row.created = row.doneAt = db.now() - 365 * 864e5;
+    row.status = status;
+    row.reviewChoice = 'archive';
+    db.put(row);
+    api.purgeOld();
+    assert.equal(db.get(id).status, status);
+    assert.equal(files().length, status === 'done' ? 0 : 2);
+    assert.equal(!!db.get(id).purged, status === 'done');
+  }
+});
+
+test('manual keep, archive, restore and explicit deletion enforce session and stale activity checks', () => {
+  const { db, api, files } = setup();
+  const { id } = api.createRequest(payload());
+  const token = api.ownerLogin('123456');
+  const activity = api.ownerGet(token, id).activity;
+  assert.throws(() => api.ownerAct('expired', id, 'delete'), /SESSION/);
+  assert.throws(() => api.ownerAct(token, id, 'delete', { activity: activity - 1 }), /STATE/);
+  for (const a of ['keep', 'archive', 'restore']) {
+    const result = api.ownerAct(token, id, a, { activity });
+    assert.equal(result.archived, a === 'archive');
+    assert.equal(result.keep, a === 'keep');
+    assert.equal(result.status, 'new');
+    assert.equal(files().length, 2);
+  }
+  api.ownerAct(token, id, 'archive');
+  api.ownerAct(token, id, 'draft', { fee: 20 });
+  assert.equal(api.ownerGet(token, id).archived, false);
+  api.ownerAct(token, id, 'delete', { activity: api.ownerGet(token, id).activity });
+  assert.equal(files().length, 0);
+  assert.equal(db.get(id), null);
+});
+
+test('document queue deduplicates taps, skips slow connections, and never exceeds two transfers', async () => {
+  const r = { id: 'x', docs: ['1','2','3'].map(id => ({ id })) };
+  const connection = { effectiveType: '3g' };
+  let count = 0, max = 0, started = 0;
+  const fetchFile = async () => {
+    count++; started++; max = Math.max(max, count);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    count--;
+    return { data: 'example' };
+  };
+  const docs = vm.runInNewContext(section('let FC =', 'const safeName =') +
+    '\n({ getDoc, preloadDocs })', {
+    ui: { pin: 'test' }, OR: r, call: fetchFile, qcall: fetchFile, document: { hidden: false },
+    navigator: { connection }
+  });
+  docs.preloadDocs(r);
+  assert.equal(started, 0);
+  connection.effectiveType = '4g'; connection.saveData = true;
+  docs.preloadDocs(r);
+  assert.equal(started, 0);
+  connection.saveData = false;
+  docs.preloadDocs(r);
+  assert.equal(started, 2);
+  await Promise.all(['1','1','2','3'].map(id => docs.getDoc(r,id)));
+  assert.equal(max, 2);
+  assert.equal(started, 3);
+});
+
+test('stalled push lookup and inaccessible cache still request visible alerts with default sound', async () => {
+  for (const denied of [true, false]) {
+    const events = {}, alerts = [];
+    vm.runInNewContext(read('sw.js'), {
+      self: { addEventListener: (key, cb) => { events[key] = cb; },
+        registration: { showNotification: (title, opts) => alerts.push(opts) } },
+      caches: { open: async () => {
+        if (denied) throw Error('unavailable');
+        return { match: async () => Response.json({ api: 'mock' }) };
+      } },
+      setTimeout: fn => setTimeout(fn, 10), clearTimeout, AbortController, Response,
+      fetch: () => new Promise(() => {})
+    });
+    await events.push({ waitUntil: promise => promise });
+    assert.equal(alerts.length, 1);
+    assert.notEqual(alerts[0].silent, true);
+    assert.equal(alerts[0].renotify, true);
+  }
 });

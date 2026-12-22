@@ -61,7 +61,7 @@ function makeCore(db) {
     try {
       for (const d of checkFiles(list)) {
         const type = d.data.slice(5, d.data.indexOf(';')), name = T(d.name, 120).replace(/[\\/:*?"<>|]/g, '_') || 'file';
-        saved.push({ label: T(d.label, 120), name, type, id: db.saveFile(rid, name, type, d.data) });
+        saved.push({ label: T(d.label, 120), name, type, bytes: Math.floor((d.data.length - d.data.indexOf(',') - 1) * 3 / 4), id: db.saveFile(rid, name, type, d.data) });
       }
       return saved;
     } catch (e) { drop(saved); throw e; }
@@ -78,7 +78,7 @@ function makeCore(db) {
     } catch (e) { console.warn('Could not verify file references'); }
   };
   // read-modify-write one request under the lock
-  const mut = (id, fn) => tx(() => { const r = db.get(id) || E('NOTFOUND'); const out = fn(r); db.put(r); return out; });
+  const mut = (id, fn) => tx(() => { const r = db.get(id) || E('NOTFOUND'); const out = fn(r); r.updated = db.now(); delete r.reviewChoice; db.put(r); return out; });
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
   const svcDocs = r => { const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
@@ -113,9 +113,13 @@ function makeCore(db) {
     ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, ok: r.pay.ok, proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
-  const forOwner = r => Object.assign(forCustomer(r), {
+  const reviewInfo = r => ({
+    activity: r.updated || Math.max(r.created, ...(r.log || []).map(item => item.t || 0)),
+    keep: r.reviewChoice === 'keep', archived: r.reviewChoice === 'archive'
+  });
+  const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
     note: r.note, log: r.log, consent: r.consent,
-    docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, id: d.id, url: db.fileUrl(d.id) })),
+    docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
     preview: r.preview ? Object.assign({ url: db.fileUrl(r.preview.id) }, r.preview) : null,
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null,
     pay: r.pay ? Object.assign({}, r.pay, { proof: r.pay.proof && r.pay.proof.id ? Object.assign({ url: db.fileUrl(r.pay.proof.id) }, r.pay.proof) : null }) : null
@@ -217,7 +221,7 @@ function makeCore(db) {
     if (db.sumPut) db.sumPut(v, out);
     return out;
   };
-  const listSum0 = () => db.all().map(r => ({ id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.fee, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   const api = {
@@ -510,7 +514,25 @@ function makeCore(db) {
       owner(pin);
       p = p || {};
       const editing = ['new', 'review', 'correction', 'preview'];
-      if (a === 'delete') { tx(() => { db.get(id) || E('NOTFOUND'); db.del(id); }); db.trash(id); au('Deleted ' + id); return null; }
+      if (['keep', 'archive', 'restore', 'delete'].includes(a)) {
+        const record = tx(() => {
+          const r = db.get(id) || E('NOTFOUND');
+          if (p.activity !== undefined && p.activity !== reviewInfo(r).activity) E('STATE');
+          if (a === 'delete') db.del(id);
+          else {
+            if (r.status === 'done') E('STATE');
+            r.reviewChoice = a === 'restore' ? '' : a;
+            db.put(r);
+          }
+          return r;
+        });
+        if (a === 'delete') {
+          db.trash(id);
+          if (record.sign && record.sign.img) drop([{ id: record.sign.img }]);
+        }
+        au(a + ' ' + id);
+        return a === 'delete' ? null : forOwner(record);
+      }
       // a file upload is saved before taking the lock
       const replaced = [];
       let file = null;

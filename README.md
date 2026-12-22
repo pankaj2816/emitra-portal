@@ -30,3 +30,11 @@ For the optional Chrome test, make `playwright-core` available to Node and run `
 Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. When deploying with clasp, create **two separate versions** with identical source. Use `ANYONE_ANONYMOUS` for the customer version and `MYSELF` for the owner version, both with `USER_DEPLOYING`. Update each existing deployment ID only with its matching version. Confirm that a signed-out request to the private owner URL redirects to Google sign-in and that the customer endpoint returns the public catalogue. Keep the same separation for rollback. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.
 
 Verify a test request and its receipt in staging, then check owner login, alerts and cancellation. If rolling back, restore the previous static files first and keep the matching Apps Script version available. Do not revert customer data when reverting code.
+
+## Owner review and mobile transfers
+
+The dashboard flags unfinished applications for manual review after 60 days without recorded activity, or 90 days for signed, paid and submitted applications. Keep and Archive only organize the review list. Restore brings an item back into review if it still qualifies. These controls do not change the service status or delete files. Only an explicit, confirmed deletion removes an unfinished request. Completed requests retain their existing 30-day cleanup.
+
+The public site sends large new applications in blocks of up to 1.8 million base64 characters. The progress meter advances when Apps Script acknowledges each block. Temporary transfer data expires from the user cache after 30 minutes and can be evicted earlier. If the server reports missing parts, the client can fall back to the original single POST with a size-aware deadline. A lost final response is retried by the customer with the same details in the same tab. This is not a persistent upload queue.
+
+Phone alerts use a visible fallback when detail lookup fails or exceeds 3.5 seconds. Verify notification sound and repeated delivery on an installed, locked phone. Browser simulations cannot verify device sound or OS permission behavior.

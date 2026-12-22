@@ -92,7 +92,7 @@ function doGet() {
 //   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
-const API_FNS_ = ['getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
@@ -141,6 +141,58 @@ function gUser_() {
   cache.put(key, want, Math.min(Math.floor(left), 21600));
   return want;
 }
+// Customer uploads use ordinary text POSTs. Stage only bounded base64 data,
+// never request metadata. Temporary parts expire even if the tab is closed.
+const PART_SIZE_ = 1800000, CACHE_SLICE_ = 90000;
+function partKeys_(token, mobile, index, size) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token) ||
+      typeof mobile !== 'string' || !/^[6-9]\d{9}$/.test(mobile) ||
+      !Number.isInteger(index) || index < 0 || index >= Math.ceil(30e6 / PART_SIZE_) ||
+      !Number.isInteger(size) || size < 1 || size > PART_SIZE_ || index * PART_SIZE_ + size > 30e6) throw Error('BIG');
+  const prefix = 'upload:' + sha_(token + ':' + mobile) + ':' + index + ':';
+  return Array.from({ length: Math.ceil(size / CACHE_SLICE_) }, (_, i) => prefix + i);
+}
+function uploadPart_(token, mobile, index, data) {
+  if (typeof data !== 'string' || /[^A-Za-z0-9+/=]/.test(data)) throw Error('FILE');
+  const keys = partKeys_(token, mobile, index, data.length);
+  const limits = CacheService.getScriptCache();
+  const k = 'uploadCount:' + mobile;
+  if (cnt_(limits, k) >= 100 || cnt_(limits, 'uploadCount') >= 600) throw Error('BUSY');
+  win_(limits, k, 3600); win_(limits, 'uploadCount', 3600);
+  const values = {};
+  keys.forEach((key, i) => { values[key] = data.slice(i * CACHE_SLICE_, (i + 1) * CACHE_SLICE_); });
+  try { CacheService.getUserCache().putAll(values, 1800); }
+  catch (e) { throw Error('PARTS'); }
+  return data.length;
+}
+function restoreParts_(p) {
+  if (!Array.isArray(p.docs) || p.docs.length > 12) throw Error('DOCS');
+  let total = 0;
+  for (const d of p.docs) {
+    if (!d || !Number.isInteger(d.length) || d.length <= 0 || d.length > 7e6 ||
+        !/^data:(image\/jpeg|image\/png|application\/pdf);base64,$/.test(d.data)) throw Error('FILE');
+    total += d.length;
+  }
+  if (!total || total > 30e6) throw Error('BIG');
+  const cache = CacheService.getUserCache(), used = [], slices = [];
+  try {
+    for (let i = 0; i * PART_SIZE_ < total; i++) {
+      const size = Math.min(PART_SIZE_, total - i * PART_SIZE_);
+      const keys = partKeys_(p.submission, p.mobile, i, size);
+      const values = cache.getAll(keys);
+      const part = keys.map(key => values[key]).join('');
+      if (part.length !== size) throw Error('PARTS');
+      slices.push(part); used.push(...keys);
+    }
+    const data = slices.join('');
+    let offset = 0;
+    for (const d of p.docs) {
+      d.data += data.slice(offset, offset + d.length);
+      offset += d.length;
+    }
+  } catch (e) { throw Error('PARTS'); }
+  finally { if (used.length) try { cache.removeAll(used); } catch (e) {} }
+}
 function doPost(e) {
   let out;
   try {
@@ -149,7 +201,9 @@ function doPost(e) {
     API_CTX_ = true;
     API_G_ = typeof q.g === 'string' ? q.g : '';
     API_D_ = typeof q.d === 'string' ? q.d : '';
-    out = { v: run_(q.fn, Array.isArray(q.a) ? q.a : []) };
+    const args = Array.isArray(q.a) ? q.a : [];
+    if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
+    out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
     const m = String(err && err.message || err);
@@ -260,8 +314,8 @@ function gdb_() {
     del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); changed.add('rqv'); },
     // owner list summary (see listSum in Core.gs): valid only while no request changed since it was made
     sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
-    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
-    sumPut: (v, l) => { try { cache.put('lsum', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum'); } catch (e2) {} } },
+    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum2'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
+    sumPut: (v, l) => { try { cache.put('lsum2', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum2'); } catch (e2) {} } },
     nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {

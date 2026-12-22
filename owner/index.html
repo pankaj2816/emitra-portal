@@ -72,6 +72,8 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .sigimg{background:#fff;border-radius:10px;max-width:280px;width:100%;border:1px solid var(--line)}
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
+#transfer{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;width:310px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
+#transfer progress{display:block;width:100%;accent-color:var(--gold);height:10px;margin-top:6px}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
 .big{font-size:clamp(30px,5vw,44px);font-weight:800;color:var(--rani2);line-height:1}
 .odocs{display:flex;flex-direction:column}
@@ -370,6 +372,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 </head>
 <body>
 <div id="busy"></div>
+<div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
 <header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div></header>
 <main id="app"><div class="band" style="min-height:70vh" aria-busy="true"></div></main>
@@ -407,6 +410,7 @@ const daysLeft=d=>Math.round((Date.parse(d+'T00:00:00Z')-Date.parse(istToday()+'
 const rupee=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3500);};
 const ERR={
+INTERRUPTED:['Upload interrupted. Your files are still selected. Check your connection and try again.','अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
 TIMEOUT:['The server took too long. Check the status before repeating a change.','सर्वर से जवाब नहीं मिला। दोबारा भेजने से पहले स्थिति जाँचें।'],
 UNCERTAIN:['No receipt received. Retry with the same details and files in this tab.','रसीद नहीं मिली। इसी टैब में वही जानकारी और दस्तावेज़ फिर से भेजें।'],
 PIN:['Wrong PIN','गलत PIN'],SESSION:['Logged out for safety after 15 minutes without use. Please log in again.','सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'],NOTOWNER:API?['Please sign in with the shop\'s Google account again.','कृपया दुकान के Google खाते से फिर से साइन इन करें।']:['Owner tools work only from the owner link, signed in to the shop Google account.','संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'],LOCKED:['Too many wrong PINs. Try again in 15 minutes.','बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
@@ -478,7 +482,10 @@ try{
 if(API){
 const controller=new AbortController();
 const body=JSON.stringify({fn,a,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
-const timeout=setTimeout(()=>controller.abort(),body.length>100000||/^(createRequest|ownerFiles?|getFile)$/.test(fn)?120000:35000);
+const upload=body.length>100000||fn==='createRequest'||fn==='uploadPart';
+const ms=upload?Math.min(2700000,90000+Math.ceil(body.length/12500)*1000)
+:/^(ownerFiles?|getFile)$/.test(fn)?600000:35000;
+const timeout=setTimeout(()=>controller.abort(),ms);
 fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redirect:'follow'})
 .then(r=>{if(!r.ok)throw new Error('NET');return r.json();})
 .then(j=>j&&j.e?bad(new Error(j.e)):ok(j?j.v:null))
@@ -523,29 +530,48 @@ const link=url?`<p><a href="${esc(url)}" target="_blank" rel="noopener">${L('Ope
 if(/^data:image\//.test(f.data))return openModal(title||f.name,`<img src="${esc(f.data)}" alt="">${link}`);
 try{const b=atob(f.data.split(',')[1]),u8=new Uint8Array(b.length);for(let k=0;k<b.length;k++)u8[k]=b.charCodeAt(k);const bu=URL.createObjectURL(new Blob([u8],{type:f.type}));openModal(title||f.name,`<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file','फ़ाइल खोलें')}</a>${link}`);}catch(e){toast(L('Could not open file','फ़ाइल नहीं खुली'));}
 }
-let FC={},FCP={};
-const clearDocs=()=>{FC={};FCP={};};
-let filesOld=false;
-const loadAllDocs=(r,c)=>FCP[r.id]=(async()=>{
-if(filesOld)return;
-const cache=FC;
-try{
-const list=await(c||qcall)('ownerFiles',ui.pin,r.id);
-if(cache!==FC)throw new Error('STALE');
-(list||[]).forEach(f=>{if(f&&f.id&&f.data)cache[f.id]=f;});
-}catch(e){if(isOld(e))filesOld=true;else{if(cache===FC)delete FCP[r.id];throw e;}}
-})();
-const getDoc=async(r,fid)=>{
-const cache=FC;
+let FC={},pendingFiles=new Map(),queue=[],running=0;
+const clearDocs=()=>{
+FC={};pendingFiles=new Map();
+for(const job of queue.splice(0))job.reject(new Error('STALE'));
+};
+function drainDocs(){
+while(running<2&&queue.length){
+const job=queue.shift();
+running++;
+job.run().then(job.resolve,job.reject).finally(()=>{
+running--;
+if(pendingFiles.get(job.id)===job)pendingFiles.delete(job.id);
+drainDocs();
+});
+}
+}
+const getDoc=async(r,fid,early=false)=>{
 if(!ui.pin||!OR||OR.id!==r.id)throw new Error('STALE');
-if(FCP[r.id])try{await FCP[r.id];}catch(e){}
-if(cache!==FC)throw new Error('STALE');
-if(cache[fid])return cache[fid];
-const f=await call('ownerFile',ui.pin,r.id,fid);
-if(cache!==FC)throw new Error('STALE');
+if(FC[fid])return FC[fid];
+const existing=pendingFiles.get(fid);
+if(existing)return existing.promise;
+const cache=FC,token=ui.pin;
+const job={id:fid,run:async()=>{
+const f=await(early?qcall:call)('ownerFile',token,r.id,fid);
+if(cache!==FC||ui.pin!==token)throw new Error('STALE');
 if(f&&f.data)cache[fid]=f;
 return f;
+}};
+job.promise=new Promise((resolve,reject)=>Object.assign(job,{resolve,reject}));
+pendingFiles.set(fid,job);
+if(early)queue.push(job);else queue.unshift(job);
+drainDocs();
+return job.promise;
 };
+function preloadDocs(r){
+const net=navigator.connection;
+if(!r||r.purged||document.hidden||navigator.onLine===false||
+(net&&(net.saveData||/2g|3g/.test(net.effectiveType)||(net.downlink&&net.downlink<2))))return;
+const limit=net&&(net.effectiveType==='4g'||net.type==='wifi')?2:1;
+r.docs.filter(d=>d.id&&(!d.bytes||d.bytes<=2000000)).slice(0,limit)
+.forEach(d=>getDoc(r,d.id,true).catch(()=>{}));
+}
 const safeName=v=>String(v||'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,80)||'file';
 const dlName=(r,d)=>{const ext=(String(d.name).match(/\.([a-z0-9]{1,5})$/i)||[,(d.type||'').split('/')[1]||'bin'])[1].replace('jpeg','jpg');return safeName(r.id+' '+r.name+' - '+(d.label||d.name))+'.'+ext.toLowerCase();};
 const dataBytes=u=>{const b=atob(String(u).split(',')[1]||''),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;};
@@ -840,20 +866,36 @@ const now=new Date(),m0=new Date(now.getFullYear(),now.getMonth(),1).getTime();
 const money=O.list.filter(r=>r.paid&&r.payAt>=m0).reduce((a,r)=>a+(Number(r.fee)||0),0);
 const newToday=O.list.filter(r=>r.created>=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()).length;
 const q=ui.oq.trim().toLowerCase();
-const f=ui.filter==='open'?null:ui.filter;
+const idle=r=>Math.floor((Date.now()-(r.activity||r.created))/864e5);
+const review=r=>r.status!=='done'&&!r.archived&&!r.keep&&
+idle(r)>=(['signed','paid','submitted'].includes(r.status)?90:60);
+const flagged=O.list.filter(review);
+const archived=O.list.filter(r=>r.archived);
+const kept=O.list.filter(r=>r.keep);
+const reviews={inactive:flagged,archived,kept};
+const reviewing=reviews[ui.filter];
+const included=r=>reviewing||ui.filter==='all'||GROUPS[ui.filter||'open'].includes(grp(r));
 const order={pay:0,work:1,wait:2,sub:3,done:4};
-const list=O.list.filter(r=>(ui.filter==='all'||GROUPS[ui.filter||'open'].includes(grp(r)))&&(!q||(r.id+' '+r.name+' '+r.mobile).toLowerCase().includes(q))).sort((a,b)=>order[grp(a)]-order[grp(b)]||b.created-a.created);
+const list=(reviewing||O.list).filter(r=>included(r)&&(!q||(r.id+' '+r.name+' '+r.mobile).toLowerCase().includes(q))).sort((a,b)=>order[grp(a)]-order[grp(b)]||b.created-a.created);
 const K=[['open','Needs your work','आपका काम बाकी',cnt('open'),'hot'],['pay','Payments to confirm','भुगतान पुष्टि',cnt('pay'),cnt('pay')?'hot':''],['wait','Waiting for customer','ग्राहक की प्रतीक्षा',cnt('wait'),''],['sub','Submitted','जमा हुए',cnt('sub'),''],['done','Completed','पूरे हुए',cnt('done'),'']];
 return`<section class="band"><div class="wrap">
   <div class="pagehead row sp"><div><h1>${L('Namaste','नमस्ते')} 🙏</h1><p class="muted">${esc(now.toLocaleDateString(ui.lang==='hi'?'hi-IN':'en-IN',{weekday:'long',day:'numeric',month:'long'}))} · ${newToday} ${L('new today','आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh','रीफ़्रेश')}</button></div>
   <div class="kpis">${K.map(([g,e,h,n,cls])=>`<button class="kpi ${cls} ${ui.filter===g?'on':''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e,h)}</button>`).join('')}<button class="kpi money" data-act="summary"><b>${rupee(money)}</b>${L('Collected this month','इस महीने मिला')}<small class="kpis2">${L('Summary and Excel','सारांश और Excel')} ›</small></button></div>
-  <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({open:['Needs your work','आपका काम बाकी'],pay:['Payments to confirm','भुगतान पुष्टि'],wait:['Waiting for customer','ग्राहक की प्रतीक्षा'],sub:['Submitted','जमा हुए'],done:['Completed','पूरे हुए'],all:['All requests','सभी आवेदन']})[ui.filter||'open'])))}</h2>
+  <div class="row" style="margin:12px 0">
+    <button class="sm ${ui.filter==='inactive'?'pri':''}" data-act="filter" data-arg="inactive">${L('Review inactive','निष्क्रिय आवेदन देखें')} (${flagged.length})</button>
+    <button class="sm" data-act="filter" data-arg="kept">${L('Kept','रखे गए')} (${kept.length})</button>
+    <button class="sm" data-act="filter" data-arg="archived">${L('Archived','संग्रहित')} (${archived.length})</button>
+  </div>
+  ${reviewing?`<p class="muted small">${L('Review after 60 days without activity, or 90 days for signed, paid or submitted requests. Unfinished requests are never deleted automatically. Open a request to keep, archive or delete it.','60 दिन से निष्क्रिय आवेदन देखें। हस्ताक्षरित, भुगतान वाले या जमा आवेदन 90 दिन बाद दिखते हैं। अधूरे आवेदन अपने आप नहीं हटते। रखने, संग्रहित करने या हटाने के लिए आवेदन खोलें।')}</p>`:''}
+  <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({inactive:['Inactive requests','निष्क्रिय आवेदन'],archived:['Archived','संग्रहित'],kept:['Kept','रखे गए'],open:['Needs your work','आपका काम बाकी'],pay:['Payments to confirm','भुगतान पुष्टि'],wait:['Waiting for customer','ग्राहक की प्रतीक्षा'],sub:['Submitted','जमा हुए'],done:['Completed','पूरे हुए'],all:['All requests','सभी आवेदन']})[ui.filter||'open'])))}</h2>
   <div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile','नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter==='all'?'pri':''}" data-act="filter" data-arg="all">${L('All','सभी')}</button></div></div>
-  ${list.length?`<div class="rlist">${list.map(r=>{const g=grp(r);return`<button class="rcard ${g==='work'||g==='pay'?'todo':''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({id:r.svc}))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${esc(fmt(r.created))}</small></span><span class="rr">${chip(r.status)}<span class="next">${esc(L(...NEXT_O(r)))} ›</span></span></button>`;}).join('')}</div>`:`<div class="card empty">${ic('check')}<p>${L('Nothing here right now.','अभी यहाँ कुछ नहीं है।')}</p></div>`}
+  ${list.length?`<div class="rlist">${list.map(r=>{const g=grp(r);return`<button class="rcard ${g==='work'||g==='pay'?'todo':''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({id:r.svc}))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${reviewing?idle(r)+L(' days inactive',' दिन से निष्क्रिय'):esc(fmt(r.created))}</small></span><span class="rr">${chip(r.status)}<span class="next">${esc(L(...NEXT_O(r)))} ›</span></span></button>`;}).join('')}</div>`:`<div class="card empty">${ic('check')}<p>${L('Nothing here right now.','अभी यहाँ कुछ नहीं है।')}</p></div>`}
   </div></section>`;
 }
 function vOReq(){
 const r=OR;if(!r)return vReqs();
+const knownBytes=r.docs.reduce((n,d)=>n+(d.bytes||0),0);
+const fileSize=knownBytes?(knownBytes/1e6).toFixed(2)+' MB'+(r.docs.some(d=>!d.bytes)?'+':''):L('Size unknown','आकार अज्ञात');
 const s=svcById(r.svc)||{fields:[]};
 const wa=`https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID','आवेदन संख्या')} ${r.id}${r.key?', '+L('code','कोड')+' '+r.key:''}${r.status==='done'&&P.shop.review?'. '+L('If you are happy with our service, please rate us on Google: ','हमारी सेवा पसंद आई हो तो Google पर रेटिंग दें: ')+P.shop.review:''}`)}`;
 const editable=['new','review','correction','preview'].includes(r.status);
@@ -888,6 +930,12 @@ return`<section class="band"><div class="wrap"><button class="sm" data-act="ov" 
   ${!editable&&Object.keys(r.form||{}).length?`<div class="card"><h3>${L('Form details sent','भेजी गई फॉर्म जानकारी')}</h3>${formTable(r.form)}</div>`:''}
   ${r.sign?`<div class="card"><h3>${L('Customer signature','ग्राहक के हस्ताक्षर')}</h3>${r.sigImg?`<img class="sigimg" src="${esc(r.sigImg)}" alt="">`:''}<p class="small muted">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))} · ${L('ticked the confirmation box','पुष्टि बॉक्स पर टिक किया')}</p><div class="row">${r.ack?`<button class="pri sm" data-act="viewAck">${L('Approval copy','स्वीकृति कॉपी')}</button>`:''}${['signed','paid'].includes(r.status)?`<button class="sm bad" data-act="reopen">${L('Reopen for changes','बदलाव के लिए खोलें')}</button>`:''}</div><div id="reopenBox" hidden><label for="rreason">${L('Reason (customer will see this and must sign again)','कारण (ग्राहक देखेगा और दोबारा साइन करना होगा)')}</label><input id="rreason"><p></p><button class="bad" data-act="oact" data-arg="reopen">${L('Cancel this approval and edit','यह स्वीकृति रद्द करें और बदलें')}</button></div></div>`:''}
   ${voidNote(r)}
+  ${r.status!=='done'?`<div class="card">
+    <h3>${L('Document review','दस्तावेज़ समीक्षा')}</h3>
+    <p class="small">${L('Last activity','पिछली गतिविधि')} · ${esc(fmt(r.activity||r.created))} · ${r.docs.length} ${L('documents','दस्तावेज़')} · ${esc(fileSize)}</p>
+    <p class="muted small">${L('Keeping or archiving removes this request from inactive review only. It stays in its normal work list. New activity resets this choice.','रखा या संग्रहित आवेदन केवल निष्क्रिय सूची से हटेगा। काम की सूची नहीं बदलेगी। नई गतिविधि पर यह विकल्प हट जाएगा।')}</p>
+    <div class="row">${r.keep||r.archived?`<button data-act="reviewChoice" data-arg="restore">${L('Restore to review','समीक्षा में लौटाएँ')}</button>`:`<button data-act="reviewChoice" data-arg="keep">${L('Keep','रखें')}</button><button data-act="reviewChoice" data-arg="archive">${L('Archive','संग्रहित करें')}</button>`}</div>
+  </div>`:''}
   <div class="card"><h3>${L('History','इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log','पूरा लॉग')}</summary><ul class="log">${(r.log||[]).map(l=>`<li>${esc(fmt(l.t))}: ${l.by==='auto-delete'?L('Documents auto-deleted','दस्तावेज़ अपने आप हटे'):esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents','आवेदन और दस्तावेज़ हटाएँ')}</button></div>
   </div><div class="oaside">${act||`<div class="card actcard"><h3>${L('Waiting for customer','ग्राहक की प्रतीक्षा')}</h3><p class="muted">${L('Send them a WhatsApp reminder.','उन्हें WhatsApp पर याद दिलाएँ।')}</p>${waBtn}</div>`}</div></div>
   </div></section>`;
@@ -965,7 +1013,7 @@ const y=window.scrollY;render();
 for(const id in keep){const i=document.getElementById(id);if(!i||i.type==='file')continue;if(i.type==='checkbox')i.checked=keep[id];else i.value=keep[id];}
 window.scrollTo(0,y);
 }
-const go=(v,extra={},replace)=>{if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;if(HIST&&history.state&&history.state.m)replace=true;}Object.assign(ui,extra,{view:v});$('#toast').classList.remove('on');render();window.scrollTo(0,0);pushView(replace);};
+const go=(v,extra={},replace)=>{if(ui.view==='oreq'&&v!=='oreq')clearDocs();if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;if(HIST&&history.state&&history.state.m)replace=true;}Object.assign(ui,extra,{view:v});$('#toast').classList.remove('on');render();window.scrollTo(0,0);pushView(replace);};
 const HIST=!!(API||DEMO);
 let sending=false;
 const keepCur=()=>{try{sessionStorage.setItem('ss-cur',JSON.stringify({id:R.id,m:RM,k:RK}));}catch(e){}};
@@ -985,7 +1033,7 @@ else if(h.startsWith('#svc=')&&P)toast(L('This service is not available right no
 Object.assign(ui,extra,{role:'customer',view:v});render();if(v==='home'&&h)pushView(true);window.scrollTo(0,0);
 };
 if(HIST)window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return;}if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;return;}if(ui.role==='customer')fromHash();});
-window.addEventListener('beforeunload',e=>{if(ui.view==='service'&&Object.keys(pending).length&&!sending){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(ui.view==='service'&&Object.keys(pending).length){e.preventDefault();e.returnValue='';}});
 function pad(c){
 const x=c.getContext('2d');let d=false,has=false;
 const fit=()=>{const r=c.getBoundingClientRect(),k=window.devicePixelRatio||1;c.width=Math.max(1,r.width*k);c.height=Math.max(1,r.height*k);x.setTransform(k,0,0,k,0,0);x.fillStyle='#fff';x.fillRect(0,0,r.width,r.height);x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#1d1250';has=false;};
@@ -1041,6 +1089,49 @@ attempt=digest?{digest,token}:{text,token};
 if(digest)try{sessionStorage.setItem(retryKey,JSON.stringify(attempt));}catch(e){}
 return token;
 }
+async function sendApplication(payload){
+const panel=$('#transfer'),label=$('#transferLabel'),meter=$('#transferMeter');
+const show=(message,sent,total)=>{
+panel.hidden=false;
+label.textContent=message;
+if(total){meter.max=total;meter.value=sent;}
+else meter.removeAttribute('value');
+};
+const saving=()=>show(L('Saving request…','आवेदन सहेज रहे हैं…'));
+const direct=()=>{
+show(L('Sending documents…','दस्तावेज़ भेज रहे हैं…'));
+return call('createRequest',payload);
+};
+try{
+const size=payload.docs.reduce((sum,d)=>sum+d.data.length,0);
+if(size>30000000)throw new Error('BIG');
+const step=1800000;
+if(!API||size<=step)return await direct();
+const data=payload.docs.map(d=>d.data.slice(d.data.indexOf(',')+1)).join('');
+const docs=payload.docs.map(d=>{
+const start=d.data.indexOf(',')+1;
+return{label:d.label,name:d.name,data:d.data.slice(0,start),length:d.data.length-start};
+});
+let sent=0;
+const update=()=>show(L('Uploaded ','अपलोड हुआ ')+Math.floor(sent*100/data.length)+'%',sent,data.length);
+update();
+try{
+while(sent<data.length){
+const chunk=data.slice(sent,sent+step);
+const n=await call('uploadPart',payload.submission,payload.mobile,sent/step,chunk);
+if(n!==chunk.length)throw new Error('PARTS');
+sent+=n;
+update();
+}
+saving();
+return await call('createRequest',{...payload,docs,staged:true});
+}catch(e){
+if(e.message==='PARTS'||isOld(e))return await direct();
+if(sent<data.length&&['NET','TIMEOUT'].includes(e.message))throw new Error('INTERRUPTED');
+throw e;
+}
+}finally{panel.hidden=true;}
+}
 const A={
 home:()=>go(ui.role==='owner'?'reqs':'home'),
 role:async a=>{ui.role=a;ui.chatOpen=false;if(a==='owner'&&!ui.pin&&API&&BRAND.gcid&&!GID&&!DEV)ui.ost={isOwner:false,hasPin:true};else if(a==='owner'&&!ui.pin){try{ui.ost=await call('ownerStatus');if(DEV&&!ui.ost.isOwner&&!GID)setDev('');}catch(e){if(fail(e)==='GWRONG')GID='';ui.ost={isOwner:false,hasPin:true};}}go(a==='owner'?'reqs':'home');},
@@ -1063,7 +1154,7 @@ try{
 const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.docs[i].en}));
 const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...CONSENT_UP),docs,website:val('cweb')};
 payload.submission=await submissionToken(payload);
-const result=await call('createRequest',payload);
+const result=await sendApplication(payload);
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
 RM=m;RK=key;
@@ -1139,12 +1230,11 @@ findSvc:()=>{A.toSvc();const q=$('#q');if(q){q.focus({preventScroll:true});}},
 clearQ:()=>{ui.q='';ui.cat='all';const q=$('#q');if(q){q.value='';q.focus({preventScroll:true});}$('#chips').innerHTML=chips();$('#sgrid').innerHTML=svcCards();},
 toSvc:()=>{if(ui.role!=='customer'||ui.view!=='home'){ui.role='customer';go('home');}$('#services').scrollIntoView({behavior:'smooth'});},
 toTrack:()=>{if(ui.role!=='customer'||ui.view!=='home'){ui.role='customer';go('home');}$('#track').scrollIntoView({behavior:'smooth'});setTimeout(()=>$('#tid')&&$('#tid').focus({preventScroll:true}),400);},
-oreq:async a=>{try{clearDocs();const cache=FC,request=await call('ownerGet',ui.pin,a);if(cache!==FC)return;OR=request;go('oreq');}catch(e){ownerErr(e);}},
+oreq:async a=>{try{clearDocs();const cache=FC,request=await call('ownerGet',ui.pin,a);if(cache!==FC)return;OR=request;go('oreq');preloadDocs(request);}catch(e){ownerErr(e);}},
 odl:async fid=>{const d=OR.docs.find(x=>x.id===fid);if(!d)return;try{const f=await getDoc(OR,fid);saveBlob(dataBlob(f.data),dlName(OR,d));}catch(e){ownerErr(e);}},
 odlAll:async(a,b)=>{
 const cache=FC,r=OR,list=r.docs.filter(d=>d.id);if(!list.length)return;
 const folder=safeName(r.id+' '+r.name),out=[];let n=0,bad=0;if(b)b.disabled=true;
-if(!list.every(d=>FC[d.id])){try{await(FCP[r.id]||loadAllDocs(r,call));}catch(e){if(/SESSION|NOTOWNER/.test(String(e&&e.message||e)))return ownerErr(e);}}
 const one=async d=>{try{const f=await getDoc(r,d.id);out.push({name:folder+'/'+dlName(r,d),data:dataBytes(f.data)});}catch(e){bad++;if(/SESSION|NOTOWNER/.test(String(e&&e.message||e)))throw e;}toast(L('Downloading ','डाउनलोड हो रहा है ')+(++n)+'/'+list.length);};
 try{for(let i=0;i<list.length;i+=3)await Promise.all(list.slice(i,i+3).map(one));
 if(cache!==FC)return;
@@ -1170,7 +1260,19 @@ toast({preview:L('Preview sent. Send the customer a WhatsApp so they check it.',
 },
 reopen:()=>{const b=$('#reopenBox');b.hidden=!b.hidden;},
 payBadBox:()=>{const b=$('#payBadBox');b.hidden=!b.hidden;},
-delReq:async(a,b)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again to delete','हटाने के लिए फिर दबाएँ');return;}try{await call('ownerAct',ui.pin,OR.id,'delete');OR=null;await loadOwner();go('reqs');}catch(e){ownerErr(e);}},
+reviewChoice:async(a,b)=>{
+const open=OR;
+b.disabled=true;
+try{
+const updated=await call('ownerAct',ui.pin,open.id,a,{activity:open.activity});
+if(open!==OR||!ui.pin)return;
+OR=updated;
+const row=O.list.find(r=>r.id===open.id);
+if(row)Object.assign(row,{keep:updated.keep,archived:updated.archived});
+renderKeep();
+}catch(e){b.disabled=false;ownerErr(e);}
+},
+delReq:async(a,b)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again to delete','हटाने के लिए फिर दबाएँ');return;}try{await call('ownerAct',ui.pin,OR.id,'delete',{activity:OR.activity});clearDocs();OR=null;await loadOwner();go('reqs');}catch(e){ownerErr(e);}},
 editSvc:a=>go('osvc',{svc:a}),
 saveSvc:async a=>{
 const en=val('sen');if(!en)return toast(L('Enter a name','नाम लिखें'));
