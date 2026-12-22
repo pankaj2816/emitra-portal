@@ -35,7 +35,7 @@ async function visit(page, type, lang, immediate=false, constrained=false) {
       return {
         lang:document.documentElement.lang, ttfb:nav.responseStart, load:nav.loadEventEnd,
         fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
-        timingBytes:performance.getEntriesByType('resource').find(e=>e.name.endsWith('/timing.js'))?.encodedBodySize || 0,
+        timingBytes:performance.getEntriesByType('resource').find(e=>new URL(e.name).pathname.endsWith('/timing.js'))?.encodedBodySize || 0,
         bytes:nav.encodedBodySize, start:performance.timeOrigin,
         fonts:performance.getEntriesByType('resource').filter(e=>e.name.includes('.woff')).length
       };
@@ -87,6 +87,10 @@ function summarize(rows) {
   for (const field of ['grid','form','post','redirect','outside','extraBytes']) {
     if(fresh.every(row=>Number.isFinite(row[field]))) result[field]=median(fresh,field);
   }
+  if (fresh.every(r=>Number.isFinite(r.timingBytes))) {
+    result.timingBytes=median(fresh,'timingBytes');
+    result.htmlCatalogueTiming=median(fresh.map(r=>({total:r.bytes+r.extraBytes+r.timingBytes})),'total');
+  }
   for (const [key,group] of Object.entries({early:fresh.filter(r=>r.immediate),late:fresh.filter(r=>!r.immediate),limited:fresh.filter(r=>r.constrained),normal:fresh.filter(r=>!r.constrained)}))
     if(group.length) for (const field of ['form','grid','fcp','load','api']) result[key+'_'+field]=median(group,field);
   result.full=fresh.filter(r=>!r.unchanged).length;
@@ -132,7 +136,7 @@ async function main() {
   }
   const after=summarize(rows);
   for (const [key,value] of Object.entries(after))
-    console.error(key, before ? [before[key],value,'delta',value-before[key]] : value);
+    console.error(key, before && key in before ? [before[key],value,'delta',value-before[key]] : value);
   console.log(JSON.stringify(rows));
 }
 main().catch(error=>{ console.error(error); process.exitCode=1; });

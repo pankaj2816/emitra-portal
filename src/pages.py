@@ -88,7 +88,8 @@ def customer(source):
     result = result.replace(marker, """  if (!location.hash && !document.hidden && !window.initialAction && !window.initialLanguage) {
     await new Promise(done => {
       const fallback = setTimeout(done, 48);
-      requestAnimationFrame(() => { clearTimeout(fallback); done(); });
+      // A promise resolved inside the frame resumes before paint. Yield one task.
+      requestAnimationFrame(() => { clearTimeout(fallback); setTimeout(done, 0); });
     });
   }
 """ + marker)
