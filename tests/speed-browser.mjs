@@ -10,6 +10,7 @@ catalogue.shop.visits.on = true;
 const requests = [], errors = [], reports = [];
 let failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
+let withdrawal, historyGate, bookingMode, storedBooking, bookingCalls = 0, sameSnapshot = false;
 async function tab(locale = 'en-US') {
   const page = await browser.newPage({ locale, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(6000);
@@ -23,7 +24,7 @@ async function tab(locale = 'en-US') {
       if (failQR && path.endsWith('/qrcode.min.js')) { failQR = false; return route.abort(); }
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
-      if (/^\/src\/(features\/(chat|payment|booking)|vendor\/qrcode.min)\.js$/.test(path))
+      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history)|vendor\/qrcode.min)\.js$/.test(path))
         return route.fulfill({ path: '.' + path, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
@@ -36,6 +37,28 @@ async function tab(locale = 'en-US') {
       visitSlots: { on:true, days:[{ date:'2030-01-01', wd:2, slots:[{ t:'12:00', free:1 }] }] },
       getRequest: {id:'MC-1001', mobile:'9000000001', name:'Sample', created:1, svc:'pan', svcName:{en:'PAN'}, status:'signed', paymentUpi:'example@upi', fee:50, docs:[], rev:1}
     };
+    if (fn === 'getPublic' && sameSnapshot) reply.getPublic = { unchanged: request.postDataJSON().snapshot };
+    if (fn === 'getPublic' && withdrawal) {
+      await withdrawal;
+      reply.getPublic = {...catalogue,services:catalogue.services.filter(s=>s.id!=='aadhaar')};
+    }
+    if (fn === 'visitGet') {
+      if (historyGate) await historyGate;
+      reply.visitGet = storedBooking.visit;
+    }
+    if (fn === 'visitReceipt') {
+      assert.equal(a[0],storedBooking.visit.attempt);
+      reply.visitReceipt = storedBooking;
+    }
+    if (fn === 'visitBook') {
+      bookingCalls++;
+      if (!storedBooking) {
+        storedBooking={id:'V-1',key:'sample',visit:{...a[0],id:'V-1',status:'booked'}};
+        return route.abort();
+      }
+      assert.equal(a[0].attempt,storedBooking.visit.attempt);
+      reply.visitBook = {...storedBooking,visit:{...storedBooking.visit,status:'cancelled'}};
+    }
     if (fn === 'getRequest') {
       reply.getRequest.id = a[0];
       if (a[0] === 'MC-1003') Object.assign(reply.getRequest,{status:'correction',svcDocs:[{en:'ID'},{en:'Passport photo'}]});
@@ -46,6 +69,7 @@ async function tab(locale = 'en-US') {
     }
     if (fn === 'visitSlots') {
       if (slotsGate) await slotsGate;
+      if (bookingMode === 'full') reply.visitSlots.days[0].slots[0].free = 0;
       if (closed) reply.visitSlots = {on:false,days:[]};
     }
     assert.ok(fn in reply, fn);
@@ -134,14 +158,19 @@ try {
     assert.equal(reports.length,count+1);
   }
   const prior = await test.evaluate(()=>JSON.parse(localStorage.getItem('ss-timing-v1')));
-  await test.reload();
-  await test.reload();
+  for (let i=0;i<2;i++) {
+    await test.reload();
+    await test.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0);
+    await test.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  }
   await test.evaluate(()=>localStorage.removeItem('ss-pub-at'));
   await test.reload();
   await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
   assert.ok(prior.catalogueCount === 1 && Number.isFinite(prior.catalogue));
   assert.equal(reports.at(-1).catalogue,prior.catalogue);
   assert.ok(reports.at(-1).navigationCount>=3);
+  assert.equal(reports.at(-1).paintBins.length,24);
+  assert.ok(reports.at(-1).paintBins.slice(6,12).some(n=>n>0));
   console.log('PASS invalid links, nested cache damage, catalogue metrics retained across repeat visits');
 
   const track = async id=>{
@@ -204,6 +233,55 @@ try {
   assert.equal(writes.at(-1).a[3][0].name,'correct.pdf');
   console.log('PASS browser Back keeps application documents out of corrections');
 
+  const home = async()=>{await test.locator('#app [data-act="home"]').first().click();await test.waitForSelector('#sgrid')};
+  const start = async()=>test.locator('#sgrid [data-arg="aadhaar"]').first().click();
+  const slot = test.locator('input[data-doc="1"]').last();
+  await home();await start();await slot.setInputFiles(pdf('first-app.pdf'));
+  await test.waitForSelector('.docrow.done');await home();await track('1001');await test.waitForSelector('#utr');
+  await home();await start();
+  assert.equal(await test.locator('.docrow.done').count(),0);
+  await home();await track('1003');await test.waitForSelector('[data-act=resend]');
+  await test.evaluate(()=>{
+    const original=FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL=function(f){
+      if(f.name==='slow.pdf') window.late=()=>original.call(this,f);
+      else original.call(this,f);
+    };
+  });
+  await slot.setInputFiles(pdf('slow.pdf'));
+  await test.waitForFunction(()=>!!window.late);
+  const before=writes.length;
+  await test.click('[data-act=resend]');
+  assert.equal(writes.length,before);
+  await slot.setInputFiles(pdf('newest.pdf'));
+  await test.waitForSelector('.docrow.done');await test.evaluate(()=>late());
+  await test.waitForTimeout(100);
+  await test.click('[data-act=resend]');await test.waitForSelector('[data-act=resend]',{state:'detached'});
+  assert.equal(writes.at(-1).a[3][0].name,'newest.pdf');
+  await home();await test.click('[data-act=forget][data-arg="MC-1003"]');
+  assert.equal(await test.evaluate(()=>sessionStorage.getItem('ss-cur')),null);
+  await test.goBack();await test.waitForSelector('#sgrid');
+  await test.reload();await test.waitForSelector('#sgrid');
+  assert.equal(await test.locator('#trackingPanel').count(),0);
+  assert.equal(await test.locator('[data-act=forget][data-arg="MC-1001"]').count(),1);
+  await test.click('[data-act=forget][data-arg=""]');
+  assert.equal(await test.locator('[data-act=forget]').count(),0);
+  console.log('PASS new draft isolation, latest file wins, blocked pending send and device removal');
+
+  sameSnapshot=true;
+  const snap=await tab();
+  await snap.goto(host);await snap.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+  assert.ok(await snap.evaluate(()=>JSON.stringify(PUB0)===localStorage.getItem('ss-pub')));
+  sameSnapshot=false;
+  withdrawal=new Promise(resolve=>{release=resolve});
+  const removed=await tab();await removed.goto(host+'/#svc=aadhaar',{waitUntil:'domcontentloaded'});
+  await removed.fill('#cn','Retain this draft');release();
+  await removed.waitForSelector('#withdrawn');
+  assert.equal(await removed.locator('[data-act=submitReq]:disabled').count(),2);
+  assert.equal(await removed.inputValue('#cn'),'Retain this draft');
+  withdrawal=null;
+  console.log('PASS matching public snapshot, delayed service withdrawal and preserved inputs');
+
   catalogue.services.push({...catalogue.services[0],id:'just-added',en:'New service'});
   await test.goto(host+'/?direct#svc=just-added');
   await test.waitForSelector('#cn');
@@ -220,6 +298,30 @@ try {
   await visits.waitForFunction(()=>document.querySelector('#bookingPanel')?.textContent.includes('not open'));
   assert.equal(await visits.locator('[data-act="vtime"]').count(),0);
   console.log('PASS newly added service, parallel booking import and live availability in both directions');
+  closed=false;
+  const book = async p=>{
+    await p.goto(host+'/#visit');
+    await p.click('[data-act=vtime]');
+    await p.fill('#vname','Test');await p.fill('#vmob','9000000001');
+    await p.click('[data-act=visitBook]');await p.waitForSelector('#toast.on');
+  };
+  const recover=await tab();
+  await book(recover);bookingMode='full';await recover.reload();
+  await recover.waitForSelector('.vrow');
+  assert.equal(await recover.locator('[data-act=vtime]:enabled').count(),0);
+  assert.equal(bookingCalls,1);
+  bookingMode='open';historyGate=new Promise(resolve=>{release=resolve});
+  await recover.reload({waitUntil:'domcontentloaded'});
+  await recover.click('[data-act=vtime]');
+  await recover.fill('#vname','Still typing');
+  release();await recover.waitForSelector('.vrow');
+  assert.equal(await recover.inputValue('#vname'),'Still typing');
+  historyGate=null;storedBooking=null;
+  const retry=await tab();await book(retry);await retry.click('[data-act=visitBook]');
+  await retry.waitForSelector('#modal.on');
+  assert.match(await retry.innerText('#modal'),/Cancelled/);
+  assert.doesNotMatch(await retry.innerText('#modal'),/Visit booked/);
+  console.log('PASS lost final spot, independent saved history and cancelled retry status');
   assert.deepEqual(errors,[]);
   console.log('PASS invalid cache recovery, privacy opt-out and no page errors');
 } finally { await browser.close(); }

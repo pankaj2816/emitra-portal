@@ -1,5 +1,5 @@
 # Builds: index.html (sugamseva.com: real site, calls the Apps Script customer link as an API), demo.html (browser demo) and apps-script/Index.html + Core.gs
-import os,re
+import os,re,hashlib
 d=os.path.dirname(os.path.abspath(__file__))
 r=lambda p:open(os.path.join(d,p),encoding='utf-8').read()
 shell,core,mock,app=r('src/shell.html'),r('src/core.js'),r('src/mock.js'),r('src/app.js')
@@ -37,16 +37,19 @@ open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
 API='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
 pub0=r('src/pub-snapshot.json').strip().replace('</','<\\/')  # services/notices copy shown on first visit until the live copy arrives
 import json
+# Match the public JSON serialization on the server. Only an exact match
+# can use the website copy instead of downloading the same JSON from Google.
+snapshot_version=hashlib.sha256(json.dumps(json.loads(r('src/pub-snapshot.json')),ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
 # website owner login (sugamseva.com/#owner): Google sign-in client ID and shop Gmail come from CLIENT in apps-script/Code.gs (one place to edit)
 cl=r('apps-script/Code.gs')
 gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
 gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
-site=pages.landing(pages.fonts(shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
+site=pages.landing(pages.fonts(shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.
-own=pages.fonts(shell,'../',localized=True).replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)
+own=pages.fonts(shell,'../',localized=True).replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)
 own=re.sub(r'<title>[^<]*</title>','<title>Sugam Seva Owner</title>',own,count=1)
 os.makedirs(os.path.join(d,'owner'),exist_ok=True)
 open(os.path.join(d,'owner/index.html'),'w',encoding='utf-8').write(own)

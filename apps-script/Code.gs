@@ -93,7 +93,7 @@ function doGet() {
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
-  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitBook', 'visitGet', 'visitCancel',
+  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
@@ -204,7 +204,7 @@ function doPost(e) {
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
     if (q.fn === 'getPublic') {
-      out = { v: publicCatalogue_() };
+      out = { v: publicCatalogue_(q.snapshot) };
       logWebTiming_(q.timing);
     } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
   } catch (err) {
@@ -216,7 +216,7 @@ function doPost(e) {
 }
 
 /* Storage adapter: Google Sheet + Drive */
-function gdb_() {
+function gdb_(catalogueRevision) {
   const props = PropertiesService.getScriptProperties();
   const sheetId = props.getProperty('SHEET');
   if (!sheetId) throw new Error('SETUP');
@@ -242,7 +242,7 @@ function gdb_() {
   const cfgRead = (fresh = false) => {
     let key;
     if (!inTx && !fresh) try {
-      const rev = cache.get('publicRev');
+      const rev = catalogueRevision || cache.get('publicRev');
       if (rev) {
         key = 'cfg:' + rev;
         const hit = cache.get(key);
@@ -254,13 +254,14 @@ function gdb_() {
     if (key) try { cache.put(key, j, 21600); } catch (e) {}
     return c;
   };
+  let stagedConfig;
   const cfgWrite = c => {
     const j = JSON.stringify(c), parts = [];
     for (let i = 0; i < j.length; i += CHUNK) parts.push([j.slice(i, i + CHUNK)]);
     const old = CF().getLastRow();
     const rg = CF().getRange(1, 1, parts.length, 1); rg.setNumberFormat('@'); rg.setValues(parts);
     if (old > parts.length) CF().getRange(parts.length + 1, 1, old - parts.length, 1).clearContent();
-
+    stagedConfig = j;
   };
   const chatRow = (sh, id) => { const f = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
@@ -291,9 +292,17 @@ function gdb_() {
         inTx = false;
         try {
           changed.forEach(k => {
-            try { if (flushed) cache.put(k, Utilities.getUuid(), 21600); else cache.remove(k); }
+            try {
+              if (!flushed) { cache.remove(k); return; }
+              const rev = Utilities.getUuid();
+              if (k === 'publicRev' && stagedConfig) {
+                try { cache.put('cfg:' + rev, stagedConfig, 21600); } catch (ignored) {}
+              }
+              cache.put(k, rev, 21600);
+            }
             catch (e) { try { cache.remove(k); } catch (ignored) {} }
           });
+          stagedConfig = undefined;
           changed.clear();
         } finally { lock.releaseLock(); }
       }
@@ -432,9 +441,9 @@ function testEmail() {
 function who_() { return API_CTX_ ? 'web:' + webUser_() : Session.getActiveUser().getEmail(); }
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
-function run_(fn, args) {
+function run_(fn, args, revision) {
   // No global lock here: the core takes a short lock only where it writes (see tx in gdb_).
-  return makeCore(gdb_())[fn].apply(null, args);
+  return makeCore(gdb_(revision))[fn].apply(null, args);
 }
 
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).
@@ -541,9 +550,12 @@ function pushDb_() {
 
 /* Functions the website calls (google.script.run) */
 // Only the public projection may be stored here. Never return the private config.
-function publicCatalogue_() {
+function publicCatalogue_(snapshot) {
+  // A build supplies a version of its embedded public-only snapshot. Old
+  // clients and clients with changed data always receive the full catalogue.
+  const response = entry => snapshot && entry.version === snapshot ? { unchanged: snapshot } : entry.data;
   const start = Date.now(), cache = CacheService.getScriptCache();
-  const key = 'public-v1:' + Math.floor((start + 330 * 60000) / 86400000);
+  const key = 'public-v2:' + Math.floor((start + 330 * 60000) / 86400000);
   let revision;
   try {
     const hit = cache.getAll(['publicRev', key]);
@@ -553,7 +565,7 @@ function publicCatalogue_() {
       const entry = JSON.parse(hit[key]);
       if (entry.rev === revision) {
         console.log('catalogue hit ms', Date.now() - start);
-        return entry.data;
+        return response(entry);
       }
     }
     if (!revision) {
@@ -561,13 +573,15 @@ function publicCatalogue_() {
       cache.put('publicRev', revision, 21600);
     }
   } catch (e) { revision = null; }
-  const data = run_('getPublic', []);
+  const data = run_('getPublic', [], revision);
+  const entry = { rev: revision, data };
+  try { entry.version = sha_(JSON.stringify(data)); } catch (e) {}
   // A concurrent settings save rotates publicRev after flush, invalidating old results.
   try {
-    if (revision) cache.put(key, JSON.stringify({ rev: revision, data }), 300);
+    if (revision) cache.put(key, JSON.stringify(entry), 300);
     console.log('catalogue miss ms', Date.now() - start);
   } catch (e) {}
-  return data;
+  return response(entry);
 }
 function logWebTiming_(sample) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
@@ -577,6 +591,8 @@ function logWebTiming_(sample) {
     const n = sample[field];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) : Math.round(n / 100) * 100;
   }
+  if (Array.isArray(sample.paintBins) && sample.paintBins.length === 24 &&
+      sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
   if ('ttfb' in timing) console.log('public page timing ms', JSON.stringify(timing));
 }
 function getPublic() { return publicCatalogue_(); }
@@ -618,6 +634,7 @@ function ownerChatSend(t, id, x) { return run_('ownerChatSend', [t, id, x]); }
 function ownerSaveQuick(t, l) { return run_('ownerSaveQuick', [t, l]); }
 function ownerTestEmail(t) { return run_('ownerTestEmail', [t]); }
 function visitSlots() { return run_('visitSlots', []); }
+function visitReceipt(token) { return run_('visitReceipt', [token]); }
 function visitBook(p) { return run_('visitBook', [p]); }
 function visitGet(id, k) { return run_('visitGet', [id, k]); }
 function visitCancel(id, k) { return run_('visitCancel', [id, k]); }

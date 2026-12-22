@@ -276,6 +276,13 @@ function makeCore(db) {
 
     // ---- visit booking: customer side ----
     visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.visitAll(), db.now()); },
+    // Recovery never creates or changes a booking. Only a matching attempt
+    // from the originating tab can retrieve its receipt after a lost reply.
+    visitReceipt(token) {
+      if (typeof token !== 'string' || !/^[a-f0-9]{32}$/.test(token)) E('DETAILS');
+      const v = db.visitAll().find(x => x.attempt === token);
+      return v ? { id: v.id, key: v.key, visit: forBooker(v) } : null;
+    },
     visitBook(p) {
       p = p || {};
       const token = p.attempt;
@@ -332,7 +339,21 @@ function makeCore(db) {
     ownerVisitAct(tok, id, a) {
       owner(tok);
       if (!['done', 'noshow', 'cancelled', 'booked'].includes(a)) E('ACTION');
-      const v = tx(() => { const v = db.visitGet(id) || E('VISIT'); v.status = a; if (a === 'cancelled') v.by = 'owner'; db.visitPut(v); return v; });
+      const v = tx(() => {
+        const v = db.visitGet(id) || E('VISIT');
+        if (a === v.status) return v;
+        if (a === 'booked') {
+          const capacity = visitsOf(db.cfg().shop.visits).per;
+          const occupied = db.visitAll().filter(x => x.id !== id && x.status === 'booked' &&
+            x.date === v.date && x.time === v.time);
+          if (occupied.length >= capacity) E('SLOTFULL');
+          delete v.by;
+        }
+        v.status = a;
+        if (a === 'cancelled') v.by = 'owner';
+        db.visitPut(v);
+        return v;
+      });
       au('Visit ' + id + ': ' + a); const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o;
     },
 

@@ -263,7 +263,7 @@ test('Sheets adapter reads existing column G and publishes versions after flush'
       })
     })
   };
-  const db = vm.runInNewContext(code.slice(code.indexOf('function gdb_()'), code.indexOf('function testEmail()')) + '\ngdb_()', {
+  const db = vm.runInNewContext(code.slice(code.indexOf('function gdb_('), code.indexOf('function testEmail()')) + '\ngdb_()', {
     API_CTX_: true,
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'sheet' }) },
     CacheService: { getScriptCache: () => cache },
@@ -821,6 +821,10 @@ test('server accepts only numeric timing fields, never identifiers or arbitrary 
   log({ ttfb: '9988776655' }); log(null);
   log({ ttfb: 6133, wait: 6093, lcp: -1, dns: 65535, worker: 1, name: 'Test', mobile: 9988776655, url: 'secret' });
   assert.equal(logs.length,1);
+  log({ttfb:42,paintBins:Array(24).fill(2)});
+  log({ttfb:42,paintBins:Array(24).fill('text')});
+  assert.equal(JSON.parse(logs[1][1]).paintBins.length,24);
+  assert.equal(JSON.parse(logs[2][1]).paintBins,undefined);
   assert.deepEqual(JSON.parse(logs[0][1]), { ttfb: 6100, wait: 6100, worker: 1 });
 });
 
@@ -855,7 +859,7 @@ test('config reader crossing a flush cannot republish old settings', () => {
     setNumberFormat(){}, setValues(v){ sheet = v[0][0]; },
     getValues(){ const snapshot = sheet; if (pause) { const go = pause; pause = null; go(); } return [[snapshot]]; }
   };
-  const make = vm.runInNewContext(code.slice(code.indexOf('function gdb_()'),code.indexOf('function testEmail()')) + '\ngdb_', {
+  const make = vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()')) + '\ngdb_', {
     CacheService:{ getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)}) },
     PropertiesService:{getScriptProperties:()=>({getProperty:()=>'id'})},
     SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getLastRow:()=>1,getRange:()=>range})}),flush(){if(fail) throw Error('flush');}},
@@ -865,6 +869,13 @@ test('config reader crossing a flush cannot republish old settings', () => {
   const writer = make();
   pause = () => writer.tx(()=>writer.setCfg({shop:{upi:'new'}}));
   assert.equal(make().cfg().shop.upi,'old');
+  assert.equal(JSON.parse(cache.get('cfg:'+cache.get('publicRev'))).shop.upi,'new');
+  const get = cache.get.bind(cache);
+  let reads = 0;
+  cache.get = key => { reads++; return get(key); };
+  const current = get('publicRev');
+  assert.equal(make(current).cfg().shop.upi,'new');
+  assert.equal(reads,1,'a catalogue miss reuses the generation');
   assert.equal(make().cfg().shop.upi,'new');
   cache.set('cfg:'+cache.get('publicRev'),'{"shop":{"upi":"bad"}}');
   assert.equal(make().paymentUpi(),'new');
@@ -963,4 +974,54 @@ test('asset cache lookup only happens on network failure and matches the exact v
   assert.equal(await get(),'live');assert.equal(matches,0);
   offline=true;
   assert.equal(await get(),'saved');assert.equal(matches,1);
+});
+
+test('cancelled replay and receipt-only recovery return the current state without creating bookings', () => {
+  const {db,api}=setup(), token=api.ownerLogin('123456');
+  const day=api.visitSlots().days[0];
+  const p={name:'Test',mobile:payload().mobile,date:day.date,time:day.slots[0].t,attempt:'e'.repeat(32)};
+  assert.equal(api.visitReceipt(p.attempt),null);
+  assert.throws(()=>api.visitReceipt('invalid'),/DETAILS/);
+  const saved=api.visitBook(p);
+  assert.deepEqual(api.visitReceipt(p.attempt),saved);
+  api.ownerVisitAct(token,saved.id,'cancelled');
+  assert.equal(api.visitBook(p).visit.status,'cancelled');
+  assert.equal(api.visitReceipt(p.attempt).visit.status,'cancelled');
+  assert.equal(db.visitAll().length,1);
+});
+
+test('owner Undo respects a refilled slot and remains idempotent', () => {
+  const {db,api}=setup(), token=api.ownerLogin('123456');
+  const cfg=db.cfg(); cfg.shop.visits.per=1; db.setCfg(cfg);
+  const day=api.visitSlots().days[0];
+  const p={name:'Test',mobile:payload().mobile,date:day.date,time:day.slots[0].t};
+  const a=api.visitBook(p);
+  api.ownerVisitAct(token,a.id,'cancelled');
+  const b=api.visitBook({...p,mobile:'9000000002'});
+  assert.throws(()=>api.ownerVisitAct(token,a.id,'booked'),/SLOTFULL/);
+  assert.equal(db.visitGet(a.id).status,'cancelled');
+  api.visitCancel(b.id,b.key);
+  api.ownerVisitAct(token,a.id,'booked');
+  api.ownerVisitAct(token,a.id,'booked');
+  assert.equal(db.visitAll().filter(v=>v.status==='booked').length,1);
+  assert.equal(db.visitGet(a.id).by,undefined);
+});
+
+test('website snapshot only replaces matching public data and changes invalidate the match', async () => {
+  const {createHash} = await import('node:crypto');
+  const sha_ = text => createHash('sha256').update(text).digest('hex');
+  const code=read('apps-script/Code.gs'), cache={publicRev:'rev1'};
+  const data=JSON.parse(read('src/pub-snapshot.json')), version=sha_(JSON.stringify(data));
+  assert.ok(read('index.html').includes("window.PUB_VERSION='"+version+"'"));
+  const get = vm.runInNewContext(code.slice(code.indexOf('function publicCatalogue_'),code.indexOf('function logWebTiming_'))+'\npublicCatalogue_',{
+    CacheService:{getScriptCache:()=>({getAll:()=>cache,put:(k,v)=>cache[k]=v})},
+    sha_,run_:(name,args,rev)=>{ assert.equal(rev,cache.publicRev); return data; }
+  });
+  assert.equal(get(version).unchanged,version);
+  assert.equal(get(version).unchanged,version);
+  assert.ok(get().services.length);
+  assert.ok(get('other').services.length);
+  cache.publicRev='rev2';
+  data.services.pop();
+  assert.equal(get(version).services.length,data.services.length);
 });

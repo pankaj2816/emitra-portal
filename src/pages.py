@@ -6,7 +6,7 @@ import re
 
 def views(read, source, embedded=False):
     modules = {}
-    for name in ('booking', 'payment', 'chat'):
+    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history'):
         path = 'src/features/' + name + '.js'
         body = read(path)
         assert body.startswith('export default function ')
@@ -51,13 +51,28 @@ def landing(shell, source):
         markup = re.sub(r"\$\{L\('([^']*)', '([^']*)'\)\}", lambda m: html.escape(m[group]), hero)
         assert '${' not in markup
         return markup.replace('class="hero band"', f'class="hero band initial-{lang}" lang="{lang}"')
-    head = """<style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep .initial-en,html.deep .initial-hi{display:none}</style>
+    # Keep early navigation usable while the inline application is downloading.
+    items = [('home','Home','होम'), ('toSvc','Services','सेवाएँ'),
+             ('toTrack','Track','आवेदन देखें'), ('help','Help','मदद')]
+    def initial_button(act, en, hi):
+        return (f'<button data-act="{act}" onclick="window.initialAction=this.dataset.act">'
+                f'<span class="initial-en">{en}</span><span class="initial-hi">{hi}</span></button>')
+    nav = '<nav class="links">' + ''.join(initial_button(*item) for item in items) + '</nav>'
+    nav += '<div class="tabs">' + initial_button('lang','हिंदी','English') + '</div>'
+    shell = shell.replace('</header>',nav+'</header>',1)
+    head = """<style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep #initial,html.deep header button[onclick]{display:none}</style>
 <script>
 (() => {
   let lang = /^en(?!-IN)/i.test(navigator.languages?.[0] || navigator.language) ? 'en' : 'hi';
   try { const prefs = JSON.parse(localStorage.getItem('mcc-emitra-ui2')); if (prefs?.lc && ['en','hi'].includes(prefs.lang)) lang = prefs.lang; } catch {}
   document.documentElement.lang = lang;
   if (location.hash) document.documentElement.classList.add('deep');
+  if (!location.hash) {
+    const font = document.createElement('link');
+    font.rel = 'preload'; font.as = 'font'; font.type = 'font/woff2'; font.crossOrigin = 'anonymous';
+    font.href = './fonts/mukta-' + (lang === 'hi' ? 'devanagari' : 'latin') + '-800-normal.woff2';
+    document.head.appendChild(font);
+  }
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script>"""
@@ -65,4 +80,4 @@ def landing(shell, source):
     markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + localized('en',1) + localized('hi',2) + '</div>'
     slot = '<div class="band" style="min-height:100vh" aria-busy="true"></div>'
     assert slot in shell
-    return shell.replace('</head>',head+'</head>').replace(slot,markup)
+    return shell.replace('<title>',head+'<title>',1).replace(slot,markup)

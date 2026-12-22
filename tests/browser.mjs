@@ -24,7 +24,7 @@ try {
       const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
     }
-    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment)\.js$/.test(url.pathname)) {
+    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment|tracking|files|history)\.js$/.test(url.pathname)) {
       return route.fulfill({ contentType: 'text/javascript', body: read(url.pathname.slice(1)) });
     }
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
