@@ -682,7 +682,7 @@ async function confirmOnline(id, success) {
 }
 function payCard(r) {
   if (r.paymentUpi) needQR();
-  return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof, paying: paying.id === r.id ? paying.s : '' });
+  return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof, site: API || DEMO ? './' : 'https://sugamseva.com/', paying: paying.id === r.id ? paying.s : '' });
 }
 const voidNote = r => r.voided && r.voided.length ? `<div class="card"><h3>${L('Cancelled approvals', 'रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v => `<p class="small">${esc(v.code || '')} · ${esc(v.name || '')} · ${L('cancelled', 'रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>` : '';
 const ackText = a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`;

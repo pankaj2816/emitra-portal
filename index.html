@@ -133,7 +133,7 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 #modal{position:fixed;inset:0;background:rgba(10,4,8,.8);display:none;place-items:center;z-index:20;padding:16px}#modal.on{display:grid}
 #modal .box{background:var(--card);border-radius:14px;padding:14px;max-width:min(900px,100%);max-height:100%;overflow:auto}#modal img{max-width:100%;display:block;margin:10px auto;background:#fff}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:90vw}#toast.on{opacity:1}
-footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14px}footer .wrap{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}footer .credit{flex-basis:100%;opacity:.85;font-size:13px}footer .credit a{color:#fff}
+footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14px}footer .wrap{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}footer .policy{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:0 18px}footer .policy a{color:#fff;padding:8px 0}html:lang(hi) .policy .en,html:lang(en) .policy .hi{display:none}footer .credit{flex-basis:100%;opacity:.85;font-size:13px}footer .credit a{color:#fff}
 .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header{gap:14px}
 header nav.links{display:flex;gap:2px;margin-left:auto}
@@ -366,7 +366,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
 <div id="chat"></div>
-<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
+<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><nav class="policy"><a href="./terms/"><span class="en" lang="en">Terms and conditions</span><span class="hi" lang="hi">नियम और शर्तें</span></a><a href="./privacy/"><span class="en" lang="en">Privacy policy</span><span class="hi" lang="hi">गोपनीयता नीति</span></a><a href="./refund/"><span class="en" lang="en">Refund and cancellation policy</span><span class="hi" lang="hi">रिफंड और रद्द करने की नीति</span></a><a href="./shipping/"><span class="en" lang="en">Shipping and delivery policy</span><span class="hi" lang="hi">शिपिंग और डिलीवरी नीति</span></a><a href="./contact/"><span class="en" lang="en">Contact us</span><span class="hi" lang="hi">संपर्क करें</span></a></nav><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close / बंद करें</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -799,7 +799,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=6344bfe8423c","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=76bfcfb1dde5","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=a6f85520d856","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=76bfcfb1dde5","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -891,7 +891,7 @@ setPaying(id,success?'sent':'');
 }
 function payCard(r){
 if(r.paymentUpi)needQR();
-return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof,paying:paying.id===r.id?paying.s:''});
+return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof,site:API||DEMO?'./':'https://sugamseva.com/',paying:paying.id===r.id?paying.s:''});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;

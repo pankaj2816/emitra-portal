@@ -15,6 +15,12 @@ shell=compact_styles(shell)
 import html as H
 init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);window.MOCKPAY=m.db.rzp.fakePay;if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
 qr=r('src/vendor/qrcode.min.js')
+import policies
+dom=r('CNAME').strip() if os.path.exists(os.path.join(d,'CNAME')) else ''
+url='https://'+dom+'/' if dom else ''
+policy=lambda root:'<nav class="policy">'+policies.nav(root)+'</nav>'
+public_shell=public_shell.replace('<!--POLICY-->',policy('./'))
+shell=shell.replace('<!--POLICY-->',policy(url))   # demo and Google link: full addresses
 shellq=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')   # demo and the Google owner link: QR maker inside the page
 public_shell=public_shell.replace('<!--QR-->','').replace('min-height:70vh" aria-busy="true"', 'min-height:100vh" aria-busy="true"')
 shell=shell.replace('<!--QR-->','')                                 # website: loads src/vendor/qrcode.min.js only at the pay step
@@ -22,8 +28,6 @@ shell=shell.replace('<!--QR-->','')                                 # website: l
 # Otherwise the footer can paint first and jump below the fold on startup.
 shell=shell.replace('style="min-height:70vh" aria-busy="true"', 'style="min-height:100vh" aria-busy="true"')
 # Google search and WhatsApp/Facebook link previews (website only)
-dom=r('CNAME').strip() if os.path.exists(os.path.join(d,'CNAME')) else ''
-url='https://'+dom+'/' if dom else ''
 TITLE='Sugam Seva · eMitra Kendra'
 DESC='Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.'
 def seo(index):
@@ -50,6 +54,9 @@ gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
 site=pages.landing(pages.fonts(public_shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
+for slug in policies.PAGES:
+    os.makedirs(os.path.join(d,slug),exist_ok=True)
+    open(os.path.join(d,slug,'index.html'),'w',encoding='utf-8').write(policies.page(slug,json.loads(r('src/pub-snapshot.json'))['shop'],url))
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.
 own=pages.fonts(shell,'../',localized=True).replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)

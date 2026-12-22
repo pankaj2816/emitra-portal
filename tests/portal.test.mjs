@@ -1617,3 +1617,16 @@ test('Google side: keys checked before saving, basic auth, order body, errors ca
   for (const fn of ['custOrder', 'custPayCheck', 'ownerSavePay', 'ownerPayCheck']) assert.match(code.slice(code.indexOf('const API_FNS_'), code.indexOf('let API_CTX_')), new RegExp("'" + fn + "'"));
   assert.doesNotMatch(code.slice(code.indexOf('const API_FNS_'), code.indexOf('let API_CTX_')), /payCheckAll|razorpayCheck/);
 });
+
+test('policy pages exist, are linked from the website and carry the shop contact', () => {
+  const home = read('index.html'), shop = JSON.parse(read('src/pub-snapshot.json')).shop;
+  for (const slug of ['terms', 'privacy', 'refund', 'shipping', 'contact']) {
+    const page = read(slug + '/index.html');
+    assert.ok(home.includes(`href="./${slug}/"`), slug);
+    assert.equal(page.split('class="en"').length, page.split('class="hi"').length, slug + ' has both languages');
+    assert.doesNotMatch(page, /contactsugamseva|<!--/);
+  }
+  assert.ok(read('contact/index.html').includes(shop.phone));
+  assert.match(read('refund/index.html'), /service fee is not refunded once it is paid/);
+  for (const path of ['index.html', 'owner/index.html', 'demo.html', 'apps-script/Index.html']) assert.doesNotMatch(read(path), /<!--POLICY-->/);
+});

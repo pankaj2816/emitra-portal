@@ -95,7 +95,7 @@ details.ofields summary{cursor:pointer;font-weight:700}
 #modal{position:fixed;inset:0;background:rgba(10,4,8,.8);display:none;place-items:center;z-index:20;padding:16px}#modal.on{display:grid}
 #modal .box{background:var(--card);border-radius:14px;padding:14px;max-width:min(900px,100%);max-height:100%;overflow:auto}#modal img{max-width:100%;display:block;margin:10px auto;background:#fff}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:90vw}#toast.on{opacity:1}
-footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14px}footer .wrap{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}footer .credit{flex-basis:100%;opacity:.85;font-size:13px}footer .credit a{color:#fff}
+footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14px}footer .wrap{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}footer .policy{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:0 18px}footer .policy a{color:#fff;padding:8px 0}html:lang(hi) .policy .en,html:lang(en) .policy .hi{display:none}footer .credit{flex-basis:100%;opacity:.85;font-size:13px}footer .credit a{color:#fff}
 .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header{gap:14px}
 header nav.links{display:flex;gap:2px;margin-left:auto}
@@ -374,7 +374,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
 <div id="chat"></div>
-<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
+<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><nav class="policy"><a href="https://sugamseva.com/terms/"><span class="en" lang="en">Terms and conditions</span><span class="hi" lang="hi">नियम और शर्तें</span></a><a href="https://sugamseva.com/privacy/"><span class="en" lang="en">Privacy policy</span><span class="hi" lang="hi">गोपनीयता नीति</span></a><a href="https://sugamseva.com/refund/"><span class="en" lang="en">Refund and cancellation policy</span><span class="hi" lang="hi">रिफंड और रद्द करने की नीति</span></a><a href="https://sugamseva.com/shipping/"><span class="en" lang="en">Shipping and delivery policy</span><span class="hi" lang="hi">शिपिंग और डिलीवरी नीति</span></a><a href="https://sugamseva.com/contact/"><span class="en" lang="en">Contact us</span><span class="hi" lang="hi">संपर्क करें</span></a></nav><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close / बंद करें</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -969,7 +969,7 @@ return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>
   <p class="small muted" style="margin:12px 0">${L('Please bring your original documents. Do not share OTPs or passwords with anyone.','कृपया अपने मूल दस्तावेज़ साथ लाएँ। OTP या पासवर्ड किसी को न बताएँ।')}</p>
   <button class="pri big wide" data-act="visitBook">${ic('cal')}${ui.vtime?L('Book ','बुक करें: ')+esc(fdate(ui.vday))+', '+esc(hm(ui.vtime)):L('Book visit','विज़िट बुक करें')}</button></div>`:''}</div></section>`;
 }
-,payment:function payment({r,P,L,esc,rupee,ic,qrWait,payProof,paying}){
+,payment:function payment({r,P,L,esc,rupee,ic,qrWait,payProof,paying,site}){
 const upi=(r.paymentUpi||'').trim(),link=upi?`upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${r.fee}&cu=INR&tn=${encodeURIComponent(r.id)}`:'';
 let qr='';
 if(upi&&window.qrcode){try{const q=qrcode(0,'M');q.addData(link);q.make();qr=`<div class="qr">${q.createSvgTag(5,2)}</div>`;}catch(e){}}
@@ -979,7 +979,7 @@ const title=`<h3>${L('Pay','भुगतान करें')} <span class="fee"
 const again=`<button class="sm" data-act="payAgain">${L('Check payment again','भुगतान फिर जाँचें')}</button>`;
 if(paying==='checking'||paying==='sent'||r.payWait)return`<div class="card">${title}<div class="note" role="status"><b>${L('Confirming your payment','आपके भुगतान की पुष्टि हो रही है')}</b><br>${L('Please do not pay again. This page updates by itself. It can take a few minutes, and you can safely close it.','कृपया दोबारा भुगतान न करें। यह पेज अपने आप अपडेट होगा। कुछ मिनट लग सकते हैं, आप इसे बंद भी कर सकते हैं।')}</div>${paying==='checking'?'':again}</div>`;
 const online=r.payOnline?`<div id="payOnline">${r.payOnline==='test'?`<div class="note bad"><b>${L('Test mode','टेस्ट मोड')}</b>: ${L('online payment is being tested. No real money is taken, and a test payment does not count.','ऑनलाइन भुगतान की जाँच चल रही है। असली पैसे नहीं कटेंगे और टेस्ट भुगतान मान्य नहीं होगा।')}</div>`:''}<button class="pri big" data-act="payOnline" style="width:100%" ${paying==='opening'?'disabled':''}>${paying==='opening'?L('Opening…','खुल रहा है…'):`${L('Pay online','ऑनलाइन भुगतान करें')} ${rupee(r.fee)}`}</button>
-  <p class="muted small">${L('UPI, card, net banking or wallet, through Razorpay. Your payment is confirmed automatically.','Razorpay से UPI, कार्ड, नेट बैंकिंग या वॉलेट। भुगतान की पुष्टि अपने आप होगी।')}</p>
+  <p class="muted small">${L('UPI, card, net banking or wallet, through Razorpay. Your payment is confirmed automatically.','Razorpay से UPI, कार्ड, नेट बैंकिंग या वॉलेट। भुगतान की पुष्टि अपने आप होगी।')} <a href="${site}refund/" target="_blank" rel="noopener">${L('The service fee is not refundable.','सेवा शुल्क वापस नहीं होता।')}</a></p>
   ${r.payOpen?`<div class="note">${L('Did money leave your account already? Then do not pay again. Check first.','क्या खाते से पैसे कट चुके हैं? तो दोबारा भुगतान न करें। पहले जाँचें।')}<div style="margin-top:8px">${again}</div></div>`:''}</div>`:'';
 if(!upi)return`<div class="card">${title}${online}<p${online?' class="muted small"':''}>${online?L('You can also pay at the shop in cash or by UPI.','आप दुकान पर नकद या UPI से भी दे सकते हैं।'):L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.','कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone||'').trim()?`<p class="small muted">${L('Shop phone','दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>`:''}</div>`;
 return`<div class="card">${title}${online}${online?`<hr><h3>${L('Or pay by UPI QR','या UPI QR से भुगतान करें')}</h3>`:''}<div class="two"><div><div id="paymentQR">${qr}${canRetry?`<button data-act="retryQR" class="sm">${L('Retry QR','QR फिर लोड करें')}</button>`:''}</div>${upi?`<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app','UPI ऐप खोलें')}</a>`:''}</div>
@@ -1249,7 +1249,7 @@ setPaying(id,success?'sent':'');
 }
 function payCard(r){
 if(r.paymentUpi)needQR();
-return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof,paying:paying.id===r.id?paying.s:''});
+return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof,site:API||DEMO?'./':'https://sugamseva.com/',paying:paying.id===r.id?paying.s:''});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;
