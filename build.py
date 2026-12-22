@@ -12,6 +12,9 @@ init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{va
 qr=r('src/vendor/qrcode.min.js')
 shellq=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')   # demo and the Google owner link: QR maker inside the page
 shell=shell.replace('<!--QR-->','')                                 # website: loads src/vendor/qrcode.min.js only at the pay step
+# Reserve the viewport while the static site streams its inline catalogue and app.
+# Otherwise the footer can paint first and jump below the fold on startup.
+shell=shell.replace('style="min-height:70vh" aria-busy="true"', 'style="min-height:100vh" aria-busy="true"')
 # Google search and WhatsApp/Facebook link previews (website only)
 dom=r('CNAME').strip() if os.path.exists(os.path.join(d,'CNAME')) else ''
 url='https://'+dom+'/' if dom else ''

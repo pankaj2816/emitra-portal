@@ -127,6 +127,7 @@ test('all generated scripts parse and generated backend matches source', () => {
   for (const path of ['index.html','owner/index.html','demo.html','apps-script/Index.html']) {
     const html = read(path);
     assert.match(html, /submissionToken/);
+    if (['index.html', 'owner/index.html'].includes(path)) assert.match(html, /min-height:100vh" aria-busy="true"/);
     for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(js);
   }
 });
