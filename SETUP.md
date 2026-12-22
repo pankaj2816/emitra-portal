@@ -46,7 +46,7 @@ Google's own owner link only opens for the Google account signed in **first** in
 3. **Clients → Create client → Web application**. Authorized JavaScript origins: `https://sugamseva.com` and `https://www.sugamseva.com`. Copy the **Client ID** (it is public, not a secret; ignore the client secret).
 4. Paste the Client ID into `googleClientId: ''` at the top of `apps-script/Code.gs`, run `python build.py`, and push to GitHub (this updates the website).
 5. In the Apps Script editor, replace **Code.gs**, **Core.gs** and **Index.html** with the new files and save. Choose **checkGoogleSignIn** → **Run** → **Review permissions → Allow** (new permission: "connect to an external service", used only to check the Google sign-in). The log should say "reachable (400)" with the Client ID.
-6. **Deploy → Manage deployments** → "Customers" → pencil → Version **New version** → Deploy. Then "Owner" → the same new version. The links stay the same.
+6. **Deploy → Manage deployments** → "Customers" → pencil → Version **New version** → Deploy. Then update "Owner" with the same code and **Only myself** access. The links stay the same. With clasp, create a separate owner-only version as described in README.md. Never assign a public manifest version to the private link.
 
 **Undo:** Manage deployments → both deployments → pick the previous version → Deploy, and revert the website commit on GitHub.
 

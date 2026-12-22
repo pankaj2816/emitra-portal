@@ -27,6 +27,6 @@ For the optional Chrome test, make `playwright-core` available to Node and run `
 
 ## Updating an existing deployment
 
-Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.
+Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. When deploying with clasp, create **two separate versions** with identical source. Use `ANYONE_ANONYMOUS` for the customer version and `MYSELF` for the owner version, both with `USER_DEPLOYING`. Update each existing deployment ID only with its matching version. Confirm that a signed-out request to the private owner URL redirects to Google sign-in and that the customer endpoint returns the public catalogue. Keep the same separation for rollback. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.
 
 Verify a test request and its receipt in staging, then check owner login, alerts and cancellation. If rolling back, restore the previous static files first and keep the matching Apps Script version available. Do not revert customer data when reverting code.
