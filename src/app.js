@@ -183,8 +183,8 @@ function pageTiming() {
   return {
     cacheHit() { cached = true; },
     get report() { return !acknowledged && 'ttfb' in report ? report : undefined; },
-    finish(start, ok, serverMs) {
-      if (ok) acknowledged = true;
+    finish(start, ok, serverMs, recorded) {
+      if (ok && recorded !== false) acknowledged = true;
       record('catalogue', performance.now() - start);
       if (ok && Number.isInteger(serverMs) && serverMs >= 0 && serverMs <= sample.catalogue) {
         record('processing', serverMs);
@@ -235,7 +235,7 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   if (API) {
     const controller = new AbortController();
     const monitor = fn === 'getPublic' && typeof timing !== 'undefined' && timing;
-    let success = false, serverMs;
+    let success = false, serverMs, recorded;
     const started = monitor && performance.now();
     if (fn === 'getPublic' && typeof warmRedirect === 'function') warmRedirect();
     const snapshot = fn === 'getPublic' && globalThis.PUB0 ? globalThis.PUB_VERSION : undefined;
@@ -251,12 +251,13 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     .then(j => {
       if (j?.e) return bad(new Error(j.e));
       serverMs = j?.serverMs;
+      recorded = j?.recorded;
       const result = snapshot && j?.v?.unchanged === snapshot ? window.PUB0 : j?.v;
       success = !monitor || validCatalogue(result);
       ok(result);
     })
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs); });
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs, recorded); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -1262,6 +1263,18 @@ async function writeRequest(action, params, button) {
 // @owner-end
 // A write can finish even if the browser never receives the reply. Only retry
 // the read. A newer revision could also be an owner edit, so show its real status.
+// Advance only the concurrency token for filing-only edits. Never carry a
+// signature or proof across changed customer details, even a same-name preview.
+function filingOnly(open, latest) {
+  if (!open || latest?.id !== open.id || !(latest.rev > open.rev) ||
+      latest.contentRev !== (open.contentRev ?? open.rev)) return false;
+  const visible = ({rev, contentRev, ...rest}) => JSON.stringify(rest);
+  if (visible(open) !== visible(latest)) return false;
+  open.rev = latest.rev;
+  open.contentRev = latest.contentRev;
+  attachmentScope = requestScope();
+  return true;
+}
 async function checkChange(scope) {
   if (scope !== corrections || scope !== uncertainChange || !requestScope()) return;
   const open = R;
@@ -1269,7 +1282,7 @@ async function checkChange(scope) {
   let latest;
   try { latest = await call('getRequest', open.id, RM, RK); } catch (e) {}
   if (!current()) return;
-  if (latest?.id === open.id && latest.status && latest.rev > open.rev) {
+  if (latest?.id === open.id && latest.status && latest.rev > open.rev && !filingOnly(open, latest)) {
     R = latest;
     render();
     toast(L('Request updated. Check the latest status.', 'आवेदन अपडेट हुआ। नई स्थिति देखें।'));
@@ -1298,7 +1311,6 @@ async function customerChange(fn, ...args) {
 }
 function customerError(e) {
   if (fail(e) === 'STATE') {
-    payProof = null;
     A.refresh().then(ok => ok && toast(L('Request changed. Review the latest details before trying again.', 'आवेदन बदला है। फिर कोशिश करने से पहले जानकारी जाँचें।')));
   }
 }
@@ -1323,7 +1335,7 @@ const A = {
     try {
       const latest = await call('getRequest', open.id, RM, RK);
       if (R !== open || ui.view !== 'track') return false;
-      if (uncertainChange === corrections && latest.rev === open.rev) {
+      if (filingOnly(open, latest) || (uncertainChange === corrections && latest.rev === open.rev)) {
         toast(L('No change confirmed yet. Check again before resending.', 'अभी बदलाव की पुष्टि नहीं हुई। दोबारा भेजने से पहले फिर जाँचें।'));
         return false;
       }
@@ -1484,7 +1496,7 @@ const A = {
           if (!item?.[0]) return '';
           const [count,total,max,errors,slow] = item;
           return `<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
-            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
+            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥2s ${item[5] ?? "–"} · ≥4s ${item[6] ?? "–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
         }).join('');
         const pair = day.pair;
         const breakdown = pair?.[0] ? `<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
@@ -1502,7 +1514,7 @@ const A = {
           ${server}${operations}${breakdown}
           ${day.calls ? `<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total / day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>` : ''}`;
       }).join('<hr>');
-      openModal(L('Website speed','वेबसाइट की गति'), cards ? `<p>${L('About 1 in 5 supported calls is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.', 'लगभग हर पाँच में से एक अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>` + cards : L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+      openModal(L('Website speed','वेबसाइट की गति'), cards ? `<p>${L('Slow calls (2s+) and errors are prioritized. About 1 in 5 normal calls is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.', 'धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। लगभग हर पाँच में से एक सामान्य अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>` + cards : L('No samples yet.','अभी आँकड़े नहीं हैं।'));
     } catch (e) { if (ui.pin === token) ownerErr(e); }
     finally { button.disabled = false; }
   },
@@ -1913,6 +1925,7 @@ async function pollTrack() {
   try {
     const open = R, id = R.id, n = await qcall('getRequest', id, RM, RK);
     if (savingChange || R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
+    if (filingOnly(open, n)) return;
     const signedAfterDisconnect = uncertainChange === corrections && n.rev > open.rev && n.sign && n.status !== 'preview';
     if ((!signedAfterDisconnect && sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup
     const moved = n.status !== R.status; R = n; if (moved || n.status === 'preview') render(); else renderKeep();
@@ -2362,6 +2375,12 @@ Object.assign(A, {
         if (HIST && location.hash && !location.hash.startsWith('#req=')) await fromHash();
         else if (HIST && location.hash) { render(); fromHash(); }
         else {
+          if (window.initialLanguage) {
+            ui.lang = window.initialLanguage;
+            langChosen = true;
+            saveUi();
+            delete window.initialLanguage;
+          }
           render();
           if (['findSvc', 'toSvc', 'toTrack', 'lang', 'help'].includes(window.initialAction)) A[window.initialAction]();
           delete window.initialAction;
@@ -2390,6 +2409,18 @@ Object.assign(A, {
   } catch (e) {}
   try {
     const shared = API && shown && !OWN && !pendingLink;
+    // A background homepage can reuse a foreground tab's refresh when shown.
+    if (shared && !location.hash && document.hidden && navigator.locks?.request) {
+      await new Promise(resolve => {
+        const resume = () => {
+          document.removeEventListener('visibilitychange', resume);
+          clearTimeout(limit);
+          resolve();
+        };
+        const limit = setTimeout(resume, 5000);
+        document.addEventListener('visibilitychange', resume);
+      });
+    }
     const fresh = shared ? await sharedCatalogue() : await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
     if (!validCatalogue(fresh)) throw Error('CATALOGUE');
     if (!shared) cachePublic(s);

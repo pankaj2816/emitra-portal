@@ -372,7 +372,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="busy"></div>
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
-<header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="https://sugamseva.com/brand/logo-light.webp"><img src="https://sugamseva.com/brand/logo.webp" width="176" height="42" alt="Sugam Seva" decoding="sync"></picture><small>eMitra Kendra</small></div></header>
+<header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="https://sugamseva.com/brand/logo-light.webp"><img src="https://sugamseva.com/brand/logo.webp" width="176" height="42" alt="Sugam Seva" decoding="async"></picture><small>eMitra Kendra</small></div></header>
 <main id="app"><div class="band" style="min-height:70vh" aria-busy="true"></div></main>
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
@@ -554,8 +554,8 @@ setTimeout(()=>{if(active)save();},5000);
 return{
 cacheHit(){cached=true;},
 get report(){return!acknowledged&&'ttfb'in report?report:undefined;},
-finish(start,ok,serverMs){
-if(ok)acknowledged=true;
+finish(start,ok,serverMs,recorded){
+if(ok&&recorded!==false)acknowledged=true;
 record('catalogue',performance.now()-start);
 if(ok&&Number.isInteger(serverMs)&&serverMs>=0&&serverMs<=sample.catalogue){
 record('processing',serverMs);
@@ -603,7 +603,7 @@ try{
 if(API){
 const controller=new AbortController();
 const monitor=fn==='getPublic'&&typeof timing!=='undefined'&&timing;
-let success=false,serverMs;
+let success=false,serverMs,recorded;
 const started=monitor&&performance.now();
 if(fn==='getPublic'&&typeof warmRedirect==='function')warmRedirect();
 const snapshot=fn==='getPublic'&&globalThis.PUB0?globalThis.PUB_VERSION:undefined;
@@ -617,12 +617,13 @@ fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redire
 .then(j=>{
 if(j?.e)return bad(new Error(j.e));
 serverMs=j?.serverMs;
+recorded=j?.recorded;
 const result=snapshot&&j?.v?.unchanged===snapshot?window.PUB0:j?.v;
 success=!monitor||validCatalogue(result);
 ok(result);
 })
 .catch(e=>bad(new Error(fn==='createRequest'?'UNCERTAIN':controller.signal.aborted?'TIMEOUT':'NET')))
-.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs);});
+.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs,recorded);});
 }
 else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
 else setTimeout(()=>{try{ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a)??null)));}catch(e){bad(e);}},150);
@@ -1014,7 +1015,7 @@ return`<div class="card"><h3>${L('Pay','भुगतान करें')} <span
   <label for="utr">${L('UTR / transaction number (12 digits)','UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot','स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid','मैंने भुगतान कर दिया')}</button>
   <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.','आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
 }
-,chat:function chat({shopMark,box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom}){
+,chat:function chat({shopMark=()=>'<span class="logo">S</span>',box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom}){
 const head=`<div class="chead">${shopMark(P.shop)}<div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner','दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close','बंद करें')}">✕</button></div>`;
 if(!CH){
 const me=ui.mine[0]||{};
@@ -1166,7 +1167,7 @@ const visits=out.filter(v=>v.status==='booked'?v.date>=istToday():daysLeft(v.dat
 return{keep,visits};
 })();
 }
-,approval:function approval({shopMark,r,P,ui,L,esc,ackText,nm,rupee,fmt}){
+,approval:function approval({shopMark=()=>'<span class="logo">S</span>',r,P,ui,L,esc,ackText,nm,rupee,fmt}){
 const a=r.ack,toNum=ui.role==='owner'?a.mobile:((P.shop.phone||'').replace(/\D/g,'').slice(-10));
 const wa=`https://wa.me/${toNum?'91'+encodeURIComponent(toNum):''}?text=${encodeURIComponent(ackText(a))}`;
 return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
@@ -1784,6 +1785,16 @@ if(writingRequest===open){writingRequest=null;lockRequest(false);}
 button.disabled=false;
 }
 }
+function filingOnly(open,latest){
+if(!open||latest?.id!==open.id||!(latest.rev>open.rev)||
+latest.contentRev!==(open.contentRev??open.rev))return false;
+const visible=({rev,contentRev,...rest})=>JSON.stringify(rest);
+if(visible(open)!==visible(latest))return false;
+open.rev=latest.rev;
+open.contentRev=latest.contentRev;
+attachmentScope=requestScope();
+return true;
+}
 async function checkChange(scope){
 if(scope!==corrections||scope!==uncertainChange||!requestScope())return;
 const open=R;
@@ -1791,7 +1802,7 @@ const current=()=>open===R&&scope===corrections&&scope===uncertainChange&&reques
 let latest;
 try{latest=await call('getRequest',open.id,RM,RK);}catch(e){}
 if(!current())return;
-if(latest?.id===open.id&&latest.status&&latest.rev>open.rev){
+if(latest?.id===open.id&&latest.status&&latest.rev>open.rev&&!filingOnly(open,latest)){
 R=latest;
 render();
 toast(L('Request updated. Check the latest status.','आवेदन अपडेट हुआ। नई स्थिति देखें।'));
@@ -1820,7 +1831,6 @@ await checkChange(scope);
 }
 function customerError(e){
 if(fail(e)==='STATE'){
-payProof=null;
 A.refresh().then(ok=>ok&&toast(L('Request changed. Review the latest details before trying again.','आवेदन बदला है। फिर कोशिश करने से पहले जानकारी जाँचें।')));
 }
 }
@@ -1843,7 +1853,7 @@ const open=R;
 try{
 const latest=await call('getRequest',open.id,RM,RK);
 if(R!==open||ui.view!=='track')return false;
-if(uncertainChange===corrections&&latest.rev===open.rev){
+if(filingOnly(open,latest)||(uncertainChange===corrections&&latest.rev===open.rev)){
 toast(L('No change confirmed yet. Check again before resending.','अभी बदलाव की पुष्टि नहीं हुई। दोबारा भेजने से पहले फिर जाँचें।'));
 return false;
 }
@@ -1996,7 +2006,7 @@ const item=day.ops?.[key];
 if(!item?.[0])return'';
 const[count,total,max,errors,slow]=item;
 return`<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
-            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
+            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥2s ${item[5]??"–"} · ≥4s ${item[6]??"–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
 }).join('');
 const pair=day.pair;
 const breakdown=pair?.[0]?`<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
@@ -2014,7 +2024,7 @@ return`<h3>${esc(new Date(day.day*86400000).toISOString().slice(0,10))} IST</h3>
           ${server}${operations}${breakdown}
           ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
 }).join('<hr>');
-openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('About 1 in 5 supported calls is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.','लगभग हर पाँच में से एक अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Slow calls (2s+) and errors are prioritized. About 1 in 5 normal calls is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.','धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। लगभग हर पाँच में से एक सामान्य अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
 }catch(e){if(ui.pin===token)ownerErr(e);}
 finally{button.disabled=false;}
 },
@@ -2386,6 +2396,7 @@ if(trackBusy||sending||savingChange||!R)return;trackBusy=true;trackAt=Date.now()
 try{
 const open=R,id=R.id,n=await qcall('getRequest',id,RM,RK);
 if(savingChange||R!==open||ui.view!=='track'||trackSig(n)===trackSig(R))return;
+if(filingOnly(open,n))return;
 const signedAfterDisconnect=uncertainChange===corrections&&n.rev>open.rev&&n.sign&&n.status!=='preview';
 if((!signedAfterDisconnect&&sigPad&&sigPad.has())||$('#modal').classList.contains('on'))return;
 const moved=n.status!==R.status;R=n;if(moved||n.status==='preview')render();else renderKeep();
@@ -2796,6 +2807,12 @@ if(!OWN)try{
 if(HIST&&location.hash&&!location.hash.startsWith('#req='))await fromHash();
 else if(HIST&&location.hash){render();fromHash();}
 else{
+if(window.initialLanguage){
+ui.lang=window.initialLanguage;
+langChosen=true;
+saveUi();
+delete window.initialLanguage;
+}
 render();
 if(['findSvc','toSvc','toTrack','lang','help'].includes(window.initialAction))A[window.initialAction]();
 delete window.initialAction;
@@ -2822,6 +2839,17 @@ return;
 }catch(e){}
 try{
 const shared=API&&shown&&!OWN&&!pendingLink;
+if(shared&&!location.hash&&document.hidden&&navigator.locks?.request){
+await new Promise(resolve=>{
+const resume=()=>{
+document.removeEventListener('visibilitychange',resume);
+clearTimeout(limit);
+resolve();
+};
+const limit=setTimeout(resume,5000);
+document.addEventListener('visibilitychange',resume);
+});
+}
 const fresh=shared?await sharedCatalogue():await(shown?qcall:call)('getPublic'),s=JSON.stringify(fresh);
 if(!validCatalogue(fresh))throw Error('CATALOGUE');
 if(!shared)cachePublic(s);

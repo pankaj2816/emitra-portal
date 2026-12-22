@@ -222,9 +222,14 @@ function doPost(e) {
   }
   // Only fixed operation names and numeric durations. Never retain arguments.
   const elapsed = Math.max(0, Date.now() - began);
-  if (operation && Math.random() < 0.2) try {
-    logWebTiming_(browserTiming, stats && !(out && out.e) ? stats : null,
+  const priority = elapsed >= 2000 || !!(out && out.e);
+  if (measure) out.recorded = false;
+  const delayedReport = browserTiming && (browserTiming.catalogueMax >= 2000 || browserTiming.catalogueFailures > 0);
+  if (operation && (priority || delayedReport || Math.random() < 0.2)) try {
+    const recorded = logWebTiming_(browserTiming, stats && !(out && out.e) ? stats : null,
       {name:operation, ms:elapsed, failed:!!(out && out.e)});
+    if (measure) out.recorded = !!recorded;
+    if (priority && !recorded) console.log('Unstored operation', operation, elapsed, !!out.e);
   } catch (ignored) {}
   if (measure && out && !out.e) out.serverMs = Math.max(0, Date.now() - began);
   return ContentService.createTextOutput(JSON.stringify(out === undefined ? null : out)).setMimeType(ContentService.MimeType.JSON);
@@ -659,11 +664,13 @@ function logWebTiming_(sample, stats, op) {
   if ('ttfb' in timing) {
     console.log('public page timing ms', JSON.stringify(timing));
   }
-  // Server counters are never taken from the client. Skip busy locks and failed writes.
+  // Only server measurements contribute to server counters.
   if (op || stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
-    try { recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op); } catch (ignored) {}
+    let recorded = false;
+    try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op); } catch (ignored) {}
     if (stats) console.log('catalogue sample', JSON.stringify({hit:stats.hit, sheet:!!stats.sheet,
       ms:stats.ms, reportingMs:Date.now() - started}));
+    return recorded;
   }
 }
 // Cache a complete snapshot rather than deltas, so a failed checkpoint cannot double count.
@@ -674,7 +681,7 @@ function speedBuffer_(props, now) {
     if (cached) buffer = JSON.parse(cached);
   } catch (ignored) {}
   if (!buffer || !Array.isArray(buffer.rows)) {
-    buffer = {rows: JSON.parse(props.getProperty('speedWeek1') || '[]'), pending:0, saved:now};
+    buffer = {rows: JSON.parse(props.getProperty('speedWeek1') || '[]') };
   }
   const today = Math.floor((now + 19800000) / 86400000);
   buffer.rows = buffer.rows.filter(row => row.day <= today && row.day > today - 7);
@@ -683,12 +690,11 @@ function speedBuffer_(props, now) {
 function speedDays_(props, now) { return speedBuffer_(props, now).rows; }
 function recordSpeed_(sample, stats, started, op) {
   const lock = LockService.getUserLock();
-  if (!lock.tryLock(1)) return;
+  if (!lock.tryLock(op && (op.failed || op.ms >= 2000) ? 1200 : 100)) return false;
   try {
     const now = Date.now(), day = Math.floor((now + 19800000) / 86400000);
     const props = PropertiesService.getScriptProperties(), buffer = speedBuffer_(props, now);
     const rows = buffer.rows;
-    const newDay = !rows.some(item => item.day === day);
     let row = rows.find(item => item.day === day);
     if (!row) {
       row = { day, bins: Array(24).fill(0), calls: 0, failures: 0, total: 0, max: 0, ttfb: 0 };
@@ -715,6 +721,7 @@ function recordSpeed_(sample, stats, started, op) {
     if (op) {
       const ops = row.ops || (row.ops = {});
       const item = ops[op.name] || (ops[op.name] = [0,0,0,0,0]);
+      for (const [slot,limit] of [[5,2000],[6,4000]]) item[slot] = (item[slot] || 0) + Number(op.ms >= limit);
       item[0]++; item[1] += op.ms; item[2] = Math.max(item[2], op.ms);
       if (op.failed) item[3]++;
       if (op.ms >= 6000) item[4]++;
@@ -723,17 +730,14 @@ function recordSpeed_(sample, stats, started, op) {
       const pair = row.pair || (row.pair = [0,0,0]);
       pair[0]++; pair[1] += sample.processing; pair[2] += sample.outside;
     }
-    buffer.pending++;
-    // Checkpoint on the first sample of each day, every eight samples or on
-    // the next sample after ten minutes. Eviction can lose unflushed samples.
-    let persist = newDay || buffer.pending >= 8 || now - buffer.saved >= 600000;
-    if (persist) { buffer.pending = 0; buffer.saved = now; }
-    try { CacheService.getScriptCache().put('speedBuffer1', JSON.stringify(buffer), 21600); }
+    // Persist each selected sample before acknowledging it. No timer or later
+    // visitor is needed to rescue a partial batch from cache eviction.
+    props.setProperty('speedWeek1', JSON.stringify(rows));
+    try { CacheService.getScriptCache().put('speedBuffer1', JSON.stringify({rows}), 21600); }
     catch (ignored) {
-      persist = true;
       try { CacheService.getScriptCache().remove('speedBuffer1'); } catch (unavailable) {}
     }
-    if (persist) props.setProperty('speedWeek1', JSON.stringify(rows));
+    return true;
   } finally { lock.releaseLock(); }
 }
 function getPublic() { return publicCatalogue_(); }

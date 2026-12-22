@@ -1,12 +1,12 @@
 // Only normal returns to the exact public homepage can skip revalidation.
 // A worker restart, manual reload, query, owner page or new build still checks the network.
-const C = 'emitra-v19';
+const C = 'emitra-v20';
 const HOME_TTL = 120000;
 let homeFreshUntil = 0;
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(async cache => {
-    await cache.addAll([new Request(new URL('./', self.registration.scope), { cache: 'no-cache' }), 'icon-192.png', 'brand/logo.webp', 'brand/logo-light.webp']);
+    await cache.addAll([new Request(new URL('./', self.registration.scope), { cache: 'no-cache' })]);
     homeFreshUntil = Date.now() + HOME_TTL;
   }));
 });

@@ -1,5 +1,6 @@
 """Static site variants. The demo and Apps Script HTML remain self-contained."""
 import hashlib
+from pathlib import Path
 import html
 import json
 import re
@@ -13,7 +14,21 @@ def views(read, source, embedded=False):
         if embedded:
             modules[name] = body.removeprefix('export default ')
         else:
-            modules[name] = './' + path + '?v=' + hashlib.sha256(body.encode()).hexdigest()[:12]
+            # Keep published snapshots for tabs that import a feature after a release.
+            if name in ('booking','chat'):
+                import minify
+                shell = read('src/shell.html')
+                if name == 'booking':
+                    styles = shell.split('/* visit booking */')[1].split('@media(prefers-color-scheme:dark)')[0]
+                else:
+                    styles = shell[shell.index('.chead{'):shell.index('.qrep{')] + shell[shell.index('.cin textarea{'):shell.index('#bnav button{position:relative}')]
+                body += "\nconst style = document.createElement('style');\nstyle.textContent = " + json.dumps(minify.css(styles)) + ";\ndocument.head.append(style);\n"
+            version = hashlib.sha256(body.encode()).hexdigest()[:12]
+            asset = Path('src/features') / version / (name + '.js')
+            output = Path(__file__).resolve().parent.parent / asset
+            output.parent.mkdir(exist_ok=True)
+            output.write_bytes(body.encode())
+            modules[name] = './' + asset.as_posix() + '?v=' + version
     if embedded:
         return source.replace('const views = {};', 'const views = {' + ','.join(
             name + ':' + fn for name, fn in modules.items()) + '};')
@@ -32,10 +47,10 @@ def customer(source):
     # Never hold deep links or background tabs for a suspended animation frame.
     marker = '  const OWN = location.hash'
     assert result.count(marker) == 1
-    result = result.replace(marker, """  if (!location.hash && !document.hidden && !window.initialAction) {
+    result = result.replace(marker, """  if (!location.hash && !document.hidden && !window.initialAction && !window.initialLanguage) {
     await new Promise(done => {
-      const fallback = setTimeout(done, 120);
-      afterPaint(() => { clearTimeout(fallback); done(); });
+      const fallback = setTimeout(done, 48);
+      requestAnimationFrame(() => { clearTimeout(fallback); done(); });
     });
   }
 """ + marker)
@@ -44,8 +59,8 @@ def customer(source):
 
 def customer_shell(shell):
     # Preserve shared chat badges, empty states and the hidden sidebar.
-    for first, stop in [('@media(min-width:900px){\n body.owner', '.badge{'),
-                        ('.qrep{', '.cin textarea{'), ('.chatwrap{', '@media(prefers-reduced-motion:reduce)'),
+    for first, stop in [('/* visit booking */', '@media(prefers-color-scheme:dark)'), ('@media(min-width:900px){\n body.owner', '.badge{'),
+                        ('.chead{', '#bnav button{position:relative}'), ('.chatwrap{', '@media(prefers-reduced-motion:reduce)'),
                         ('.kpis{', '.empty{'), ('.odet{', '/* chat */'),
                         ('/* owner settings */', '/* last dates */')]:
         start = shell.index(first)
@@ -65,14 +80,14 @@ def fonts(shell, root, localized=False):
             css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:url('{url}') format('woff2');unicode-range:{chars}}}")
     if localized:
         # A rupee sign or the language switch alone should not fetch the full Hindi font.
-        css.append('html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}')
+        css.append('html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,system-ui,"Noto Sans Devanagari",sans-serif}')
     return shell.replace('<!--FONTS-->', '<style>' + ''.join(css) + '</style>')
 
 def logo(shell, root):
     # The dark-screen logo has white letters. The picture tag downloads only the one in use.
     size = 'width="176" height="42"'
     markup = (f'<picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="{root}brand/logo-light.webp">'
-              f'<img src="{root}brand/logo.webp" {size} alt="Sugam Seva" decoding="sync"></picture>')
+              f'<img src="{root}brand/logo.webp" {size} alt="Sugam Seva" decoding="async"></picture>')
     return shell.replace('<!--LOGO-->', markup).replace('<!--ASSETS-->', root)
 
 def landing(shell, source):
@@ -95,7 +110,7 @@ def landing(shell, source):
     items = [('home','Home','होम'), ('toSvc','Services','सेवाएँ'),
              ('toTrack','Track','आवेदन देखें'), ('help','Help','मदद')]
     def initial_button(act, en, hi):
-        return (f'<button data-act="{act}" onclick="event.stopPropagation();window.initialAction=this.dataset.act">'
+        return (f'<button data-act="{act}" onclick="event.stopPropagation();window.earlyTap(this.dataset.act)">'
                 f'<span class="initial-en">{en}</span><span class="initial-hi">{hi}</span></button>')
     nav = '<nav class="links">' + ''.join(initial_button(*item) for item in items) + '</nav>'
     nav += '<div class="tabs">' + initial_button('lang','हिंदी','English') + '</div>'
@@ -107,22 +122,22 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   let lang = 'en';
   try { const prefs = JSON.parse(localStorage.getItem('mcc-emitra-ui2')); if (prefs?.lc && ['en','hi'].includes(prefs.lang)) lang = prefs.lang; } catch {}
   document.documentElement.lang = lang;
+  window.earlyTap = action => {
+    if (action === 'lang') {
+      lang = lang === 'hi' ? 'en' : 'hi';
+      document.documentElement.lang = window.initialLanguage = lang;
+    } else if (action) window.initialAction = action;
+  };
   if (location.hash) document.documentElement.classList.add('deep');
   // Decide before the first layout. Never swap faces after the visitor starts reading.
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType))
     document.documentElement.classList.add('lite-fonts');
-  else if (lang === 'hi' && !location.hash) {
-    const font = document.createElement('link');
-    font.rel = 'preload'; font.as = 'font'; font.type = 'font/woff2';
-    font.crossOrigin = 'anonymous'; font.href = './fonts/mukta-devanagari-400-hi.woff2';
-    document.head.append(font);
-  }
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script>"""
     # Preserve a tap before the rest of the inline application has arrived.
-    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="event.stopPropagation();window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + prefix + localized('en',1) + localized('hi',2) + art + '</div></section></div>'
+    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="event.stopPropagation();window.earlyTap(event.target.closest(\'[data-act]\')?.dataset.act)">' + prefix + localized('en',1) + localized('hi',2) + art + '</div></section></div>'
     slot = '<div class="band" style="min-height:100vh" aria-busy="true"></div>'
     assert slot in shell
     return shell.replace('<title>',head+'<title>',1).replace(slot,markup)

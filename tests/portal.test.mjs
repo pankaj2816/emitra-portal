@@ -1500,7 +1500,7 @@ test('static homepage and app use English by default and respect explicit Hindi'
   assert.match(app,/u\.lc && \['en','hi'\]\.includes\(u.lang\)/);
 });
 
-test('sample buffer reduces property writes, separates operations and exposes no private values',()=>{
+test('every selected sample survives eviction, separates operations and exposes no private values',()=>{
   const code=read('apps-script/Code.gs');
   let now=1000000, cached, persisted, writes=0, reads=0;
   const store={getProperty(){reads++;return persisted},setProperty(k,v){writes++;persisted=v}};
@@ -1521,22 +1521,28 @@ test('sample buffer reduces property writes, separates operations and exposes no
   assert.equal(send('getPublic').serverMs,25);
   assert.equal(send('custPaid').e,'STATE');
   for(const fn of ['getRequest','visitBook','uploadPart','custSign','createRequest'])send(fn);
-  assert.equal(writes,1);assert.equal(reads,1);
+  assert.equal(writes,7);assert.equal(reads,1);
   const row=JSON.parse(JSON.stringify(readDays(store,now)[0]));
   assert.deepEqual(row.pair,[1,100,1500]);
-  assert.deepEqual(row.ops.payment,[1,6500,6500,1,1]);
+  assert.deepEqual(row.ops.payment,[1,6500,6500,1,1,1,1]);
   assert.equal(row.ops.uploads[0],2);
   for(const key of ['catalogue','tracking','signing','booking'])assert.equal(row.ops[key][0],1);
   assert.doesNotMatch(cached,/privateMobile|snapshotValue|fake/);
   send('custSign');send('visitBook');
-  assert.equal(writes,2);
+  assert.equal(writes,9);
   cached=null;
   assert.equal(readDays(store,now)[0].ops.booking[0],2);
   send('custSign');now+=600001;send('custPaid');
-  assert.equal(writes,3);
+  assert.equal(writes,11);
   cache.put=()=>{throw Error('cache')};
   send('custPaid');
-  assert.equal(writes,4);assert.equal(readDays(store,now)[0].ops.payment[0],3);
+  assert.equal(writes,12);assert.equal(readDays(store,now)[0].ops.payment[0],3);
+  ctx.Math=Object.create(Math,{random:{value:()=>0.99}});
+  assert.equal(send('getPublic').recorded,false);
+  send('custSign');
+  ctx.run_=()=>{throw Error('STATE')};
+  send('custPaid');
+  assert.equal(writes,14);
 });
 
 test('queued tab waits for delayed catalogue visibility and never extends another tab’s timestamp',async()=>{
@@ -1556,4 +1562,46 @@ test('queued tab waits for delayed catalogue visibility and never extends anothe
   assert.equal((await pending).shop,'valid');assert.equal(hits,1);assert.equal(calls,0);
   assert.equal(handlers.size,0);assert.equal(values.get('ts'),String(at));
   values.set('ts',String(Date.now()-310000));await get();assert.equal(calls,1);
+});
+
+test('filing transitions retain content revision, draft edits invalidate it',()=>{
+  const {api}=setup(), {id,key}=api.createRequest(payload()), token=api.ownerLogin('123456');
+  const read=()=>api.getRequest(id,payload().mobile,key);
+  const open=read();
+  const scope={requestScope:()=>String(open.rev),attachmentScope:''};
+  const update=vm.runInNewContext(section('function filingOnly(', 'async function checkChange(')+'\nfilingOnly',scope);
+  for(const action of ['keep','archive','restore']){
+    api.ownerAct(token,id,action,{rev:open.rev});
+    assert.equal(update(open,read()),true);
+    assert.equal(open.rev,read().rev);
+  }
+  assert.equal(update(open,{...open,rev:open.rev+1,paymentUpi:'changed'}),false);
+  api.ownerAct(token,id,'draft',{rev:open.rev,fee:20});
+  assert.equal(update(open,read()),false);
+});
+
+test('older tabs can render chat and approval without shopMark', async()=>{
+  const data={box:{},P:{shop:{name:'Test'}},ui:{mine:[]},esc:String,L:x=>x,ic:String,
+    closedNote:()=>'',CHAT_SAFE:['safe'],r:{ack:{form:{}}},ackText:String,nm:String,rupee:String,fmt:String};
+  for(const name of ['chat','approval']){
+    const fn=(await import('../src/features/'+name+'.js')).default;
+    assert.match(fn(data)||data.box.innerHTML,/class="logo"/);
+  }
+});
+
+test('versioned modules, deferred booking styles and demand-only worker assets',async()=>{
+  const {createHash}=await import('node:crypto');
+  const cryptoHash=text=>createHash('sha256').update(text.replaceAll('\r\n','\n')).digest('hex').slice(0,12);
+  const page=read('index.html');
+  assert.ok(!page.includes('.daychips{'));
+  assert.ok(!page.includes('.chead{'));
+  const files=[...page.matchAll(/src\/features\/([a-f0-9]{12})\/(\w+)\.js/g)];
+  assert.equal(files.length,8);
+  for(const [path,version,name] of files){
+    const text=read(path);
+    assert.equal((cryptoHash(text)),version);
+    if(name==='booking')assert.match(text,/daychips/);
+    if(name==='chat')assert.match(text,/chead\{/);
+  }
+  assert.doesNotMatch(read('sw.js').split("self.addEventListener('activate'")[0],/brand\/|icon-192/);
 });

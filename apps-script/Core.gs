@@ -124,7 +124,7 @@ function makeCore(db) {
     const r = db.get(id) || E('NOTFOUND');
     check(r, rev);
     const out = fn(r);
-    bump(r); r.updated = db.now(); delete r.reviewChoice; db.put(r);
+    bump(r); delete r.contentRev; r.updated = db.now(); delete r.reviewChoice; db.put(r);
     return out;
   });
   // A confirmed amount belongs to the payment, even when the quote changes later.
@@ -184,7 +184,7 @@ function makeCore(db) {
     return dates;
   };
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
+    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), contentRev: r.contentRev == null ? revision(r) : r.contentRev, id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
     progress: progressTimes(r), form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
@@ -714,6 +714,8 @@ function makeCore(db) {
             r.confirmedGone = [...new Set([...(r.confirmedGone || []), p.confirmGone])];
           }
           delete r.cleanupFile;
+          // Filing decisions do not change any customer content or consent.
+          if (!cleaning) r.contentRev = r.contentRev == null ? revision(r) : r.contentRev;
           bump(r);
           if (cleaning) { r.cleanup = purge ? 'purge' : 'delete'; db.put(r); }
           else {

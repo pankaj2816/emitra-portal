@@ -21,7 +21,7 @@ async function tab(locale = 'en-US') {
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    const path = url.pathname;
+    const path = url.pathname.replace(/\/features\/[a-f0-9]{12}\//,'/features/');
     if (url.origin === host) {
       requests.push(path);
       if (paymentGate && path.endsWith('/payment.js')) await paymentGate;
@@ -30,7 +30,7 @@ async function tab(locale = 'en-US') {
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
       if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
-        return route.fulfill({ path: '.' + path, contentType: 'text/javascript' });
+        return route.fulfill({ path: '.' + url.pathname, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
     }
@@ -96,6 +96,11 @@ async function tab(locale = 'en-US') {
     if (fn === 'custPaid' || fn === 'custResend') {
       writes.push({fn,a});
       reply[fn] = {...reply.getRequest,id:a[0],status:fn==='custPaid'?'paid':'new',pay:{utr:a[3]}};
+    }
+    if (lostChange === 'filing' && fn === 'custPaid') {
+      lostChange = null;
+      recovered.set(a[0], {...reply.getRequest,id:a[0],rev:2,contentRev:1});
+      return route.abort();
     }
     if (fn === lostChange) {
       lostChange = null;
@@ -190,6 +195,20 @@ try {
   await faq.locator('[data-act=lang]:visible').first().click();
   assert.match(await faq.innerText('#faqPanel'),/आम सवाल/);
   console.log('PASS help contacts survive FAQ failure, retry and language change');
+  const background = await tab();
+  await background.addInitScript(()=>Object.defineProperty(document,'hidden',{value:true,configurable:true}));
+  const initialReports = reports.length;
+  await background.goto(host);
+  await background.waitForSelector('#sgrid');
+  assert.equal(reports.length,initialReports);
+  await background.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await background.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+  assert.equal(reports.length,initialReports+1);
+  await background.close();
+  console.log('PASS hidden homepage delays refresh until visible');
   const early = await tab('hi-IN');
   await early.addInitScript(()=>{
     const frame=window.requestAnimationFrame;
@@ -206,6 +225,19 @@ try {
   assert.equal(await early.getAttribute('html','lang'),'hi');
   assert.equal(await early.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).lang),'hi');
   await early.close();
+  const rapid = await tab();
+  await rapid.addInitScript(()=>{
+    document.addEventListener('DOMContentLoaded',()=>{
+      document.querySelector('header [data-act=lang]').click();
+      window.immediate = document.documentElement.lang;
+      document.querySelector('header [data-act=help]').click();
+    });
+  });
+  await rapid.goto(host);
+  await rapid.waitForSelector('#faqPanel');
+  assert.equal(await rapid.evaluate(()=>window.immediate),'hi');
+  assert.equal(await rapid.getAttribute('html','lang'),'hi');
+  await rapid.close();
   console.log('PASS early language tap handled exactly once with suspended animation frame');
   const indian = await tab('en-IN');
   await indian.goto(host);
@@ -215,7 +247,7 @@ try {
   await indian.reload();
   await indian.waitForSelector('#sgrid');
   assert.equal(await indian.getAttribute('html','lang'),'hi');
-  assert.equal(await indian.locator('link[rel=preload][as=font]').count(),1);
+  assert.equal(await indian.locator('link[rel=preload][as=font]').count(),0);
   await indian.close();
   console.log('PASS default English and explicit Hindi preference on reload');
   const lite = await tab('hi-IN');
@@ -336,6 +368,13 @@ try {
   assert.equal(await test.inputValue('#utr'),'123456789012');
   await test.setInputFiles('#payf',pdf('first.pdf'));
   await test.waitForSelector('.payproof .dpdf');
+  lostChange='filing';
+  await test.click('[data-act=paid]');
+  await test.waitForFunction(()=>document.querySelector('#toast').textContent.includes('unconfirmed'));
+  assert.equal(await test.inputValue('#utr'),'123456789012');
+  assert.equal(await test.locator('.payproof .dpdf').count(),1);
+  recovered.delete('MC-1001');
+  console.log('PASS unrelated owner filing preserves payment reference and proof');
   await test.evaluate(()=>{
     const read = FileReader.prototype.readAsDataURL;
     FileReader.prototype.readAsDataURL = function(f) { window.finishRead = ()=>read.call(this,f); };

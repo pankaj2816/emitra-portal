@@ -1,4 +1,4 @@
-export default function approval({ shopMark, r, P, ui, L, esc, ackText, nm, rupee, fmt }) {
+export default function approval({ shopMark = () => '<span class="logo">S</span>',  r, P, ui, L, esc, ackText, nm, rupee, fmt }) {
   const a = r.ack, toNum = ui.role === 'owner' ? a.mobile : ((P.shop.phone || '').replace(/\D/g, '').slice(-10));
   const wa = `https://wa.me/${toNum ? '91' + encodeURIComponent(toNum) : ''}?text=${encodeURIComponent(ackText(a))}`;
   return `<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
