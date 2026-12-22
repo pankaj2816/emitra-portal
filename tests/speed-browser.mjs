@@ -9,7 +9,7 @@ const catalogue = JSON.parse(readFileSync('src/pub-snapshot.json', 'utf8'));
 catalogue.shop.visits.on = true;
 const requests = [], errors = [], reports = [];
 let replacement, lostToken, delayedReceipt;
-let failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
+let failFaq = true, failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
 let rejected = '', receiptLookups = 0, historyCalls = 0, bookGate, slotFailure = false, bookingPosts = 0;
 let withdrawal, historyGate, bookingMode, storedBooking, bookingCalls = 0, sameSnapshot = false;
@@ -24,9 +24,10 @@ async function tab(locale = 'en-US') {
       requests.push(path);
       if (paymentGate && path.endsWith('/payment.js')) await paymentGate;
       if (failQR && path.endsWith('/qrcode.min.js')) { failQR = false; return route.abort(); }
+      if (path === '/src/features/faq.js' && failFaq) { failFaq = false; return route.abort(); }
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
-      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history|approval)|vendor\/qrcode.min)\.js$/.test(path))
+      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
         return route.fulfill({ path: '.' + path, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
@@ -116,6 +117,9 @@ try {
   await page.waitForFunction(() => localStorage.getItem('ss-pub-at'));
   assert.deepEqual(reports[0], { dns:11, ttfb:6133, worker:0 });
   assert.equal(requests.some(p => p.startsWith('/src/')),false);
+  assert.equal(await page.locator('link[rel=preconnect][crossorigin=anonymous]').count(),2);
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(requests.filter(path=>path.includes('mukta-latin')).length,1);
   await page.evaluate(() => document.fonts.load('400 16px Mukta','Service'));
   assert.ok(requests.some(p => p.includes('mukta-latin-400')));
   assert.ok(!requests.some(p => p.includes('mukta-devanagari-')));
@@ -159,6 +163,18 @@ try {
   await blocked.locator('#sgrid button').first().click();
   await blocked.waitForSelector('#cn');
   console.log('PASS Hindi services and forms work with blocked storage and no Google response');
+  const faq = await tab();
+  await faq.goto(host);
+  await faq.waitForSelector('#sgrid button');
+  await faq.locator('[data-act=help]:visible').first().click();
+  await faq.waitForSelector('#faqPanel [data-act=retryView]');
+  assert.ok(await faq.locator('a[href^="tel:"]:visible').count());
+  await faq.click('#faqPanel [data-act=retryView]');
+  await faq.waitForSelector('#faqPanel details.faq');
+  assert.equal(await faq.locator('#faqPanel details').count(),4);
+  await faq.locator('[data-act=lang]:visible').first().click();
+  assert.match(await faq.innerText('#faqPanel'),/आम सवाल/);
+  console.log('PASS help contacts survive FAQ failure, retry and language change');
   const lite = await tab('hi-IN');
   const liteFonts = [];
   lite.on('request', req=>{if(req.url().includes('.woff2')) liteFonts.push(req.url())});
@@ -173,6 +189,7 @@ try {
   await lite.evaluate(()=>document.fonts.ready);
   assert.ok(await lite.evaluate(()=>document.documentElement.classList.contains('lite-fonts')));
   assert.deepEqual(liteFonts,[]);
+  assert.equal(await lite.locator('link[rel=preconnect]').count(),0);
   assert.equal(await lite.locator('link[rel=preload][as=font]').count(),0);
   console.log('PASS local system fonts in data saver mode with both languages');
   const privateTab = await tab();
@@ -208,6 +225,7 @@ try {
     await test.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0);
     await test.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   }
+  assert.equal(await test.locator('link[rel=preconnect]').count(),0);
   await test.evaluate(()=>localStorage.removeItem('ss-pub-at'));
   await test.reload();
   await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));

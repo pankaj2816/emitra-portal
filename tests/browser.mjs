@@ -24,7 +24,7 @@ try {
       const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
     }
-    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment|tracking|files|history|approval)\.js$/.test(url.pathname)) {
+    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment|tracking|files|history|approval|faq)\.js$/.test(url.pathname)) {
       return route.fulfill({ contentType: 'text/javascript', body: read(url.pathname.slice(1)) });
     }
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
@@ -178,11 +178,13 @@ try {
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
   await page.fill('#pin', '123456');
   await page.click('[data-act="login"]');
-  await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930}]});
+  await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930,server:{count:5,hits:4,sheets:1,total:8000,max:6200,slow:[1,1,1],prep:25}}]});
   await page.locator('[data-act=ov][data-arg=settings]:visible').first().click();
   await page.click('[data-act=speedReport]');
   await page.waitForSelector('#modal.on');
   assert.match(await page.innerText('#modal'),/1990 ms/);
+  assert.match(await page.innerText('#modal'),/Cache hits 4 \(80%\).*Misses 1.*Sheet reads 1/);
+  assert.match(await page.innerText('#modal'),/1600 \/ 6200 ms/);
   assert.equal(await page.locator('#modal tbody tr').count(),4);
   await page.locator('#modal [data-act=closeModal]').first().click();
   await page.locator('[data-act=ov][data-arg=reqs]:visible').first().click();

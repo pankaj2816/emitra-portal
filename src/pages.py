@@ -6,7 +6,7 @@ import re
 
 def views(read, source, embedded=False):
     modules = {}
-    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history', 'approval'):
+    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history', 'approval', 'faq'):
         path = 'src/features/' + name + '.js'
         body = read(path)
         assert body.startswith('export default function ')
@@ -46,7 +46,7 @@ def fonts(shell, root, localized=False):
     for lang, chars in [('latin', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'),
                         ('devanagari','U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09')]:
         family = 'MuktaHindi' if localized and lang == 'devanagari' else 'Mukta'
-        for weight in ((400,) if lang == 'devanagari' else (400,600,800)):
+        for weight in ((400,) if lang == 'devanagari' or (localized and root == './') else (400,600,800)):
             url = f'{root}fonts/mukta-{lang}-{weight}-normal.woff2'
             if lang == 'devanagari':
                 url = f'{root}fonts/mukta-devanagari-400-hi.woff2'
@@ -94,6 +94,20 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType))
     document.documentElement.classList.add('lite-fonts');
+  // A recent local catalogue normally skips both hosts.
+  if (!location.hash && !document.documentElement.classList.contains('lite-fonts')) {
+    let fresh = false;
+    try {
+      const at = Number(localStorage.getItem('ss-pub-at')), now = Date.now();
+      const day = t => Math.floor((t + 19800000) / 86400000);
+      fresh = at <= now && now - at < 300000 && day(at) === day(now) && !!localStorage.getItem('ss-pub');
+    } catch {}
+    if (!fresh) for (const host of ['script.google.com','script.googleusercontent.com']) {
+      const link = document.createElement('link');
+      link.rel = 'preconnect'; link.crossOrigin = 'anonymous'; link.href = 'https://' + host;
+      document.head.append(link);
+    }
+  }
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script>"""

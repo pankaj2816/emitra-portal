@@ -191,7 +191,6 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl .dot .ic{width:15px;height:15px;stroke-width:3}
 .tl b{display:block;line-height:1.3}.tl small{color:var(--mut)}
 ul.plain{list-style:none;padding:0;margin:0}ul.plain li{display:flex;gap:8px;align-items:center;padding:6px 0}ul.plain .ic{color:var(--mut)}
-details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}
 .logincard{text-align:center}.logincard .sico{margin:0 auto 10px}.logincard label,.logincard input{text-align:start}.pinin{font-size:24px;letter-spacing:.3em;text-align:center}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 #oside{display:none}
@@ -897,10 +896,13 @@ sigPad=canvas?pad(canvas):null;
 }
 function vHelp(){
 const ph=(P.shop.phone||'').replace(/\D/g,'').slice(-10);
-const FAQ=[['How long does it take?','कितना समय लगता है?','Most forms are prepared the same or next working day. Government processing time is separate.','ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'],['Are my documents safe?','क्या मेरे दस्तावेज़ सुरक्षित हैं?','They are used only for your form, kept privately, and deleted 30 days after the work is completed.','ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'],['I lost my request ID','आवेदन संख्या खो गई','Call or WhatsApp us with your mobile number and we will find it.','अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'],['Can I pay in cash?','क्या नकद दे सकते हैं?','Yes, you can pay at the shop.','हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
 return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Help','मदद')}</h1><p class="muted">${L('Call, WhatsApp or read the common questions.','कॉल करें, WhatsApp करें या आम सवाल पढ़ें।')}</p></div>
   <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub,P.shop.addr].filter(Boolean).join(' · '))}</p>${P.shop.addr?`<p><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(P.shop.name+', '+P.shop.addr)}" target="_blank" rel="noopener">${ic('pin')}${L('Get directions','रास्ता देखें')}</a></p>`:''}${ph?`<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call','कॉल करें')}</a></div>`:`<p class="muted">${L('Please visit the shop for help.','मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here','यहीं हमसे चैट करें')}</button></div>
-  <div class="card"><h3>${L('Common questions','आम सवाल')}</h3>${FAQ.map(([q,qh,a,ah])=>`<details class="faq"><summary>${L(q,qh)}</summary><p>${L(a,ah)}</p></details>`).join('')}</div></div></section>`;
+  <div id="faqPanel">${featureView('faq',{L})}</div></div></section>`;
+}
+function updateFaq(){
+const panel=$('#faqPanel');
+if(panel)panel.innerHTML=featureView('faq',{L});
 }
 const formTable=f=>{const keys=Object.keys(f||{}).filter(k=>f[k]);return keys.length?`<table class="kv"><tbody>${keys.map(k=>`<tr><td>${esc(k)}</td><td><b>${esc(f[k])}</b></td></tr>`).join('')}</tbody></table>`:'';};
 let ldLast='';
@@ -917,7 +919,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -953,6 +955,7 @@ if(name==='chat'&&ui.chatOpen)paintChat();
 if(name==='tracking')updateTracking();
 if(name==='payment')updatePayment();
 if(name==='booking')updateBooking();
+if(name==='faq')updateFaq();
 });
 loadingViews.set(name,task);
 }
@@ -1510,7 +1513,7 @@ retryQR:()=>{qrFailed=false;updatePayment('#paymentQR');},
 retryView:name=>{
 if(!failedViews.delete(name))return;
 featurePaths[name]+='&retry=1';
-if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='tracking')updateTracking();else updateBooking();
+if(name==='faq')updateFaq();else if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='tracking')updateTracking();else updateBooking();
 },
 reloadPage:()=>location.reload(),
 lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else render();},
@@ -1657,6 +1660,12 @@ try{
 const days=await call('ownerSpeed',token);
 if(ui.pin!==token||ui.view!=='settings')return;
 const cards=days.map(day=>{
+const s=day.server;
+const server=s?.count?`<p><b>${L('Server catalogue samples','सर्वर सेवा सूची के नमूने')} ${s.count}</b><br>
+          ${L('Cache hits','कैश से मिले')} ${s.hits} (${Math.round(100*s.hits/s.count)}%) · ${L('Misses','कैश में नहीं मिले')} ${s.count-s.hits} · ${L('Sheet reads','शीट से पढ़े')} ${s.sheets}<br>
+          ${L('Processing mean / max','औसत / अधिकतम समय')} ${Math.round(s.total/s.count)} / ${s.max} ms<br>
+          ≥2s ${s.slow[0]} · ≥4s ${s.slow[1]} · ≥6s ${s.slow[2]}<br>
+          ${L('Mean report preparation before save','सहेजने से पहले रिपोर्ट बनाने का औसत समय')} ${Math.round(s.prep/s.count)} ms</p>`:'';
 const group=(i,label)=>{
 const bins=day.bins.slice(i*6,i*6+6);
 const total=bins.reduce((n,x)=>n+x,0);
@@ -1665,10 +1674,11 @@ return total?`<tr><td>${label}</td><td>${total}</td><td>${bins[4]+bins[5]}</td><
 return`<h3>${esc(new Date(day.day*86400000).toISOString().slice(0,10))} IST</h3>
           <table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
           ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>
-          <p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>
+          ${day.ttfb||day.calls||day.bins.some(Boolean)?`<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>`:''}
+          ${server}
           ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
 }).join('<hr>');
-openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Grouped by day reported. Cached means the catalogue was reused. Samples arrive on a later catalogue check.','रिपोर्ट के दिन के अनुसार। कैश का मतलब सहेजी गई सेवा सूची का उपयोग है। आँकड़े अगली जाँच में आते हैं।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('About 1 in 5 catalogue checks is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.','लगभग हर पाँच में से एक जाँच का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
 }catch(e){if(ui.pin===token)ownerErr(e);}
 finally{button.disabled=false;}
 },

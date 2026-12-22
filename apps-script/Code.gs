@@ -204,8 +204,12 @@ function doPost(e) {
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
     if (q.fn === 'getPublic') {
-      out = { v: publicCatalogue_(q.snapshot) };
-      logWebTiming_(q.timing);
+      const stats = {};
+      out = { v: publicCatalogue_(q.snapshot, stats) };
+      // Sample independently of outcome, including visitors with no previous timing.
+      if (Math.random() < 0.2) {
+        try { logWebTiming_(q.timing, stats); } catch (ignored) {}
+      }
     } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
@@ -216,7 +220,7 @@ function doPost(e) {
 }
 
 /* Storage adapter: Google Sheet + Drive */
-function gdb_(catalogueRevision) {
+function gdb_(catalogueRevision, stats) {
   const props = PropertiesService.getScriptProperties();
   const sheetId = props.getProperty('SHEET');
   if (!sheetId) throw new Error('SETUP');
@@ -249,6 +253,7 @@ function gdb_(catalogueRevision) {
         if (hit) return JSON.parse(hit);
       }
     } catch (e) {}
+    if (stats) stats.sheet = true;
     const n = Math.max(1, CF().getLastRow()); const j = CF().getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('');
     const c = JSON.parse(j);
     if (key) try { cache.put(key, j, 21600); } catch (e) {}
@@ -487,9 +492,9 @@ function testEmail() {
 function who_() { return API_CTX_ ? 'web:' + webUser_() : Session.getActiveUser().getEmail(); }
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
-function run_(fn, args, revision) {
+function run_(fn, args, revision, stats) {
   // No global lock here: the core takes a short lock only where it writes (see tx in gdb_).
-  return makeCore(gdb_(revision))[fn].apply(null, args);
+  return makeCore(gdb_(revision, stats))[fn].apply(null, args);
 }
 
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).
@@ -596,7 +601,7 @@ function pushDb_() {
 
 /* Functions the website calls (google.script.run) */
 // Only the public projection may be stored here. Never return the private config.
-function publicCatalogue_(snapshot) {
+function publicCatalogue_(snapshot, stats) {
   // A build supplies a version of its embedded public-only snapshot. Old
   // clients and clients with changed data always receive the full catalogue.
   const response = entry => snapshot && entry.version === snapshot ? { unchanged: snapshot } : entry.data;
@@ -610,7 +615,7 @@ function publicCatalogue_(snapshot) {
     if (revision && hit[key]) {
       const entry = JSON.parse(hit[key]);
       if (entry.rev === revision) {
-        console.log('catalogue hit ms', Date.now() - start);
+        if (stats) { stats.hit = true; stats.ms = Date.now() - start; }
         return response(entry);
       }
     }
@@ -619,19 +624,20 @@ function publicCatalogue_(snapshot) {
       cache.put('publicRev', revision, 21600);
     }
   } catch (e) { revision = null; }
-  const data = run_('getPublic', [], revision);
+  const data = run_('getPublic', [], revision, stats);
   const entry = { rev: revision, data };
   try { entry.version = sha_(JSON.stringify(data)); } catch (e) {}
   // A concurrent settings save rotates publicRev after flush, invalidating old results.
   try {
-    if (revision) cache.put(key, JSON.stringify(entry), 300);
-    console.log('catalogue miss ms', Date.now() - start);
+    if (revision) cache.put(key, JSON.stringify(entry), 1800);
   } catch (e) {}
+  if (stats) { stats.hit = false; stats.ms = Date.now() - start; }
   return response(entry);
 }
-function logWebTiming_(sample) {
+function logWebTiming_(sample, stats) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
-  if (!sample || typeof sample !== 'object') return;
+  const started = Date.now();
+  if (!sample || typeof sample !== 'object') sample = {};
   const timing = {};
   for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax']) {
     const n = sample[field];
@@ -641,8 +647,12 @@ function logWebTiming_(sample) {
       sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
   if ('ttfb' in timing) {
     console.log('public page timing ms', JSON.stringify(timing));
-    // Diagnostics are best effort. Avoid waiting for a lock or interrupting catalogue delivery.
-    if (timing.paintBins || timing.catalogueCount) try { recordSpeed_(timing); } catch (ignored) {}
+  }
+  // Server counters are never taken from the client. Skip busy locks and failed writes.
+  if (stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
+    try { recordSpeed_('ttfb' in timing ? timing : {}, stats, started); } catch (ignored) {}
+    if (stats) console.log('catalogue sample', JSON.stringify({hit:stats.hit, sheet:!!stats.sheet,
+      ms:stats.ms, reportingMs:Date.now() - started}));
   }
 }
 function speedDays_(props, now) {
@@ -650,7 +660,7 @@ function speedDays_(props, now) {
   const rows = JSON.parse(props.getProperty('speedWeek1') || '[]');
   return rows.filter(row => row.day <= today && row.day > today - 7);
 }
-function recordSpeed_(sample) {
+function recordSpeed_(sample, stats, started) {
   const lock = LockService.getUserLock();
   if (!lock.tryLock(1)) return;
   try {
@@ -668,7 +678,17 @@ function recordSpeed_(sample) {
       row.failures += Math.min(sample.catalogueCount, sample.catalogueFailures || 0);
       row.max = Math.max(row.max, sample.catalogueMax || sample.catalogue);
     }
-    row.ttfb = Math.max(row.ttfb, sample.ttfbMax || sample.ttfb);
+    row.ttfb = Math.max(row.ttfb, sample.ttfbMax || sample.ttfb || 0);
+    if (stats) {
+      const s = row.server || (row.server = {count:0,hits:0,sheets:0,total:0,max:0,slow:[0,0,0],prep:0});
+      s.count++;
+      if (stats.hit) s.hits++;
+      if (stats.sheet) s.sheets++;
+      s.total += stats.ms;
+      s.max = Math.max(s.max, stats.ms);
+      [2000,4000,6000].forEach((limit,i) => { if (stats.ms >= limit) s.slow[i]++; });
+      s.prep += Date.now() - started;
+    }
     props.setProperty('speedWeek1', JSON.stringify(rows));
   } finally { lock.releaseLock(); }
 }

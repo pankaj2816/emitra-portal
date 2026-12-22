@@ -778,7 +778,7 @@ test('static home includes both translations and excludes owner actions, credent
     assert.doesNotMatch(body, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
     for (const subset of ['latin','devanagari']) for (const weight of [400,600,800]) {
       const path = 'fonts/mukta-' + subset + '-' + weight + '-normal.woff2';
-      assert.equal(body.includes(path), subset === 'latin');
+      assert.equal(body.includes(path), subset === 'latin' && (file !== 'index.html' || weight === 400));
       if (subset === 'devanagari' && weight === 400) {
         const reduced = 'fonts/mukta-devanagari-400-hi.woff2';
         assert.ok(body.includes(reduced));
@@ -873,13 +873,16 @@ test('config reader crossing a flush cannot republish old settings', () => {
   });
   const writer = make();
   pause = () => writer.tx(()=>writer.setCfg({shop:{upi:'new'}}));
-  assert.equal(make().cfg().shop.upi,'old');
+  const cold = {}, warm = {};
+  assert.equal(make(undefined,cold).cfg().shop.upi,'old');
+  assert.equal(cold.sheet,true);
   assert.equal(JSON.parse(cache.get('cfg:'+cache.get('publicRev'))).shop.upi,'new');
   const get = cache.get.bind(cache);
   let reads = 0;
   cache.get = key => { reads++; return get(key); };
   const current = get('publicRev');
-  assert.equal(make(current).cfg().shop.upi,'new');
+  assert.equal(make(current,warm).cfg().shop.upi,'new');
+  assert.equal(warm.sheet,undefined);
   assert.equal(reads,1,'a catalogue miss reuses the generation');
   assert.equal(make().cfg().shop.upi,'new');
   cache.set('cfg:'+cache.get('publicRev'),'{"shop":{"upi":"bad"}}');
@@ -1370,7 +1373,8 @@ test('short homepage reuse excludes reloads, other pages, query strings and expi
   assert.equal(await go('/','reload'),'network');
   assert.equal(await go('/','no-cache'),'network');
   hit=false; assert.equal(await go(),'network');
-  hit=true;now+=46000;assert.equal(await go(),'network');
+  hit=true;now+=119999;assert.equal(await go(),'cached');
+  now++;assert.equal(await go(),'network');
 });
 
 test('speed report is owner-only, retains seven IST days and contains aggregate counts only',()=>{
@@ -1408,4 +1412,51 @@ test('booking and approval helpers are deferred on the website and embedded for 
   assert.ok(!read('index.html').includes('.chatwrap{'));
   assert.ok(read('owner/index.html').includes('.chatwrap{'));
   assert.match(read('index.html'),/approval\.js\?v=/);
+});
+
+test('public catalogue retains a generation for 30 minutes and reports hit and miss separately',()=>{
+  const code=read('apps-script/Code.gs'), entries={publicRev:'initial'}, writes=[];
+  let time=0;
+  const get=vm.runInNewContext(code.slice(code.indexOf('function publicCatalogue_'),code.indexOf('function logWebTiming_'))+'\npublicCatalogue_',{
+    Date:{now:()=>time},CacheService:{getScriptCache:()=>({
+      getAll:()=>entries,put:(key,value,ttl)=>{writes.push(ttl);entries[key]=value}
+    })},run_:(fn,args,rev,stats)=>{time+=20;stats.sheet=true;return {version:rev}}
+  });
+  const miss={},hit={};
+  assert.equal(get(null,miss).version,'initial');
+  assert.deepEqual(miss,{sheet:true,hit:false,ms:20});
+  time+=600000;
+  assert.equal(get(null,hit).version,'initial');
+  assert.deepEqual(hit,{hit:true,ms:0});
+  assert.deepEqual(writes,[1800]);
+  entries.publicRev='edited';
+  assert.equal(get(null,{}).version,'edited');
+});
+
+test('sampled catalogue metrics stay private, skip busy locks and cannot be forged by browser timings',()=>{
+  const code=read('apps-script/Code.gs');
+  let probability=0.2, stored, writes=0, busy=false, time=0;
+  const ctx={API_FNS_:['getPublic'],API_CTX_:false,API_G_:'',API_D_:'',
+    Date:{now:()=>time},Math:Object.create(Math,{random:{value:()=>probability}}),
+    ContentService:{MimeType:{JSON:'json'},createTextOutput:body=>({setMimeType:()=>JSON.parse(body)})},
+    console:{log(){}},LockService:{getUserLock:()=>({tryLock:()=>!busy,releaseLock(){}})},
+    PropertiesService:{getScriptProperties:()=>({getProperty:()=>stored,setProperty:(k,v)=>{writes++;stored=v}})},
+    publicCatalogue_:(snapshot,stats)=>{Object.assign(stats,{hit:!time,ms:time,sheet:!!time});return {unchanged:'ok'}}};
+  const post=vm.runInNewContext(code.slice(code.indexOf('function doPost('),code.indexOf('function gdb_('))+
+    code.slice(code.indexOf('function logWebTiming_'),code.indexOf('function getPublic()'))+'\ndoPost',ctx);
+  function send(timing) {
+    const result=post({postData:{contents:JSON.stringify({fn:'getPublic',timing})}});
+    assert.deepEqual(result,{v:{unchanged:'ok'}});
+  }
+  send({ttfb:123});assert.equal(writes,0);
+  probability=0.19;
+  send();time=2000;send({ttfb:123,server:{hits:999},mobile:'test'});
+  time=4000;send();time=6000;send();
+  assert.equal(writes,4);
+  const row=JSON.parse(stored)[0];
+  assert.deepEqual(row.server,{count:4,hits:1,sheets:3,total:12000,max:6000,slow:[3,2,1],prep:0});
+  assert.doesNotMatch(stored,/test|mobile/);
+  busy=true;send();assert.equal(writes,4);
+  busy=false;ctx.PropertiesService.getScriptProperties=()=>{throw Error('unavailable')};
+  send();
 });

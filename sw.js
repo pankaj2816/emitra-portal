@@ -1,7 +1,7 @@
 // Only normal returns to the exact public homepage can skip revalidation.
 // A worker restart, manual reload, query, owner page or new build still checks the network.
-const C = 'emitra-v15';
-const HOME_TTL = 45000;
+const C = 'emitra-v16';
+const HOME_TTL = 120000;
 let homeFreshUntil = 0;
 self.addEventListener('install', e => {
   self.skipWaiting();

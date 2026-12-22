@@ -33,10 +33,24 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType))
     document.documentElement.classList.add('lite-fonts');
+  // A recent local catalogue normally skips both hosts.
+  if (!location.hash && !document.documentElement.classList.contains('lite-fonts')) {
+    let fresh = false;
+    try {
+      const at = Number(localStorage.getItem('ss-pub-at')), now = Date.now();
+      const day = t => Math.floor((t + 19800000) / 86400000);
+      fresh = at <= now && now - at < 300000 && day(at) === day(now) && !!localStorage.getItem('ss-pub');
+    } catch {}
+    if (!fresh) for (const host of ['script.google.com','script.googleusercontent.com']) {
+      const link = document.createElement('link');
+      link.rel = 'preconnect'; link.crossOrigin = 'anonymous'; link.href = 'https://' + host;
+      document.head.append(link);
+    }
+  }
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script><title>Sugam Seva · eMitra Kendra</title>
-<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('./fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-hi.woff2') format('woff2');unicode-range:U+0900-097F,U+200C-200D,U+20B9,U+25CC}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
+<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-hi.woff2') format('woff2');unicode-range:U+0900-097F,U+200C-200D,U+20B9,U+25CC}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffaf4,#160a0f);--ink:light-dark(#24121a,#f7ece7);--mut:light-dark(#6c5560,#c0a9b2);--card:light-dark(#fff,#22121a);--line:light-dark(#eedcd2,#3b2430);--rani:#7a1636;--rani2:light-dark(#7a1636,#e06a8e);--gold:#ffb02e;--soft:light-dark(#fbeee6,#2b1620);--bad:#d9412a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -212,7 +226,6 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl .dot .ic{width:15px;height:15px;stroke-width:3}
 .tl b{display:block;line-height:1.3}.tl small{color:var(--mut)}
 ul.plain{list-style:none;padding:0;margin:0}ul.plain li{display:flex;gap:8px;align-items:center;padding:6px 0}ul.plain .ic{color:var(--mut)}
-details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 #oside{display:none}
 .badge{background:var(--gold);color:#2a1300;border-radius:99px;padding:0 9px;font-size:13px;font-weight:800;margin-left:auto}
@@ -760,10 +773,13 @@ sigPad=canvas?pad(canvas):null;
 }
 function vHelp(){
 const ph=(P.shop.phone||'').replace(/\D/g,'').slice(-10);
-const FAQ=[['How long does it take?','कितना समय लगता है?','Most forms are prepared the same or next working day. Government processing time is separate.','ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'],['Are my documents safe?','क्या मेरे दस्तावेज़ सुरक्षित हैं?','They are used only for your form, kept privately, and deleted 30 days after the work is completed.','ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'],['I lost my request ID','आवेदन संख्या खो गई','Call or WhatsApp us with your mobile number and we will find it.','अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'],['Can I pay in cash?','क्या नकद दे सकते हैं?','Yes, you can pay at the shop.','हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
 return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Help','मदद')}</h1><p class="muted">${L('Call, WhatsApp or read the common questions.','कॉल करें, WhatsApp करें या आम सवाल पढ़ें।')}</p></div>
   <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub,P.shop.addr].filter(Boolean).join(' · '))}</p>${P.shop.addr?`<p><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(P.shop.name+', '+P.shop.addr)}" target="_blank" rel="noopener">${ic('pin')}${L('Get directions','रास्ता देखें')}</a></p>`:''}${ph?`<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call','कॉल करें')}</a></div>`:`<p class="muted">${L('Please visit the shop for help.','मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here','यहीं हमसे चैट करें')}</button></div>
-  <div class="card"><h3>${L('Common questions','आम सवाल')}</h3>${FAQ.map(([q,qh,a,ah])=>`<details class="faq"><summary>${L(q,qh)}</summary><p>${L(a,ah)}</p></details>`).join('')}</div></div></section>`;
+  <div id="faqPanel">${featureView('faq',{L})}</div></div></section>`;
+}
+function updateFaq(){
+const panel=$('#faqPanel');
+if(panel)panel.innerHTML=featureView('faq',{L});
 }
 const formTable=f=>{const keys=Object.keys(f||{}).filter(k=>f[k]);return keys.length?`<table class="kv"><tbody>${keys.map(k=>`<tr><td>${esc(k)}</td><td><b>${esc(f[k])}</b></td></tr>`).join('')}</tbody></table>`:'';};
 let ldLast='';
@@ -780,7 +796,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -816,6 +832,7 @@ if(name==='chat'&&ui.chatOpen)paintChat();
 if(name==='tracking')updateTracking();
 if(name==='payment')updatePayment();
 if(name==='booking')updateBooking();
+if(name==='faq')updateFaq();
 });
 loadingViews.set(name,task);
 }
@@ -1059,7 +1076,7 @@ retryQR:()=>{qrFailed=false;updatePayment('#paymentQR');},
 retryView:name=>{
 if(!failedViews.delete(name))return;
 featurePaths[name]+='&retry=1';
-if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='tracking')updateTracking();else updateBooking();
+if(name==='faq')updateFaq();else if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='tracking')updateTracking();else updateBooking();
 },
 reloadPage:()=>location.reload(),
 lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else render();},
