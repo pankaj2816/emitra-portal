@@ -15,10 +15,12 @@ def views(read, source, embedded=False):
             modules[name] = body.removeprefix('export default ')
         else:
             # Keep published snapshots for tabs that import a feature after a release.
-            if name in ('booking','chat'):
+            if name in ('booking','chat','tracking'):
                 import minify
                 shell = read('src/shell.html')
-                if name == 'booking':
+                if name == 'tracking':
+                    styles = shell[shell.index('.svchead{'):shell.index('.nextbox{')]
+                elif name == 'booking':
                     styles = shell.split('/* visit booking */')[1].split('@media(prefers-color-scheme:dark)')[0]
                 else:
                     styles = shell[shell.index('.chead{'):shell.index('.qrep{')] + shell[shell.index('.cin textarea{'):shell.index('#bnav button{position:relative}')]
@@ -39,7 +41,7 @@ def customer(source):
     result = re.sub(r'const heroArt = .<svg.*?</svg>.;',
                     """const heroArt = document.querySelector('#initial .hero .wrap > svg').outerHTML;""", result, count=1, flags=re.S)
     # Keep customer errors, including FEE for old previews. Remove dashboard-only strings.
-    result = re.sub(r'^  (?:CLEANUP|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
+    result = re.sub(r'^  (?:PIN|FULL|CLEANUP|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result
@@ -59,7 +61,7 @@ def customer(source):
 
 def customer_shell(shell):
     # Preserve shared chat badges, empty states and the hidden sidebar.
-    for first, stop in [('/* visit booking */', '@media(prefers-color-scheme:dark)'), ('@media(min-width:900px){\n body.owner', '.badge{'),
+    for first, stop in [('.svchead{','.nextbox{'), ('/* visit booking */', '@media(prefers-color-scheme:dark)'), ('@media(min-width:900px){\n body.owner', '.badge{'),
                         ('.chead{', '#bnav button{position:relative}'), ('.chatwrap{', '@media(prefers-reduced-motion:reduce)'),
                         ('.kpis{', '.empty{'), ('.odet{', '/* chat */'),
                         ('/* owner settings */', '/* last dates */')]:
@@ -77,7 +79,8 @@ def fonts(shell, root, localized=False):
             if lang == 'devanagari':
                 url = f'{root}fonts/mukta-devanagari-400-hi.woff2'
                 chars = 'U+0900-097F,U+200C-200D,U+20B9,U+25CC'
-            css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:url('{url}') format('woff2');unicode-range:{chars}}}")
+            local = 'local("Nirmala UI"),local("Noto Sans Devanagari"),local("Kohinoor Devanagari"),' if localized and root == './' and lang == 'devanagari' else ''
+            css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:{local}url('{url}') format('woff2');unicode-range:{chars}}}")
     if localized:
         # A rupee sign or the language switch alone should not fetch the full Hindi font.
         css.append('html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,system-ui,"Noto Sans Devanagari",sans-serif}')

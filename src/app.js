@@ -129,6 +129,10 @@ function pageTiming() {
   // Only bounded counts cross the network. Repeated saves replace this visit.
   const language = ui.lang === 'hi' ? 1 : 0;
   let cached = false, acknowledged = false;
+  // Only the previous navigation is eligible for acknowledgement. Keep
+  // all calls made during this visit, even when a later one succeeds.
+  let calls = 0, sum = 0, max = 0, failures = 0;
+  let pairs = 0, processing = 0, outside = 0;
   const save = () => {
     const prior = acknowledged ? {} : report;
     const out = { ...prior, ...sample };
@@ -142,12 +146,18 @@ function pageTiming() {
       out.paintBins = bins;
     }
     out.ttfbMax = Math.max(prior.ttfbMax || prior.ttfb || 0, sample.ttfb || 0);
-    if ('catalogue' in sample) {
-      const n = Math.min(998, prior.catalogueCount || ('catalogue' in prior ? 1 : 0));
-      out.catalogueCount = n + 1;
-      out.catalogue = Math.round(((prior.catalogue || 0) * n + sample.catalogue) / (n + 1));
-      out.catalogueMax = Math.max(prior.catalogueMax || prior.catalogue || 0, sample.catalogue);
-      out.catalogueFailures = Math.min(999, (prior.catalogueFailures || 0) + sample.catalogueFailures);
+    if (calls) {
+      const n = prior.catalogueCount || ('catalogue' in prior ? 1 : 0);
+      out.catalogueCount = Math.min(999, n + calls);
+      out.catalogue = Math.round(((prior.catalogue || 0) * n + sum) / (n + calls));
+      out.catalogueMax = Math.max(prior.catalogueMax || prior.catalogue || 0, max);
+      out.catalogueFailures = Math.min(999, (prior.catalogueFailures || 0) + failures);
+    }
+    if (pairs) {
+      const n = prior.pairCount || ('processing' in prior && 'outside' in prior ? 1 : 0);
+      out.pairCount = Math.min(999,n + pairs);
+      out.processing = Math.round(((prior.processing || 0) * n + processing) / (n + pairs));
+      out.outside = Math.round(((prior.outside || 0) * n + outside) / (n + pairs));
     }
     try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
   };
@@ -162,7 +172,7 @@ function pageTiming() {
   try { previous = JSON.parse(localStorage.getItem(key)); } catch (e) {}
   // Do not forward arbitrary stored fields, even if the storage entry was modified.
   const report = {};
-  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside']) {
+  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
     const n = previous?.[k];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
   }
@@ -185,12 +195,12 @@ function pageTiming() {
     get report() { return !acknowledged && 'ttfb' in report ? report : undefined; },
     finish(start, ok, serverMs, recorded) {
       if (ok && recorded !== false) acknowledged = true;
-      record('catalogue', performance.now() - start);
-      if (ok && Number.isInteger(serverMs) && serverMs >= 0 && serverMs <= sample.catalogue) {
-        record('processing', serverMs);
-        record('outside', sample.catalogue - serverMs);
+      const ms = Math.min(60000, Math.max(0, Math.round(performance.now() - start)));
+      calls++; sum += ms; max = Math.max(max, ms);
+      if (!ok) failures++;
+      if (ok && Number.isInteger(serverMs) && serverMs >= 0 && serverMs <= ms) {
+        pairs++; processing += serverMs; outside += ms - serverMs;
       }
-      sample.catalogueFailures = ok ? 0 : 1;
       save();
     }
   };
@@ -275,11 +285,13 @@ let RM = '';     // its mobile
 let RK = '';     // its 6-digit access code
 let O = null;    // owner: list + cfg
 let OR = null;   // owner's open request
+let draftId = 0;
 let pinnedService = null;
 const serviceSchema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt])]);
 const reading = new Map();
 let trackingEpoch = 0;
 function clearDraft() {
+  draftId++;
   pending = {};
   pendFor = '';
   pinnedService = null;
@@ -404,7 +416,7 @@ function zipBlob(files) {
   return new Blob([...parts, ...cen, e], { type: 'application/zip' });
 }
 // @owner-end
-const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(trDoc(d.label) || d.name)}</span></button>`;
+
 
 /* ---------- icons and labels ---------- */
 const IC = {
@@ -543,30 +555,11 @@ function svcCards() {
   }
   return (q ? `<p class="small muted qcount">${list.length} ${L(list.length === 1 ? 'service found' : 'services found', 'सेवाएँ मिलीं')}</p>` : '') + list.map(s => `<button class="svc" data-act="svc" data-arg="${esc(s.id)}"><span class="sico">${ic(icOf(s))}</span><span class="sbody"><b>${esc(nm(s))}</b><small>${s.docs.filter(d => !d.opt).length} ${L('documents', 'दस्तावेज़')} · <span class="fee">${rupee(s.fee)}</span></small></span><span class="go">›</span></button>`).join('');
 }
-const docRows = (s, again) => s.docs.map((d, i) => {
-  const f = selectedDoc(i), img = f && /^data:image\//.test(f.data);
-  return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${f ? ic('check') : ''}</span>
-  <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
-  <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
-}).join('');
 function vService() {
-  const s = pinnedService; if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
-  const withdrawn = !P.services.some(x => x.id === s.id);
-  const need = s.docs.filter(d => !d.opt).length, ready = s.docs.filter((d, i) => !d.opt && pending[i]).length;
-  return `<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back', 'वापस')}</button>
-  <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p></div></div></div></section>
-  <section class="band"><div class="wrap narrow">
-  ${withdrawn ? `<p class="note bad" id="withdrawn" role="alert">${L('This service has closed. You cannot send this application.', 'यह सेवा बंद हो गई है। आवेदन नहीं भेज सकते।')}</p>` : ''}
-  <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
-  <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
-  <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
-  <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
-  <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
-  <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
-  <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
-  <p></p><button ${withdrawn ? 'disabled' : ''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
-  <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready', 'दस्तावेज़ तैयार')}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
+  return featureView('tracking', {service:true, pinnedService, pending, selectedDoc, isSig, icOf, ic, L, esc,
+    nm, rupee, P, ui, toast, vHome, CONSENT_UP});
 }
+const pad = canvas => views.tracking({canvas});
 const STEP_S = ['sent', 'received', 'preview', 'signed', 'paid', 'submitted', 'done'];
 function timeline(r) {
   const k = stepIdx(r);
@@ -581,10 +574,11 @@ function vTrack() {
   return `<div id="trackingPanel">${trackingBody()}</div>`;
 }
 function trackingBody() {
-  return featureView("tracking", { R, RK, P, svcById, L, esc, docRows, formTable, fileTile, CONSENT_SIGN,
+  return featureView("tracking", { R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, CONSENT_SIGN,
     ic, payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc });
 }
 function updateTracking() {
+  if (ui.view === 'service') return render();
   const panel = $('#trackingPanel');
   if (!panel || ui.view !== 'track' || !R) return;
   panel.innerHTML = trackingBody();
@@ -640,7 +634,7 @@ function anticipate(event) {
   if (['tid','tmob','tkey'].includes(el.id)) warmFeature('tracking');
   if (['cn','cm'].includes(el.id) || el.closest('[data-doc]')) warmFeature('files');
   if (el.closest('[data-act="visit"]')) warmFeature('booking');
-  if (el.closest('[data-act="track"]')) warmFeature('tracking');
+  if (el.closest('[data-act="track"],[data-act="svc"]')) warmFeature('tracking');
   if (el.closest('#sname,[data-act="sign"]')) warmFeature('payment');
 }
 for (const type of ['focusin','pointerdown']) document.addEventListener(type, anticipate);
@@ -692,7 +686,7 @@ function payCard(r) {
   return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof });
 }
 const voidNote = r => r.voided && r.voided.length ? `<div class="card"><h3>${L('Cancelled approvals', 'रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v => `<p class="small">${esc(v.code || '')} · ${esc(v.name || '')} · ${L('cancelled', 'रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>` : '';
-const ackText = a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`;
+
 // @owner-begin
 /* ---------- owner views ---------- */
 function vLogin() {
@@ -923,7 +917,11 @@ function render(restoreDraft = true) {
 // re-draw the page but keep what the person already typed or ticked (used after adding a photo or signature)
 function renderKeep() {
   const keep = {}; document.querySelectorAll('#app input[id], #app textarea[id], #app select[id]').forEach(i => { if (i.type !== 'file') keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
-  const y = window.scrollY; render();
+  const y = window.scrollY;
+  const ink = sigPad?.has() && $('#sig'), issue = $('#issueBox')?.hidden === false;
+  render();
+  if (ink && sigPad) sigPad.restore(ink);
+  if (issue && $('#issueBox')) $('#issueBox').hidden = false;
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
   window.scrollTo(0, y);
 }
@@ -982,18 +980,6 @@ const fromHash = async () => {
 if (HIST) window.addEventListener('popstate', () => { if (skipPop) { skipPop = false; return; } if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; return; } if (ui.role === 'customer') fromHash(); });
 // leaving the page while documents are chosen but not sent: ask first
 window.addEventListener('beforeunload', e => { if (ui.view === 'service' && Object.keys(pending).length) { e.preventDefault(); e.returnValue = ''; } });
-function pad(c) {
-  const x = c.getContext('2d'); let d = false, has = false;
-  const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
-  fit();
-  const p = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  c.addEventListener('pointerdown', e => { d = true; try { c.setPointerCapture(e.pointerId); } catch (_) {} const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); });
-  c.addEventListener('pointermove', e => { if (!d) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); has = true; });
-  const up = () => { d = false; }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-  // keep the saved image small: max 600px wide
-  const out = type => { const s = Math.min(1, 600 / c.width), o = document.createElement('canvas'); o.width = Math.round(c.width * s); o.height = Math.round(c.height * s); const y = o.getContext('2d'); y.fillStyle = '#fff'; y.fillRect(0, 0, o.width, o.height); y.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL(type, .9); };
-  return { clear: fit, has: () => has, img: () => out('image/png'), jpg: () => out('image/jpeg') };
-}
 function openModal(title, html) { if (HIST && ui.role === 'customer' && !$('#modal').classList.contains('on')) try { history.pushState({ m: 1 }, '', location.href); } catch (e) {} $('#modal [data-act="closeModal"]').textContent = L('Close', 'बंद करें'); $('#mt').textContent = title; $('#mb').innerHTML = html; $('#modal').classList.add('on'); }
 
 /* ---------- actions ---------- */
@@ -1027,14 +1013,19 @@ function recentCatalogue() {
     }
   } catch (e) {}
 }
-async function sharedCatalogue() {
+let publicFlight;
+function sharedCatalogue() {
+  if (!publicFlight) publicFlight = refreshCatalogue().finally(() => { publicFlight = null; });
+  return publicFlight;
+}
+async function refreshCatalogue() {
   const refresh = async () => {
     const result = await qcall('getPublic');
     if (validCatalogue(result)) cachePublic(JSON.stringify(result));
     return result;
   };
   const locks = navigator.locks;
-  if (!locks?.request) return refresh();
+  if (!locks?.request) return recentCatalogue() || refresh();
   let entered = false;
   const inside = async waited => {
     entered = true;
@@ -1327,7 +1318,7 @@ const A = {
     if (name === 'faq') updateFaq(); else if (name === 'chat') paintChat(); else if (name === 'payment') updatePayment(); else if (name === 'tracking') updateTracking(); else updateBooking();
   },
   reloadPage: () => location.reload(),
-  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else render(); },
+  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else if (ui.view === 'track') renderKeep(); else render(); },
   svc: a => { pinService(a); go('service', { svc: a }); },
   open: async a => { if (!views.tracking) trackingBody(); const [id, m, k] = a.split('|'); const epoch = ++trackingEpoch; try { const next = await call('getRequest', id, m, k || ''); if (epoch !== trackingEpoch) return; R = next; RM = m; RK = k || ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => {
@@ -1335,7 +1326,9 @@ const A = {
     try {
       const latest = await call('getRequest', open.id, RM, RK);
       if (R !== open || ui.view !== 'track') return false;
-      if (filingOnly(open, latest) || (uncertainChange === corrections && latest.rev === open.rev)) {
+      if (latest.rev < open.rev) return false;
+      if (filingOnly(open, latest) || JSON.stringify(open) === JSON.stringify(latest)) {
+        if (uncertainChange !== corrections) return true;
         toast(L('No change confirmed yet. Check again before resending.', 'अभी बदलाव की पुष्टि नहीं हुई। दोबारा भेजने से पहले फिर जाँचें।'));
         return false;
       }
@@ -1357,8 +1350,10 @@ const A = {
     }
     render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
   submitReq: async (a, b) => {
-    if (sending || filesBusy()) return;
+    if (sending) return toast(L('Still sending the previous application.', 'पिछला आवेदन भेज रहे हैं।'));
+    if (filesBusy()) return;
     if (!pinnedService || !P.services.some(x => x.id === pinnedService.id)) return toast(L(...ERR.SERVICE));
+    const current = draftId;
     const s = pinnedService, n = val('cn'), m = mob(val('cm'));
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
     if (s.docs.length > 20) return toast(L('Maximum 20 documents.', 'अधिकतम 20 दस्तावेज़।'));
@@ -1369,38 +1364,32 @@ const A = {
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
       const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), consentVersion: 'upload-1', schema: serviceSchema(s), docs, website: val('cweb') };
-      const { token, retry } = await submissionToken(payload);
-      payload.submission = token;
-      // Resolve a lost acknowledgement before uploading the same documents again.
-      const prior = retry && await call('createRequest', { ...payload, docs: [], receiptOnly: true });
-      // Resolve uncertain submissions first. Recheck before spending mobile data on staged uploads.
-      if (!prior && API && docs.reduce((n, d) => n + d.data.length, 0) > 1800000) {
-        const live = await call('getPublic');
-        if (!validCatalogue(live)) throw Error('NET');
-        const current = live.services.find(x => x.id === s.id);
-        if (!current || serviceSchema(current) !== payload.schema) {
-          const change = Error('SCHEMA');
-          change.catalogue = live;
-          throw change;
-        }
-      }
-      const result = prior || await sendApplication(payload);
+      const result = await views.tracking({submit: {payload, submissionToken, call, API, validCatalogue, serviceSchema,
+        sendApplication, active: () => draftId === current}});
       if (!result || !result.id || !result.key) throw new Error('UNCERTAIN');
       const { id, key, request } = result;
       // Older scripts return just the receipt. Keep it even if tracking is unavailable.
-      RM = m; RK = key;
       remember(request || { id, key, mobile: m, name: n, svcName: { en: s.en, hi: s.hi } });
       attempt = null;
       try { sessionStorage.removeItem(retryKey); } catch (e) {}
+      if (current !== draftId) {
+        sending = false;
+        toast(L('Earlier application saved. Check Your requests.', 'पिछला आवेदन सहेजा गया। आपके आवेदन देखें।'));
+        return;
+      }
+      RM = m; RK = key;
       pending = {}; pendFor = '';
       if (request) { R = request; keepCur(); go('track', {}, true); }
       else go('home', {}, true);
-      openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
+      views.tracking({receipt:{id,key,openModal},L,esc});
       sending = false;
     } catch (e) { sending = false;
+      if (current !== draftId) return toast(L('Earlier submission unconfirmed. Check before resending.', 'पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
       if (fail(e) === 'SCHEMA') {
         try {
-          P = e.catalogue || await call('getPublic'); cachePublic(JSON.stringify(P));
+          const updated = e.catalogue || await call('getPublic');
+          if (current !== draftId) return;
+          P = updated; cachePublic(JSON.stringify(P));
           const latest = P.services.find(x => x.id === s.id);
           if (!latest) { pendFor = ''; go('home'); toast(L(...ERR.SCHEMA)); return; }
           // Remap only unique, unchanged labels and require fresh consent.
@@ -1441,23 +1430,20 @@ const A = {
     catch (e) { customerError(e); } finally { if (b) b.disabled = false; } },
   viewProof: () => { if (payProof) showFile(payProof, L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')); },
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w, R.rev); showFile(f); } catch (e) { customerError(e); } },
-  drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
+  drawDoc: a => { mPad = views.tracking({draw:{a,openModal,$}, L, esc}); },
+  viewDoc: (a,t) => views.tracking({view:{a,t,openModal,showFile,$}, selectedDoc, L, esc}),
   clearDsig: () => mPad && mPad.clear(),
-  viewDoc: (a, t) => { const f = selectedDoc(a); if (!f) return; const row = t && t.closest('.docrow'), title = row ? row.querySelector('.n b').childNodes[0].textContent.trim() : f.name;
-    const tip = `<p class="note small">${L('Check that all text, photo and numbers are clear and easy to read. If it is blurry, dark or cut off, close this and tap Retake.', 'देखें कि सारा लिखा हुआ, फोटो और नंबर साफ़ पढ़ने में आ रहे हैं। अगर धुंधला, अंधेरा या कटा हुआ है तो बंद करके "फिर से" दबाएँ।')}</p>`;
-    if (/^data:image\//.test(f.data)) return openModal(title, `${tip}<img src="${esc(f.data)}" alt="">`);
-    showFile(f, title); $('#mb').insertAdjacentHTML('afterbegin', tip); },
   saveDsig: a => { if (!mPad || !mPad.has()) return toast(L('Please sign first', 'पहले साइन करें')); selectDoc(a, { name: 'signature-on-screen.jpg', type: 'image/jpeg', data: mPad.jpg() }); mPad = null; A.closeModal(); renderKeep(); },
   viewAck: async () => {
     const current = () => ui.role === 'owner' ? OR : R;
     const r = current(), view = ui.view;
     if (!r?.ack) return;
     try {
-      const html = await featureTask('approval', { shopMark, r, P, ui, L, esc, ackText, nm, rupee, fmt });
+      const html = await featureTask('approval', { shopMark, r, P, ui, L, esc, nm, rupee, fmt });
       if (r === current() && view === ui.view) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), html);
     } catch (e) { fail(e); }
   },
-  copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
+  copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(views.approval({r, L, fmt, rupee, copy:true})); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
 // @owner-begin
@@ -1494,9 +1480,9 @@ const A = {
         const operations = Object.entries(labels).map(([key,label]) => {
           const item = day.ops?.[key];
           if (!item?.[0]) return '';
-          const [count,total,max,errors,slow] = item;
+          const [count,,max,errors,slow,,,randomCount,randomSum] = item;
           return `<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
-            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥2s ${item[5] ?? "–"} · ≥4s ${item[6] ?? "–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
+            ${L('Random sample mean','यादृच्छिक नमूने का औसत')} (${randomCount || 0}) ${randomCount ? Math.round(randomSum/randomCount) + ' ms' : '–'} · ${L('Max','अधिकतम')} ${max} ms · ≥2s ${item[5] ?? "–"} · ≥4s ${item[6] ?? "–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
         }).join('');
         const pair = day.pair;
         const breakdown = pair?.[0] ? `<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
@@ -1763,7 +1749,6 @@ const CHAT_SAFE = ['Please do not send Aadhaar numbers, OTPs, passwords or docum
 
 /* Shop hours, always in Indian time (IST) whatever the visitor's phone clock zone */
 const DAYN = [['Sun', 'रवि'], ['Mon', 'सोम'], ['Tue', 'मंगल'], ['Wed', 'बुध'], ['Thu', 'गुरु'], ['Fri', 'शुक्र'], ['Sat', 'शनि']];
-const DAYF = [['Sunday', 'रविवार'], ['Monday', 'सोमवार'], ['Tuesday', 'मंगलवार'], ['Wednesday', 'बुधवार'], ['Thursday', 'गुरुवार'], ['Friday', 'शुक्रवार'], ['Saturday', 'शनिवार']];
 const hm = t => { let [h, m] = String(t || '0:0').split(':').map(Number); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return h + ':' + String(m).padStart(2, '0') + ' ' + ap; };
 const daysText = days => {   // [1,2,3,4,5,6] -> "Mon to Sat"
   const d = [...days].sort((a, b) => a - b), out = []; let i = 0;
@@ -1771,22 +1756,24 @@ const daysText = days => {   // [1,2,3,4,5,6] -> "Mon to Sat"
   return out.join(', ');
 };
 const hoursText = h => daysText(h.days) + ', ' + hm(h.open) + ' ' + L('to', 'से') + ' ' + hm(h.close);
-function shopState(h, now = Date.now()) {
-  if (!h || !h.on) return null;
-  const d = new Date(now + 330 * 60e3), day = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
-  const m = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), o = m(h.open), c = m(h.close);
-  if (h.days.includes(day) && min >= o && min < c) return { open: true };
-  for (let i = 0; i < 8; i++) { const dd = (day + i) % 7; if (h.days.includes(dd) && (i > 0 || min < o)) return { open: false, when: i === 0 ? L('today', 'आज') : i === 1 ? L('tomorrow', 'कल') : L(...DAYF[dd]), at: hm(h.open) }; }
-  return { open: false };
-}
-const closedNote = () => {
-  const h = P && P.shop.hours, st = shopState(h);
-  if (!st || st.open) return '';
-  const next = st.when ? L(`We open ${st.when} at ${st.at}.`, `दुकान ${st.when} ${st.at} बजे खुलेगी।`) : '';
-  return `<div class="cclosed" role="status"><b>${L('The shop is closed right now.', 'अभी दुकान बंद है।')}</b> ${esc(h.msg || L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।'))} ${next}</div>`;
-};
-
 function paintChat() {
+  // Redraws can happen during tracking polls. Keep unsent text in this
+  // window only, and never transfer a message to another conversation.
+  const drafts = ['chn','chm','chq','ctext'].map(id => $('#' + id)).filter(Boolean);
+  const active = document.activeElement;
+  drawChat();
+  for (const input of drafts) {
+    const next = $('#' + input.id);
+    if (!next || next === input) continue;
+    next.value = input.value;
+    if (input === active) {
+      next.focus({preventScroll:true});
+      next.setSelectionRange(input.selectionStart, input.selectionEnd);
+    }
+  }
+  acknowledgeChat();
+}
+function drawChat() {
   const box = $('#chat'); if (!box) return;
   if (ui.role !== 'customer' || !P) { box.innerHTML = ''; return; }
   if (!ui.chatOpen) {
@@ -1794,7 +1781,7 @@ function paintChat() {
     box.innerHTML = `<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us', 'हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us', 'हमसे चैट करें')}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     return;
   }
-  return featureView("chat", { shopMark, box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote, chatMsgs, hoursText, toBottom });
+  return featureView("chat", { shopMark, box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, hm, chatMsgs, hoursText, toBottom });
 }
 function chatMsgs() {
   if (!CHD) return `<p class="muted small">${L('Loading…', 'लोड हो रहा है…')}</p>`;
@@ -1803,12 +1790,27 @@ function chatMsgs() {
 }
 const paintChatMsgs = () => { const el = $('#cmsgs'); if (!el) return; const stick = nearBottom('#cmsgs-wrap'); el.innerHTML = chatMsgs(); if (stick) toBottom('#cmsgs-wrap'); };
 const chatLost = k => { if (k === 'CHAT') { CH = null; CHD = null; saveCH(); paintChat(); } };
+function acknowledgeChat() {
+  if (!chatBusy && CHD?.unread && ui.chatOpen && !document.hidden && $('#cmsgs'))
+    requestAnimationFrame(() => { if (ui.chatOpen && !document.hidden && $('#cmsgs')) pollVisitor(); });
+}
 async function pollVisitor() {
   if (!CH || chatBusy) return;
   chatBusy = true; chatAt = Date.now();
-  try { const was = CHD ? CHD.msgs.length + ':' + CHD.unread : ''; CHD = await call('chatGet', CH.id, CH.key); if (was !== CHD.msgs.length + ':' + CHD.unread) { if (ui.chatOpen) paintChatMsgs(); else paintChat(); setTitle(); } }
+  const session = CH, previous = CHD;
+  const seen = ui.chatOpen && !document.hidden && $('#cmsgs') && CHD?.unread ? CHD.cursor : null;
+  try {
+    const next = await qcall('chatGet', CH.id, CH.key, seen);
+    if (CH !== session || previous !== CHD) return;
+    CHD = next;
+    if (previous?.cursor !== next.cursor || previous?.unread !== next.unread ||
+        previous?.msgs.at(-1)?.t !== next.msgs.at(-1)?.t) {
+      if (ui.chatOpen) paintChatMsgs(); else paintChat();
+      setTitle();
+    }
+  }
   catch (e) { const m = String(e && e.message || e); if (/\bCHAT\b/.test(m)) chatLost('CHAT'); }
-  finally { chatBusy = false; }
+  finally { chatBusy = false; if (CHD !== previous && CHD?.cursor !== seen) acknowledgeChat(); }
 }
 
 // @owner-begin
@@ -1910,6 +1912,7 @@ setInterval(() => {
 }, 4e3);
 // coming back to the page (for example from WhatsApp): check at once
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
+  acknowledgeChat();
   if (ui.role === 'customer' && ui.view === 'track' && R && Date.now() - trackAt > 5e3) pollTrack();
 // @owner-begin
   if (ui.role === 'owner' && ui.pin && O && Date.now() - ownerChatAt > 5e3) pollOwner();
@@ -1924,7 +1927,7 @@ async function pollTrack() {
   if (trackBusy || sending || savingChange || !R) return; trackBusy = true; trackAt = Date.now();
   try {
     const open = R, id = R.id, n = await qcall('getRequest', id, RM, RK);
-    if (savingChange || R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
+    if (n.rev < open.rev || savingChange || R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
     if (filingOnly(open, n)) return;
     const signedAfterDisconnect = uncertainChange === corrections && n.rev > open.rev && n.sign && n.status !== 'preview';
     if ((!signedAfterDisconnect && sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup

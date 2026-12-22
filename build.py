@@ -6,7 +6,11 @@ shell,core,mock,app=r('src/shell.html'),r('src/core.js'),r('src/mock.js'),r('src
 import sys; sys.path.insert(0,os.path.join(d,'src')); import minify
 # smaller pages: comments and indentation are left out of the script and styles (the code itself is unchanged)
 import pages
-customer_app=minify.js(pages.views(r,pages.customer(app)))
+# Use a pinned optimizer for the largest inline script only.
+import subprocess
+customer_app=subprocess.run(['node',os.path.join(d,'src','compact.cjs')],
+    input=pages.views(r,pages.customer(app)),text=True,encoding='utf-8',
+    stdout=subprocess.PIPE,check=True).stdout
 owner_app=minify.js(pages.views(r,app))
 embedded_app=minify.js(pages.views(r,app,embedded=True))
 compact_styles=lambda shell:re.sub(r'(<style>)([\s\S]*?)(</style>)',lambda m:m.group(1)+'\n'+minify.css(m.group(2))+m.group(3),shell)

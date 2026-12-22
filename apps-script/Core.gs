@@ -120,11 +120,18 @@ function makeCore(db) {
   const revision = r => r.rev || 0;
   const check = (r, rev) => { if (rev !== revision(r) || r.cleanup) E('STATE'); };
   const bump = r => { r.rev = revision(r) + 1; };
-  const mut = (id, rev, fn) => tx(() => {
+  const mut = (id, rev, fn, privateEdit = false) => tx(() => {
     const r = db.get(id) || E('NOTFOUND');
     check(r, rev);
+    const contentRev = r.contentRev == null ? revision(r) : r.contentRev;
+    const oldStatus = r.status;
     const out = fn(r);
-    bump(r); delete r.contentRev; r.updated = db.now(); delete r.reviewChoice; db.put(r);
+    bump(r);
+    // A private save must not invalidate correction uploads. Withdrawing
+    // a live preview still requires fresh review and consent.
+    if (privateEdit && oldStatus === r.status) r.contentRev = contentRev;
+    else delete r.contentRev;
+    r.updated = db.now(); delete r.reviewChoice; db.put(r);
     return out;
   });
   // A confirmed amount belongs to the payment, even when the quote changes later.
@@ -219,14 +226,14 @@ function makeCore(db) {
     if (db.bump) db.bump(k); E('CHAT');
     return c;
   };
-  const forVisitor = c => ({ id: c.id, name: c.name, msgs: c.msgs.map(m => ({ t: m.t, by: m.by, text: m.text })), unread: c.unreadV || 0 });
+  const forVisitor = c => ({ cursor: c.ownerSeq || 0, id: c.id, name: c.name, msgs: c.msgs.map(m => ({ t: m.t, by: m.by, text: m.text })), unread: c.unreadV || 0 });
   const chatSum = c => { const m = c.msgs[c.msgs.length - 1] || {}; return { id: c.id, name: c.name, mobile: c.mobile, created: c.created, last: c.last, lastText: T(m.text, 80), lastBy: m.by || '', unread: c.unreadO || 0, count: c.msgs.length }; };
   const chatMut = (id, fn) => tx(() => { const c = db.chatGet(id) || E('CHAT'); const out = fn(c); db.chatPut(c); return out; });
   const addMsg = (c, by, text) => {
     c.msgs.push({ t: db.now(), by, text });
     if (c.msgs.length > CHAT_MAX_MSGS) c.msgs = c.msgs.slice(-CHAT_MAX_MSGS);
     c.last = db.now();
-    if (by === 'v') c.unreadO = (c.unreadO || 0) + 1; else c.unreadV = (c.unreadV || 0) + 1;
+    if (by === 'v') c.unreadO = (c.unreadO || 0) + 1; else { c.unreadV = (c.unreadV || 0) + 1; c.ownerSeq = (c.ownerSeq || 0) + 1; }
   };
   const chatText = t => { t = T(t, CHAT_TEXT); return t || E('MSG'); };
   /* Email alert to the shop's Google account for a new chat message: at most one email per chat every 30 minutes,
@@ -616,10 +623,14 @@ function makeCore(db) {
       chatMail(c, text, true); pushOwner('💬 New chat from ' + one(c.name).slice(0, 40), (c.mobile ? c.mobile + ': ' : '') + one(text).slice(0, 120), 'chat-' + c.id);
       return { id: c.id, key: c.key, chat: forVisitor(c) };
     },
-    chatGet(id, key) {
+    chatGet(id, key, seen) {
       const c = chatOf(id, key);
-      if (c.unreadV) chatMut(c.id, x => { x.unreadV = 0; });   // write only when there is something new
-      return forVisitor(c);
+      if (!c.unreadV || seen !== (c.ownerSeq || 0)) return forVisitor(c);
+      return forVisitor(chatMut(c.id, x => {
+        // A reply arriving between display and acknowledgement is still unread.
+        if ((x.ownerSeq || 0) === seen) x.unreadV = 0;
+        return x;
+      }));
     },
     chatSend(id, key, text) {
       const c0 = chatOf(id, key), t = chatText(text);
@@ -627,7 +638,7 @@ function makeCore(db) {
       const c = chatMut(c0.id, c => {
         // at most 8 messages a minute from one visitor
         if (c.msgs.filter(m => m.by === 'v' && m.t > db.now() - 60e3).length >= 8) E('SLOW');
-        addMsg(c, 'v', t); c.unreadV = 0;
+        addMsg(c, 'v', t);
         if (!c.mailAt || db.now() - c.mailAt >= MAIL_GAP) { c.mailAt = db.now(); mail = true; }
         return c;
       });
@@ -820,7 +831,7 @@ function makeCore(db) {
             default: E('ACTION');
           }
           return r;
-        });
+        }, a === 'draft' || a === 'previewFile');
         drop(replaced);
         au(a + ' ' + r.id); return forOwner(r);
       } catch (e) { if (file) discardUncommitted(id, [file]); throw e; }

@@ -1,0 +1,18 @@
+export default function approval({ shopMark = () => '<span class="logo">S</span>',  r, P, ui, L, esc, ackText: previousText, copy, nm, rupee, fmt }) {
+  if (r.purged) return `<section class="card"><h3>${L('Historical approval','पुरानी स्वीकृति')} · ${esc(r.id)}</h3>
+    <p>${esc(r.ack.signName)} · ${esc(fmt(r.ack.at))}</p>
+    <p>${r.ackOk ? L('Verified before cleanup.','सफ़ाई से पहले सत्यापन हुआ था।') : L('Verification was unavailable or failed before cleanup.','सफ़ाई से पहले सत्यापन उपलब्ध नहीं था या असफल रहा।')}</p>
+    <p>${L('The original form details and signature image were deleted after completion. This is a summary only.', 'काम पूरा होने के बाद मूल फॉर्म की जानकारी और हस्ताक्षर की तस्वीर हटा दी गई। यह केवल सारांश है।')}</p></section>`;
+  const ackText = previousText || (a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`);
+  if (copy) return ackText(r.ack);
+  const a = r.ack, toNum = ui.role === 'owner' ? a.mobile : ((P.shop.phone || '').replace(/\D/g, '').slice(-10));
+  const wa = `https://wa.me/${toNum ? '91' + encodeURIComponent(toNum) : ''}?text=${encodeURIComponent(ackText(a))}`;
+  return `<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
+  <div class="row sp"><div class="row" style="flex:1 1 220px;flex-wrap:nowrap">${shopMark({ name: a.shop })}<div><b style="font-size:20px">${esc(a.shop)}</b><div class="muted small">${L('Customer approval of filled form', 'भरे हुए फॉर्म की ग्राहक स्वीकृति')}</div></div></div><div class="big" style="font-size:28px">${esc(a.id)}</div></div>
+  <h3 style="margin-top:14px">${esc(nm(a.svcName))}</h3><table class="kv"><tbody><tr><td>${L('Customer', 'ग्राहक')}</td><td><b>${esc(a.name)}</b> · ${esc(a.mobile)}</td></tr>${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}<tr><td>${L('Amount', 'राशि')}</td><td><b>${rupee(a.fee)}</b></td></tr>${a.preview ? `<tr><td>${L('Preview file', 'प्रीव्यू फ़ाइल')}</td><td>${esc(a.preview)}</td></tr>` : ''}</tbody></table>
+  <p class="small" style="margin-top:12px">“${esc(a.consent)}”</p>
+  ${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="small"><b>${esc(a.signName)}</b> · ${esc(fmt(a.at))}</p>
+  <div class="note"><span class="muted small">${L('Verification code', 'सत्यापन कोड')}</span><div style="font-size:24px;font-weight:800;letter-spacing:.04em">${esc(a.code)}</div><div class="small">${r.ackOk ? '✓ ' + L('Matches the current record. Nothing changed after signing.', 'मौजूदा रिकॉर्ड से मेल खाता है। साइन के बाद कुछ नहीं बदला।') : '⚠ ' + L('The record changed after signing.', 'साइन के बाद रिकॉर्ड बदला गया।')}</div></div>
+  <p class="muted small">${L('Both customer and shop keep this copy. If anything on the form is changed later, the code will not match and the customer must sign again.', 'यह कॉपी ग्राहक और दुकान दोनों के पास रहती है। फॉर्म में बाद में कुछ भी बदला गया तो कोड मेल नहीं खाएगा और ग्राहक को दोबारा साइन करना होगा।')}</p>
+  <div class="row"><a class="btn pri" href="${esc(wa)}" target="_blank" rel="noopener">${ui.role === 'owner' ? L('Send copy on WhatsApp', 'WhatsApp पर कॉपी भेजें') : L('Save copy on WhatsApp', 'WhatsApp पर कॉपी रखें')}</a><button data-act="copyAck">${L('Copy text', 'टेक्स्ट कॉपी करें')}</button></div></div>`;
+}

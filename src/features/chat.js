@@ -1,4 +1,19 @@
-export default function chat({ shopMark = () => '<span class="logo">S</span>',  box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote, chatMsgs, hoursText, toBottom }) {
+export default function chat({ shopMark = () => '<span class="logo">S</span>',  box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote: previousNote, hm, chatMsgs, hoursText, toBottom }) {
+  const DAYF = [['Sunday', 'रविवार'], ['Monday', 'सोमवार'], ['Tuesday', 'मंगलवार'], ['Wednesday', 'बुधवार'], ['Thursday', 'गुरुवार'], ['Friday', 'शुक्रवार'], ['Saturday', 'शनिवार']];
+  function shopState(h, now = Date.now()) {
+    if (!h || !h.on) return null;
+    const d = new Date(now + 330 * 60e3), day = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const m = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)), o = m(h.open), c = m(h.close);
+    if (h.days.includes(day) && min >= o && min < c) return { open: true };
+    for (let i = 0; i < 8; i++) { const dd = (day + i) % 7; if (h.days.includes(dd) && (i > 0 || min < o)) return { open: false, when: i === 0 ? L('today', 'आज') : i === 1 ? L('tomorrow', 'कल') : L(...DAYF[dd]), at: hm(h.open) }; }
+    return { open: false };
+  }
+  const closedNote = previousNote || (() => {
+    const h = P && P.shop.hours, st = shopState(h);
+    if (!st || st.open) return '';
+    const next = st.when ? L(`We open ${st.when} at ${st.at}.`, `दुकान ${st.when} ${st.at} बजे खुलेगी।`) : '';
+    return `<div class="cclosed" role="status"><b>${L('The shop is closed right now.', 'अभी दुकान बंद है।')}</b> ${esc(h.msg || L('You can still leave a message. The owner will reply after the shop opens.', 'आप संदेश छोड़ सकते हैं। दुकान खुलने के बाद संचालक जवाब देंगे।'))} ${next}</div>`;
+  });
   const head = `<div class="chead">${shopMark(P.shop)}<div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
   if (!CH) {
     const me = ui.mine[0] || {};

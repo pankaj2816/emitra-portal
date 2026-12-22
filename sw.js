@@ -1,6 +1,6 @@
 // Only normal returns to the exact public homepage can skip revalidation.
 // A worker restart, manual reload, query, owner page or new build still checks the network.
-const C = 'emitra-v20';
+const C = 'emitra-v21';
 const HOME_TTL = 120000;
 let homeFreshUntil = 0;
 self.addEventListener('install', e => {
@@ -72,6 +72,22 @@ self.addEventListener('push', event => event.waitUntil(showPush()));
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  // Content-addressed, same-origin modules are immutable. A retry with
+  // a different query still takes the normal network route.
+  const url = new URL(r.url);
+  const module = /^\/src\/features\/([a-f0-9]{12})\/[a-z]+\.js$/.exec(url.pathname);
+  if (module && url.search === '?v=' + module[1] && r.cache === 'default' && r.mode !== 'navigate') {
+    e.respondWith((async () => {
+      const cache = await caches.open(C).catch(() => null);
+      const saved = cache && await cache.match(r).catch(() => null);
+      if (saved) return saved;
+      const response = await fetch(r);
+      if (cache && response.ok && !response.redirected && /javascript/i.test(response.headers.get('content-type') || ''))
+        await cache.put(r, response.clone()).catch(() => {});
+      return response;
+    })());
+    return;
+  }
   const home = r.mode === 'navigate' && r.url === location.origin + '/';
   if (home && r.cache === 'default' && Date.now() < homeFreshUntil) {
     e.respondWith(caches.open(C).then(cache => cache.match(r)).catch(() => null)

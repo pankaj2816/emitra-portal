@@ -45,6 +45,7 @@ try {
       }
       if (fn === 'createRequest') {
         submissions.push(a[0].submission);
+        if (mode === 'delayed') await new Promise(resolve=>{release=resolve});
         if (mode === 'retry') assert.ok(a[0].receiptOnly);
         if (mode === 'lost') { mode = 'retry'; return route.abort(); }
         if (mode === 'legacy') delete result.v.request;
@@ -95,6 +96,21 @@ try {
   assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[1].id);
   console.log('PASS intentional new submission and legacy receipt');
   await page.goto('about:blank');
+  mode='delayed';
+  await fill();
+  for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
+  assert.ok(release);
+  await page.locator('#app [data-act=home]').first().click();
+  await page.locator('#sgrid [data-arg=aadhaar]').first().click();
+  await page.fill('#cn','Second draft');
+  release();
+  release=undefined;
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.match(/Earlier application saved|पिछला आवेदन सहेजा/));
+  assert.equal(await page.inputValue('#cn'),'Second draft');
+  assert.equal(await page.locator('#modal.on').count(),0);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).mine[0].id),db.all()[2].id);
+  console.log('PASS earlier reply saves its receipt without overwriting the next draft');
+  await page.goto('about:blank');
   await page.goto('https://portal.test/');
   await page.locator('[data-act="visit"]:visible').first().click();
   await page.locator('[data-act="vtime"]:enabled').first().click();
@@ -134,6 +150,7 @@ try {
     });
     await page.locator('.dpdf').nth(i).waitFor();
   }
+  const beforeSchema = db.all().length;
   await page.fill('#cn', 'Schema Test');
   await page.fill('#cm', '9000000002');
   await page.check('#cok');
@@ -144,7 +161,7 @@ try {
   assert.match(await page.locator('.docrow').first().innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
   await submit.click();
   await page.waitForFunction(() => !document.querySelector('#cok')?.checked);
-  assert.equal(db.all().length, 2);
+  assert.equal(db.all().length, beforeSchema);
   assert.match(await page.locator('.docrow').nth(1).innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
   assert.equal(await page.inputValue('#cn'), 'Schema Test');
   console.log('PASS cache hit and expiry, delayed reorder, pinned files, fresh consent required');

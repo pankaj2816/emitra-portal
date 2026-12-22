@@ -1,4 +1,10 @@
-export default function approval({ shopMark = () => '<span class="logo">S</span>',  r, P, ui, L, esc, ackText, nm, rupee, fmt }) {
+export default function approval({ shopMark = () => '<span class="logo">S</span>',  r, P, ui, L, esc, ackText: previousText, copy, nm, rupee, fmt }) {
+  if (r.purged) return `<section class="card"><h3>${L('Historical approval','पुरानी स्वीकृति')} · ${esc(r.id)}</h3>
+    <p>${esc(r.ack.signName)} · ${esc(fmt(r.ack.at))}</p>
+    <p>${r.ackOk ? L('Verified before cleanup.','सफ़ाई से पहले सत्यापन हुआ था।') : L('Verification was unavailable or failed before cleanup.','सफ़ाई से पहले सत्यापन उपलब्ध नहीं था या असफल रहा।')}</p>
+    <p>${L('The original form details and signature image were deleted after completion. This is a summary only.', 'काम पूरा होने के बाद मूल फॉर्म की जानकारी और हस्ताक्षर की तस्वीर हटा दी गई। यह केवल सारांश है।')}</p></section>`;
+  const ackText = previousText || (a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`);
+  if (copy) return ackText(r.ack);
   const a = r.ack, toNum = ui.role === 'owner' ? a.mobile : ((P.shop.phone || '').replace(/\D/g, '').slice(-10));
   const wa = `https://wa.me/${toNum ? '91' + encodeURIComponent(toNum) : ''}?text=${encodeURIComponent(ackText(a))}`;
   return `<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">

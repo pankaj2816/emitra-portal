@@ -105,7 +105,7 @@ async function tab(locale = 'en-US') {
     if (fn === lostChange) {
       lostChange = null;
       const status = {custPaid:'paid',custSign:'signed',custResend:'new',custIssue:'review'}[fn];
-      recovered.set(a[0], {...reply.getRequest,...reply[fn],id:a[0],rev:2,status});
+      recovered.set(a[0], {...reply.getRequest,...reply[fn],id:a[0],rev:fn==='custResend'?3:2,status});
       return route.abort();
     }
     if (fn === 'getRequest' && recovered.has(a[0])) {
@@ -143,7 +143,7 @@ try {
   assert.ok(!requests.some(p => p.includes('mukta-devanagari-')));
   await page.locator('[data-act="lang"]:visible').first().click();
   await page.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));
-  assert.ok(requests.some(p => p.includes('mukta-devanagari-400')));
+  assert.ok(await page.evaluate(()=>document.fonts.check('400 16px MuktaHindi','सरकारी')));
   await page.locator('[data-act="lang"]:visible').first().click();
   await page.click('#chatfab');
   await page.click('[data-act="retryView"]');
@@ -177,7 +177,7 @@ try {
   await blocked.locator('[data-act=lang]:visible').first().click();
   assert.match(await blocked.innerText('.hero h1'),/सरकारी/);
   await blocked.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));
-  assert.ok(requests.some(p => p.includes('mukta-devanagari-400')));
+  assert.ok(await blocked.evaluate(()=>document.fonts.check('400 16px MuktaHindi','सरकारी')));
   assert.equal(requests.some(p=>p.includes('mukta-devanagari-600')),false);
   assert.equal(await blocked.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await blocked.locator('#sgrid button').first().click();
@@ -251,7 +251,8 @@ try {
   assert.equal(await indian.getAttribute('html','lang'),'hi');
   assert.equal(await indian.locator('link[rel=preload][as=font]').count(),0);
   await indian.evaluate(()=>document.fonts.ready);
-  assert.ok(hindiRequests.some(url=>url.includes('devanagari')));
+  assert.ok(await indian.evaluate(()=>document.fonts.check('400 16px MuktaHindi','सेवा')));
+  assert.ok(hindiRequests.length <= 1);
   assert.ok(!hindiRequests.some(url=>url.includes('latin')),hindiRequests.join(','));
   await indian.close();
   console.log('PASS default English and explicit Hindi preference on reload');
@@ -373,6 +374,14 @@ try {
   assert.equal(await test.inputValue('#utr'),'123456789012');
   await test.setInputFiles('#payf',pdf('first.pdf'));
   await test.waitForSelector('.payproof .dpdf');
+  await test.click('[data-act=refresh]');
+  await test.waitForSelector('#busy.on',{state:'hidden'});
+  assert.equal(await test.inputValue('#utr'),'123456789012');
+  for(let i=0;i<2;i++) {
+    await test.locator('[data-act=lang]:visible').first().click();
+    assert.equal(await test.inputValue('#utr'),'123456789012');
+    assert.equal(await test.locator('.payproof .dpdf').count(),1);
+  }
   lostChange='filing';
   await test.click('[data-act=paid]');
   await test.waitForFunction(()=>document.querySelector('#toast').textContent.includes('unconfirmed'));
@@ -421,6 +430,12 @@ try {
   const rect = await test.locator('#sig').boundingBox();
   await test.mouse.move(rect.x+20,rect.y+20);
   await test.mouse.down(); await test.mouse.move(rect.x+60,rect.y+40); await test.mouse.up();
+  for(let i=0;i<2;i++) {
+    await test.locator('[data-act=lang]:visible').first().click();
+    assert.equal(await test.inputValue('#sname'),'Test');
+    assert.ok(await test.isChecked('#sok'));
+    assert.ok(await test.evaluate(()=>{const c=document.querySelector('#sig');return c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(n=>n<150)}));
+  }
   lostChange='custSign';
   await test.click('[data-act=sign]');
   await test.waitForSelector('#sig',{state:'detached'});
@@ -438,11 +453,25 @@ try {
   assert.equal(await test.locator('.docrow.done').count(),0);
   await test.locator('input[data-doc="1"]').last().setInputFiles(pdf('correct.pdf'));
   await test.waitForSelector('.docrow.done');
+  await test.click('#chatfab');
+  await test.fill('#chq','draft text');
+  await test.locator('#chq').evaluate(el=>el.setSelectionRange(2,5));
+  await test.evaluate(()=>document.querySelector('header [data-act=lang]').click());
+  assert.equal(await test.inputValue('#chq'),'draft text');
+  assert.equal(await test.evaluate(()=>document.activeElement.id),'chq');
+  assert.equal(await test.evaluate(()=>document.activeElement.selectionEnd),5);
+  await test.click('[data-act=chatClose]');
+  await test.locator('[data-act=lang]:visible').first().click();
+  recovered.set('MC-1003',{id:'MC-1003',mobile:'9000000001',name:'Sample',created:1,svc:'pan',svcName:{en:'PAN'},status:'correction',paymentUpi:'example@upi',fee:50,docs:[],rev:2,contentRev:1,svcDocs:[{en:'ID'},{en:'Passport photo'}]});
+  await test.click('[data-act=refresh]');
+  await test.waitForSelector('#busy.on',{state:'hidden'});
+  assert.equal(await test.locator('.docrow.done').count(),1);
   lostChange='custResend';
   const resends=writes.length;
   await test.click('[data-act="resend"]');
   await test.waitForSelector('[data-act="resend"]',{state:'detached'});
   assert.equal(writes.length,resends+1);
+  assert.equal(writes.at(-1).a.at(-1),2);
   assert.equal(lostChange,null);
   recovered.delete('MC-1003');
   console.log('PASS lost signing, payment and resend replies with read-only recovery');

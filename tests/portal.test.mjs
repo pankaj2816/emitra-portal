@@ -1524,7 +1524,7 @@ test('every selected sample survives eviction, separates operations and exposes 
   assert.equal(writes,7);assert.equal(reads,1);
   const row=JSON.parse(JSON.stringify(readDays(store,now)[0]));
   assert.deepEqual(row.pair,[1,100,1500]);
-  assert.deepEqual(row.ops.payment,[1,6500,6500,1,1,1,1]);
+  assert.deepEqual(row.ops.payment,[1,6500,6500,1,1,1,1,1,6500]);
   assert.equal(row.ops.uploads[0],2);
   for(const key of ['catalogue','tracking','signing','booking'])assert.equal(row.ops[key][0],1);
   assert.doesNotMatch(cached,/privateMobile|snapshotValue|fake/);
@@ -1543,6 +1543,11 @@ test('every selected sample survives eviction, separates operations and exposes 
   ctx.run_=()=>{throw Error('STATE')};
   send('custPaid');
   assert.equal(writes,14);
+  const final=JSON.parse(persisted)[0];
+  assert.equal(final.ops.payment[0],4);
+  assert.equal(final.ops.payment[7],3);
+  assert.equal(final.ops.payment[8],19500);
+  assert.equal(final.ops.payment[3],4);
 });
 
 test('queued tab waits for delayed catalogue visibility and never extends another tab’s timestamp',async()=>{
@@ -1564,7 +1569,7 @@ test('queued tab waits for delayed catalogue visibility and never extends anothe
   values.set('ts',String(Date.now()-310000));await get();assert.equal(calls,1);
 });
 
-test('filing transitions retain content revision, draft edits invalidate it',()=>{
+test('filing and private drafts preserve content revision until the preview is published',()=>{
   const {api}=setup(), {id,key}=api.createRequest(payload()), token=api.ownerLogin('123456');
   const read=()=>api.getRequest(id,payload().mobile,key);
   const open=read();
@@ -1577,6 +1582,8 @@ test('filing transitions retain content revision, draft edits invalidate it',()=
   }
   assert.equal(update(open,{...open,rev:open.rev+1,paymentUpi:'changed'}),false);
   api.ownerAct(token,id,'draft',{rev:open.rev,fee:20});
+  assert.equal(update(open,read()),true);
+  api.ownerAct(token,id,'preview',{rev:open.rev,fee:20});
   assert.equal(update(open,read()),false);
 });
 
@@ -1604,4 +1611,99 @@ test('versioned modules, deferred booking styles and demand-only worker assets',
     if(name==='chat')assert.match(text,/chead\{/);
   }
   assert.doesNotMatch(read('sw.js').split("self.addEventListener('activate'")[0],/brand\/|icon-192/);
+});
+
+test('private corrections advance only the write revision, including draft preview files',()=>{
+  const w=workflow();
+  w.act('fix',{msg:'replace page'});
+  const before=w.read();
+  for(const action of ['draft','previewFile']){
+    w.act(action,{fee:30,file:file('Preview')});
+    const next=w.read();
+    assert.ok(next.rev>before.rev);
+    assert.deepEqual({...next,rev:before.rev},{...before});
+  }
+  w.act('preview',{fee:30});
+  assert.notEqual(w.read().contentRev,before.contentRev);
+});
+
+test('background and stale acknowledgements never mark newer replies read',()=>{
+  const {api}=setup(), token=api.ownerLogin('123456');
+  const {id,key}=api.chatStart({name:'Test',text:'Hi'});
+  api.ownerChatSend(token,id,'One');
+  const first=api.chatGet(id,key);
+  assert.equal(first.unread,1);
+  assert.equal(api.chatGet(id,key,null).unread,1);
+  api.ownerChatSend(token,id,'Two');
+  const next=api.chatGet(id,key,first.cursor);
+  assert.equal(next.unread,2);
+  assert.equal(api.ownerChat(token,id).seenByVisitor,false);
+  assert.equal(api.chatGet(id,key,next.cursor).unread,0);
+  assert.equal(api.ownerChat(token,id).seenByVisitor,true);
+});
+
+test('purged approval is a historical summary in both languages',async()=>{
+  const approval=(await import('../src/features/approval.js')).default;
+  const w=workflow();
+  w.act('preview',{fee:50,form:{Name:'Test'}});w.sign();w.act('cash');w.act('submitted');w.act('done');
+  const row=w.db.get(w.id);row.doneAt-=31*864e5;w.db.put(row);w.api.purgeOld();
+  const r=w.read();
+  assert.ok(r.purged && r.ackOk);
+  for(const lang of [0,1]){
+    const html=approval({r,L:(...a)=>a[lang],esc:String,fmt:String});
+    assert.match(html,lang?/सफ़ाई से पहले/:/Verified before cleanup/);
+    assert.doesNotMatch(html,/Nothing changed|copyAck|wa\.me|<img/);
+  }
+});
+
+test('a successful retry retains earlier failure, maximum and paired durations across repeated saves',()=>{
+  let now=4000,stored,hide;
+  const context={API:'local',navigator:{},ui:{lang:'en'},window:{performance:{},addEventListener:(k,cb)=>hide=cb},
+    location:{hash:''},setTimeout(){},performance:{now:()=>now,getEntriesByType:()=>[{responseStart:50,requestStart:40}]},
+    localStorage:{getItem:()=>null,setItem:(k,v)=>stored=JSON.parse(v)}};
+  const timing=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',context);
+  timing.finish(0,false);now=4300;timing.finish(4000,true,50,false);now=4800;timing.finish(4300,true,150,true);
+  hide();hide();
+  assert.equal(stored.catalogueFailures,1);assert.equal(stored.catalogueCount,3);
+  assert.equal(stored.catalogueMax,4000);assert.equal(stored.catalogue,1600);
+  assert.equal(stored.pairCount,2);assert.equal(stored.processing,100);assert.equal(stored.outside,300);
+  assert.equal(stored.navigationCount,1);
+});
+
+test('concurrent catalogue readers without Web Locks share a request and reuse a fresh result',async()=>{
+  let cached, calls=0;
+  const get=vm.runInNewContext(section('function recentCatalogue()', 'function cachePublic(')+'\nsharedCatalogue',{
+    PKEY:'data',PTIME:'at',navigator:{},validCatalogue:x=>!!x,
+    localStorage:{getItem:k=>k==='at'&&cached?Date.now():cached},
+    qcall:async()=>({value:++calls}),cachePublic:value=>cached=value
+  });
+  const [a,b]=await Promise.all([get(),get()]);
+  assert.equal(a,b);assert.equal((await get()).value,1);assert.equal(calls,1);
+});
+
+test('only exact immutable feature URLs bypass the network and reloads bypass that shortcut',async()=>{
+  let listener,calls=0;
+  const entries=new Map();
+  vm.runInNewContext(read('sw.js'),{self:{addEventListener:(key,f)=>{if(key==='fetch')listener=f;}},
+    location:{origin:'https://portal.test'},URL,Response,setTimeout,clearTimeout,
+    caches:{open:async()=>({put:async(r,res)=>entries.set(r.url,res),match:async r=>entries.get(r.url)?.clone()})},
+    fetch:async()=>new Response(String(++calls),{headers:{'content-type':'text/javascript'}})});
+  const get=async(search='',cache='default')=>{
+    let result,wait;
+    listener({request:{url:'https://portal.test/src/features/123456789abc/chat.js?v=123456789abc'+search,method:'GET',cache},
+      respondWith:p=>result=p,waitUntil:p=>wait=p});
+    await wait;return (await result).text();
+  };
+  assert.equal(await get(),'1');assert.equal(await get(),'1');
+  assert.equal(await get('&retry=1'),'2');assert.equal(await get('','reload'),'3');
+});
+
+test('public homepage fits compressed budgets and keeps form code off the initial path',async()=>{
+  const {gzipSync}=await import('node:zlib');
+  const page=read('index.html');
+  assert.ok(gzipSync(page).length<40000);
+  assert.ok(Buffer.byteLength(page)<125000);
+  assert.doesNotMatch(page,/Signature-on-screen|Sign the way you sign on paper|Maximum 20 documents allowed|\.docrow\{/);
+  assert.match(page,/local\("Nirmala UI"\)/);
+  assert.ok(readFileSync('fonts/mukta-devanagari-400-hi.woff2').length<58000);
 });

@@ -225,9 +225,11 @@ function doPost(e) {
   const priority = elapsed >= 2000 || !!(out && out.e);
   if (measure) out.recorded = false;
   const delayedReport = browserTiming && (browserTiming.catalogueMax >= 2000 || browserTiming.catalogueFailures > 0);
-  if (operation && (priority || delayedReport || Math.random() < 0.2)) try {
-    const recorded = logWebTiming_(browserTiming, stats && !(out && out.e) ? stats : null,
-      {name:operation, ms:elapsed, failed:!!(out && out.e)});
+  // Draw independently of latency so priority events cannot bias the mean.
+  const randomSample = !!operation && Math.random() < 0.2;
+  if (operation && (priority || delayedReport || randomSample)) try {
+    const recorded = logWebTiming_(browserTiming, randomSample && stats && !(out && out.e) ? stats : null,
+      {name:operation, randomSample, ms:elapsed, failed:!!(out && out.e)});
     if (measure) out.recorded = !!recorded;
     if (priority && !recorded) console.log('Unstored operation', operation, elapsed, !!out.e);
   } catch (ignored) {}
@@ -655,7 +657,7 @@ function logWebTiming_(sample, stats, op) {
   const started = Date.now();
   if (!sample || typeof sample !== 'object') sample = {};
   const timing = {};
-  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside']) {
+  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
     const n = sample[field];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) : Math.round(n / 100) * 100;
   }
@@ -722,13 +724,16 @@ function recordSpeed_(sample, stats, started, op) {
       const ops = row.ops || (row.ops = {});
       const item = ops[op.name] || (ops[op.name] = [0,0,0,0,0]);
       for (const [slot,limit] of [[5,2000],[6,4000]]) item[slot] = (item[slot] || 0) + Number(op.ms >= limit);
+      item[7] = (item[7] || 0) + Number(!!op.randomSample);
+      item[8] = (item[8] || 0) + (op.randomSample ? op.ms : 0);
       item[0]++; item[1] += op.ms; item[2] = Math.max(item[2], op.ms);
       if (op.failed) item[3]++;
       if (op.ms >= 6000) item[4]++;
     }
     if (Number.isFinite(sample.processing) && Number.isFinite(sample.outside)) {
       const pair = row.pair || (row.pair = [0,0,0]);
-      pair[0]++; pair[1] += sample.processing; pair[2] += sample.outside;
+      const count = sample.pairCount || 1;
+      pair[0] += count; pair[1] += sample.processing * count; pair[2] += sample.outside * count;
     }
     // Persist each selected sample before acknowledging it. No timer or later
     // visitor is needed to rescue a partial batch from cache eviction.
@@ -772,7 +777,7 @@ function ownerSaveUpdate(t, u) { return run_('ownerSaveUpdate', [t, u]); }
 function ownerDelUpdate(t, u) { return run_('ownerDelUpdate', [t, u]); }
 function ownerSaveShop(t, s) { return run_('ownerSaveShop', [t, s]); }
 function chatStart(p) { return run_('chatStart', [p]); }
-function chatGet(id, k) { return run_('chatGet', [id, k]); }
+function chatGet(id, k, seen) { return run_('chatGet', [id, k, seen]); }
 function chatSend(id, k, t) { return run_('chatSend', [id, k, t]); }
 function ownerChats(t, peek) { return run_('ownerChats', [t, peek]); }
 function ownerChat(t, id, peek) { return run_('ownerChat', [t, id, peek]); }
