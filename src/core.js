@@ -882,7 +882,12 @@ function makeCore(db) {
         if (review !== undefined) c.shop.review = review;
         setCfg(c);
       });
-      au('Saved settings'); return { shop: ownShop(), tok };
+      au('Saved settings');
+      const result = { shop: ownShop(), tok };
+      // A log read failure must not turn an already committed save into a retry.
+      try { result.log = db.auditList(); } catch (ignored) {}
+      try { result.catalogue = api.getPublic(); } catch (ignored) {}
+      return result;
     },
     /* Runs daily: 30 days after a job is completed, deletes the documents, the signature picture and the form details.
        Also deletes chats 30 days after their last message, and visit bookings 30 days after the visit date.

@@ -92,7 +92,7 @@ function doGet() {
 //   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
-const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+const API_FNS_ = ['reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
@@ -209,7 +209,9 @@ function doPost(e) {
     API_D_ = typeof q.d === 'string' ? q.d : '';
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
-    if (q.fn === 'getPublic') {
+    if (q.fn === 'reportSpeed') {
+      out = {recorded: !!logWebTiming_(q.timing)};
+    } else if (q.fn === 'getPublic') {
       stats = {};
       browserTiming = q.timing;
       measure = q.measure === true;
@@ -228,7 +230,7 @@ function doPost(e) {
   // Draw independently of latency so priority events cannot bias the mean.
   const randomSample = !!operation && Math.random() < 0.2;
   if (operation && (priority || delayedReport || randomSample)) try {
-    const recorded = logWebTiming_(browserTiming, randomSample && stats && !(out && out.e) ? stats : null,
+    const recorded = logWebTiming_(browserTiming, (priority || randomSample) && stats && !(out && out.e) ? stats : null,
       {name:operation, randomSample, ms:elapsed, failed:!!(out && out.e)});
     if (measure) out.recorded = !!recorded;
     if (priority && !recorded) console.log('Unstored operation', operation, elapsed, !!out.e);
@@ -663,15 +665,16 @@ function logWebTiming_(sample, stats, op) {
   }
   if (Array.isArray(sample.paintBins) && sample.paintBins.length === 24 &&
       sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
-  if ('ttfb' in timing) {
+  if (Array.isArray(sample.slow) && sample.slow.length === 3 &&
+      sample.slow.every((n,i) => Number.isInteger(n) && n >= 0 && n <= (i ? sample.slow[i-1] : timing.catalogueCount)))
+    timing.slow = sample.slow;
+  if ('ttfb' in timing && !op && !timing.catalogueCount) {
     console.log('public page timing ms', JSON.stringify(timing));
   }
   // Only server measurements contribute to server counters.
   if (op || stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
     let recorded = false;
     try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op); } catch (ignored) {}
-    if (stats) console.log('catalogue sample', JSON.stringify({hit:stats.hit, sheet:!!stats.sheet,
-      ms:stats.ms, reportingMs:Date.now() - started}));
     return recorded;
   }
 }
@@ -704,6 +707,10 @@ function recordSpeed_(sample, stats, started, op) {
     }
     if (sample.paintBins) sample.paintBins.forEach((n,i) => { row.bins[i] += n; });
     if (sample.catalogueCount && Number.isFinite(sample.catalogue)) {
+      if (sample.slow) {
+        if (!row.slow) row.slow = [0,0,0];
+        sample.slow.forEach((n,i) => { row.slow[i] += n; });
+      }
       row.calls += sample.catalogueCount;
       row.total += sample.catalogueCount * sample.catalogue;
       row.failures += Math.min(sample.catalogueCount, sample.catalogueFailures || 0);
@@ -737,8 +744,9 @@ function recordSpeed_(sample, stats, started, op) {
     }
     // Persist each selected sample before acknowledging it. No timer or later
     // visitor is needed to rescue a partial batch from cache eviction.
-    props.setProperty('speedWeek1', JSON.stringify(rows));
-    try { CacheService.getScriptCache().put('speedBuffer1', JSON.stringify({rows}), 21600); }
+    const encoded = JSON.stringify(rows);
+    props.setProperty('speedWeek1', encoded);
+    try { CacheService.getScriptCache().put('speedBuffer1', '{"rows":'+encoded+'}', 21600); }
     catch (ignored) {
       try { CacheService.getScriptCache().remove('speedBuffer1'); } catch (unavailable) {}
     }

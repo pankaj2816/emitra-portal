@@ -22,6 +22,8 @@ async function tab(locale = 'en-US') {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     const path = url.pathname.replace(/\/features\/[a-f0-9]{12}\//,'/features/');
+    if (url.hostname === 'portal.test' && /^\/catalogue-[a-f0-9]+\.json$/.test(url.pathname))
+      return route.fulfill({path:'.'+url.pathname,contentType:'application/json'});
     if (url.origin === host) {
       requests.push(path);
       if (paymentGate && path.endsWith('/payment.js')) await paymentGate;
@@ -29,13 +31,14 @@ async function tab(locale = 'en-US') {
       if (path === '/src/features/faq.js' && failFaq) { failFaq = false; return route.abort(); }
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
-      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
+      if (/^\/src\/(features\/(chat|payment|booking|tracking|form|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
         return route.fulfill({ path: '.' + url.pathname, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
     }
     if (url.hostname !== 'script.google.com' || request.method() !== 'POST') return route.abort();
     const {fn, timing, a} = request.postDataJSON();
+    if (fn === 'reportSpeed') return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{recorded:true}});
     if (fn === 'getPublic') reports.push(timing);
     const reply = {
       getPublic: catalogue, ownerStatus: {isOwner:false,hasPin:true},
@@ -289,6 +292,8 @@ try {
   await privateTab.waitForFunction(() => localStorage.getItem('ss-pub-at'));
   assert.equal(reports.at(-1),undefined);
   const test = await tab();
+  // Exercise the queued path deterministically, independent of the 10% exit sample.
+  await test.addInitScript(()=>{const random=Math.random;Math.random=()=>0.1+0.9*random()});
   await test.goto(host+'/#svc=bad%');
   await test.waitForSelector('#sgrid button');
   await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));

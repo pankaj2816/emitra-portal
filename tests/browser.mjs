@@ -20,11 +20,13 @@ try {
   let mode = 'lost', release, failedPart = false;
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
+    if (url.hostname === 'portal.test' && /^\/catalogue-[a-f0-9]+\.json$/.test(url.pathname))
+      return route.fulfill({path:'.'+url.pathname,contentType:'application/json'});
     if (url.hostname === 'portal.test' && ['/', '/owner/', '/demo.html'].includes(url.pathname)) {
       const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
     }
-    if (url.hostname === 'portal.test' && /^\/src\/features\/[a-f0-9]{12}\/(chat|booking|payment|tracking|files|history|approval|faq)\.js$/.test(url.pathname)) {
+    if (url.hostname === 'portal.test' && /^\/src\/features\/[a-f0-9]{12}\/(chat|booking|payment|tracking|form|files|history|approval|faq)\.js$/.test(url.pathname)) {
       return route.fulfill({ contentType: 'text/javascript', body: read(url.pathname.slice(1)) });
     }
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
@@ -100,6 +102,11 @@ try {
   await fill();
   for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
   assert.ok(release);
+  for (const field of ['#cn','#cm','#cnote','#cok','input[data-doc]','.docrow button','[data-act=submitReq]'])
+    assert.ok(await page.locator(field).first().isDisabled(),field);
+  await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
+  assert.ok(await page.locator('#cnote').isDisabled());
+  await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
   await page.locator('#app [data-act=home]').first().click();
   await page.locator('#sgrid [data-arg=aadhaar]').first().click();
   await page.fill('#cn','Second draft');
@@ -192,16 +199,75 @@ try {
     await second.close();
   }
   console.log('PASS two simultaneous tabs share one catalogue request');
+  mode='delayed'; release=null;
+  await fill();
+  for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
+  assert.ok(release);
+  await page.locator('#app [data-act=home]').first().click();
+  await page.fill('#tmob','9999999999');
+  release();
+  await page.waitForFunction(id=>document.querySelector('#savedRequests .mine b')?.textContent===id,db.all().at(-1).id);
+  assert.equal(await page.inputValue('#tmob'),'9999999999');
+  console.log('PASS locked pending draft and in-place late receipt on open homepage');
+  await page.goto('https://portal.test/demo.html');
+  await page.click('#chatfab');
+  await page.fill('#chn','Tester');
+  await page.fill('#chq','First');
+  await page.click('[data-act=chatStart]');
+  await page.waitForSelector('#ctext');
+  await page.evaluate(()=>{
+    const original=MOCK.chatSend;
+    MOCK.chatSend=(...args)=>{window.sendCount=(window.sendCount||0)+1; return original(...args)};
+  });
+  await page.fill('#ctext','Pending');
+  await page.click('[data-act=chatSend]');
+  await page.evaluate(()=>{
+    document.querySelector('header [data-act=lang]').click();
+    window.locked=document.querySelector('[data-act=chatSend]').disabled;
+    document.querySelector('#ctext').value='Second draft';
+    document.querySelector('[data-act=chatSend]').click();
+  });
+  await page.waitForSelector('[data-act=chatSend]:enabled');
+  assert.equal(await page.inputValue('#ctext'),'Second draft');
+  assert.deepEqual(await page.evaluate(()=>[window.locked,window.sendCount]),[true,1]);
+  await page.evaluate(()=>{
+    window.seen=[];
+    MOCK.chatGet=(id,k,cursor)=>{
+      window.seen.push(cursor);
+      return {cursor:42,unread:cursor===42?0:1,msgs:Array.from({length:35},(_,i)=>({text:'Reply '+i,t:Date.now(),by:'o'}))};
+    };
+    document.querySelector('header [data-act=lang]').click();
+  });
+  await page.click('[data-act=chatClose]');
+  await page.click('#chatfab');
+  await page.waitForSelector('#cmsgs .bub:nth-child(35)');
+  await page.waitForFunction(()=>window.seen.includes(42));
+  await page.evaluate(()=>{
+    window.seen=[];
+    document.querySelector('#cmsgs-wrap').scrollTop=0;
+    window.MOCK.chatGet=(id,k,cursor)=>{
+      window.seen.push(cursor);
+      return {cursor:43,unread:cursor===43?0:1,msgs:Array.from({length:36},(_,i)=>({text:'Reply '+i,t:Date.now(),by:'o'}))};
+    };
+    document.querySelector('[data-act=chatOpen]')?.click();
+  });
+  await page.waitForSelector('#cmsgs .bub:nth-child(36)',{timeout:15000});
+  await page.waitForTimeout(350);
+  assert.ok(!await page.evaluate(()=>window.seen.includes(43)));
+  await page.evaluate(()=>{const box=document.querySelector('#cmsgs-wrap');box.scrollTop=box.scrollHeight});
+  await page.waitForFunction(()=>window.seen.includes(43));
+  console.log('PASS chat redraw, pending text and offscreen reply acknowledgement');
   await page.goto('https://portal.test/demo.html');
   await page.waitForSelector('[data-act="svc"]');
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
   await page.fill('#pin', '123456');
   await page.click('[data-act="login"]');
-  await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930,pair:[2,200,3000],ops:{uploads:[3,9000,7000,1,1]},server:{count:5,hits:4,sheets:1,total:8000,max:6200,slow:[1,1,1],prep:25}}]});
+  await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,slow:[3,2,1],bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930,pair:[2,200,3000],ops:{uploads:[3,9000,7000,1,1]},server:{count:5,hits:4,sheets:1,total:8000,max:6200,slow:[1,1,1],prep:25}}]});
   await page.locator('[data-act=ov][data-arg=settings]:visible').first().click();
   await page.click('[data-act=speedReport]');
   await page.waitForSelector('#modal.on');
   assert.match(await page.innerText('#modal'),/1990 ms/);
+  assert.match(await page.innerText('#modal'),/Browser round trips ≥2s 3 · ≥4s 2 · ≥6s 1/);
   assert.match(await page.innerText('#modal'),/Cache hits 4 \(80%\).*Misses 1.*Sheet reads 1/);
   assert.match(await page.innerText('#modal'),/1600 \/ 6200 ms/);
   assert.match(await page.innerText('#modal'),/Uploads · 3 samples/);

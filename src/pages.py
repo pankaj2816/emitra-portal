@@ -7,18 +7,24 @@ import re
 
 def views(read, source, embedded=False):
     modules = {}
-    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history', 'approval', 'faq'):
+    for name in ('booking', 'payment', 'chat', 'tracking', 'form', 'files', 'history', 'approval', 'faq'):
         path = 'src/features/' + name + '.js'
-        body = read(path)
+        # Inline shared document controls into either entry point to avoid a second round trip.
+        body = read('src/features/tracking.js' if name == 'form' else path)
+        if name in ('form','tracking'):
+            drop = 'form' if name == 'tracking' else 'tracking'
+            body = re.sub(r'  // @'+drop+r'-begin\n.*?  // @'+drop+r'-end\n', '', body, flags=re.S)
+            assert ('function vService' in body) == (name == 'form')
+            assert ('const NEXT_C' in body) == (name == 'tracking')
         assert body.startswith('export default function ')
         if embedded:
             modules[name] = body.removeprefix('export default ')
         else:
             # Keep published snapshots for tabs that import a feature after a release.
-            if name in ('booking','chat','tracking'):
+            if name in ('booking','chat','tracking','form'):
                 import minify
                 shell = read('src/shell.html')
-                if name == 'tracking':
+                if name in ('form','tracking'):
                     styles = shell[shell.index('.svchead{'):shell.index('.nextbox{')]
                 elif name == 'booking':
                     styles = shell.split('/* visit booking */')[1].split('@media(prefers-color-scheme:dark)')[0]

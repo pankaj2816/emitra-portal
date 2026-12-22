@@ -1603,7 +1603,7 @@ test('versioned modules, deferred booking styles and demand-only worker assets',
   assert.ok(!page.includes('.daychips{'));
   assert.ok(!page.includes('.chead{'));
   const files=[...page.matchAll(/src\/features\/([a-f0-9]{12})\/(\w+)\.js/g)];
-  assert.equal(files.length,8);
+  assert.equal(files.length,9);
   for(const [path,version,name] of files){
     const text=read(path);
     assert.equal((cryptoHash(text)),version);
@@ -1707,4 +1707,57 @@ test('public homepage fits compressed budgets and keeps form code off the initia
   assert.match(page,/local\("Nirmala UI"\)/);
   assert.match(page,/local\("Segoe UI"\)/);
   assert.ok(readFileSync('fonts/mukta-devanagari-400-hi.woff2').length<58000);
+});
+
+test('separate slow browser reports have bounded counts, preserve server counters and avoid duplicate reporting',async()=>{
+  const code=read('apps-script/Code.gs');
+  let stored, posted, hide, writes=0, now=0;
+  const store={getProperty:()=>stored,setProperty:(k,v)=>{stored=v;writes++}};
+  const ctx={API_FNS_:['getPublic','reportSpeed'],API_CTX_:false,API_G_:'',API_D_:'',
+    Date:{now:()=>now},Math:Object.create(Math,{random:{value:()=>0.95}}),console:{log(){}},
+    LockService:{getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},
+    PropertiesService:{getScriptProperties:()=>store},
+    ContentService:{MimeType:{JSON:'json'},createTextOutput:body=>({setMimeType:()=>JSON.parse(body)})},
+    publicCatalogue_:(v,stats)=>{stats.hit=false;stats.ms=6500;now+=6500;return {}}};
+  const post=vm.runInNewContext(code.slice(code.indexOf('function doPost('),code.indexOf('function gdb_('))+
+    code.slice(code.indexOf('function logWebTiming_'),code.indexOf('function getPublic()'))+'\ndoPost',ctx);
+  const send=q=>post({postData:{contents:JSON.stringify(q)}});
+  send({fn:'getPublic'});
+  assert.deepEqual(JSON.parse(stored)[0].server.slow,[1,1,1]);
+  const local=new Map();
+  const browser={API:'local',navigator:{},ui:{lang:'en'},window:{performance:{},addEventListener:(k,cb)=>hide=cb},
+    location:{hash:''},setTimeout(){},performance:{now:()=>9050,getEntriesByType:()=>[{responseStart:50,requestStart:40}]},
+    localStorage:{getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
+    fetch:async(url,opts)=>{posted=JSON.parse(opts.body);assert.ok(opts.keepalive);return {json:()=>send(posted)}}};
+  const timer=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',browser);
+  timer.finish(0,true,50,false);hide();await new Promise(r=>setImmediate(r));
+  assert.equal(posted.fn,'reportSpeed');assert.equal(writes,2);
+  const row=JSON.parse(stored)[0];
+  assert.deepEqual(row.slow,[1,1,1]);assert.equal(row.server.count,1);assert.equal(row.calls,1);
+  assert.equal(row.pair[2],9000);
+  send({fn:'reportSpeed',timing:{ttfb:1,catalogue:30,catalogueCount:1,slow:[999,999,999],mobile:'private'}});
+  assert.deepEqual(JSON.parse(stored)[0].slow,[1,1,1]);assert.doesNotMatch(stored,/private/);
+});
+
+test('public JSON is content-addressed and form and tracking have distinct entry points',async()=>{
+  const {createHash}=await import('node:crypto');
+  const html=read('index.html'), path=html.match(/catalogue-[a-f0-9]{12}\.json/)[0];
+  const raw=read(path);
+  assert.equal(path,'catalogue-'+createHash('sha256').update(raw).digest('hex').slice(0,12)+'.json');
+  assert.deepEqual(JSON.parse(raw),JSON.parse(read('src/pub-snapshot.json')));
+  const form=read(html.match(/src\/features\/\w+\/form\.js/)[0]);
+  const tracking=read(html.match(/src\/features\/\w+\/tracking\.js/)[0]);
+  assert.match(form,/function vService/);assert.doesNotMatch(form,/NEXT_C/);
+  assert.doesNotMatch(tracking,/function vService|submissionToken/);
+});
+
+test('saving shop settings returns the public projection and log together, even if the log later fails',()=>{
+  const {api,db}=setup(), token=api.ownerLogin('123456');
+  const result=api.ownerSaveShop(token,{name:'Current',chatEmail:false});
+  assert.deepEqual(result.log,api.ownerLog(token));
+  assert.deepEqual(result.catalogue,api.getPublic());
+  assert.equal(result.catalogue.shop.name,'Current');
+  assert.equal(result.catalogue.shop.chatEmail,undefined);
+  db.auditList=()=>{throw Error('offline')};
+  assert.equal(api.ownerSaveShop(token,{name:'Updated'}).catalogue.shop.name,'Updated');
 });

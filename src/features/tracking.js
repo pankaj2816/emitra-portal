@@ -14,8 +14,11 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     showFile(f, title); $('#mb').insertAdjacentHTML('afterbegin', tip);
     return;
   }
+  // @tracking-begin
   const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(trDoc(d.label) || d.name)}</span></button>`;
+  // @tracking-end
   if (canvas) return pad(canvas);
+  // @form-begin
   if (submit) return send(submit);
   if (receipt) {
     const {id,key,openModal} = receipt;
@@ -42,6 +45,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     if (!prior && !active()) throw Error('INTERRUPTED');
     return prior || sendApplication(payload);
   }
+  // @form-end
   function pad(c) {
     const x = c.getContext('2d'); let d = false, has = false;
     const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
@@ -63,6 +67,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
     <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label><label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="image/*,application/pdf" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
   }).join(''));
+  // @form-begin
   function vService() {
     const s = pinnedService; if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
     const withdrawn = !P.services.some(x => x.id === s.id);
@@ -82,6 +87,8 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready', 'दस्तावेज़ तैयार')}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
   }
   if (service) return vService();
+  // @form-end
+  // @tracking-begin
   const NEXT_C = { new: ['Documents sent. Waiting for the shop to confirm receipt.', 'दस्तावेज़ भेज दिए गए हैं। दुकान की पुष्टि का इंतज़ार है।'], review: ['The shop has received your documents. Your form is under review.', 'दुकान को आपके दस्तावेज़ मिल गए हैं। आपके फॉर्म की जाँच जारी है।'], correction: ['Please fix the documents below and send them again.', 'नीचे दिए दस्तावेज़ ठीक करके फिर से भेजें।'], preview: ['Your form is ready. Please check it and sign below.', 'आपका फॉर्म तैयार है। जाँचें और नीचे साइन करें।'], signed: ['Thank you for signing. Please pay to continue.', 'साइन के लिए धन्यवाद। आगे बढ़ने के लिए भुगतान करें।'], paid: ['Payment sent. The shop will confirm it and submit your form.', 'भुगतान भेजा गया। दुकान पुष्टि करके फॉर्म जमा करेगी।'], submitted: ['Your form is submitted on the government portal.', 'आपका फॉर्म सरकारी पोर्टल पर जमा हो गया।'], done: ['All done. Thank you!', 'काम पूरा हुआ। धन्यवाद!'] };
   const nextTone = s => ({ correction: 'warn', preview: 'gold', signed: 'gold' })[s] || '';
   const r = R;
@@ -115,4 +122,6 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   ${r.sign ? `<div class="card"><h3>${L('Your approval', 'आपकी स्वीकृति')}</h3>${r.sigImg ? `<img class="sigimg" src="${esc(r.sigImg)}" alt="">` : ''}<p class="muted small">${esc(r.sign.name)} · ${esc(fmt(r.sign.at))}</p>${r.ack ? `<button class="pri" data-act="viewAck">${L('View my approval copy', 'मेरी स्वीकृति की कॉपी देखें')}</button>` : ''}</div>` : ''}
   ${voidNote(r)}
   <div class="card"><h3>${L('Documents you sent', 'आपके भेजे दस्तावेज़')}</h3>${r.purged ? `<p class="muted">${L('Deleted 30 days after completion, as promised.', 'वादे के अनुसार काम पूरा होने के 30 दिन बाद हटा दिए गए।')}</p>` : `<ul class="plain">${r.docs.map(d => `<li>${ic('file')}${esc(trDoc(d.label) || d.label)}</li>`).join('')}</ul>`}</div></div></section>`;
+  // @tracking-end
+
 }

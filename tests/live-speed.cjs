@@ -7,6 +7,9 @@ const site = 'https://sugamseva.com/';
 async function visit(page, type, lang) {
   const requests = [];
   const capture = req => {
+    let root=req;
+    while (root.redirectedFrom()) root=root.redirectedFrom();
+    if (root.method()!=='POST' || !root.postData()?.includes('"getPublic"')) return;
     if (['script.google.com', 'script.googleusercontent.com'].includes(new URL(req.url()).hostname))
       requests.push(req);
   };
@@ -36,6 +39,19 @@ async function visit(page, type, lang) {
       row.api = last.timing().startTime + last.timing().responseEnd - post.timing().startTime;
       row.ready = last.timing().startTime + last.timing().responseEnd - row.start;
       row.server = reply.serverMs;
+      row.post = post.timing().responseEnd;
+      row.redirect = last===post ? 0 : last.timing().responseEnd;
+      row.started = Math.round(post.timing().startTime);
+      row.outside = row.api-row.server;
+      row.grid = await page.evaluate(()=>window.gridReady);
+      const start=await page.evaluate(()=>{
+        const button=document.querySelector('#sgrid [data-arg=aadhaar]')||document.querySelector('#sgrid [data-act=svc]');
+        const t=performance.now();button.click();return t;
+      });
+      await page.waitForSelector('#cn');
+      row.form=await page.evaluate(t=>window.formReady-t,start);
+      row.extraBytes=await page.evaluate(()=>performance.getEntriesByType('resource')
+        .filter(e=>e.name.includes('/catalogue-')).reduce((n,e)=>n+e.encodedBodySize,0));
     } else assert.equal(requests.length,0,'Unexpected repeat catalogue request');
     delete row.start;
     return {type,...row};
@@ -57,6 +73,12 @@ function summarize(rows) {
     result[lang+'Load'] = median(group,'load');
   }
   for (const field of ['ttfb','fcp','load','bytes','api','ready','server']) result[field]=median(fresh,field);
+  for (const field of ['grid','form','post','redirect','outside','extraBytes']) {
+    if(fresh.every(row=>Number.isFinite(row[field]))) result[field]=median(fresh,field);
+  }
+  const waits=fresh.map(row=>row.api).sort((a,b)=>a-b);
+  result.p95=Math.round(waits[Math.ceil(waits.length*.95)-1]);
+  result.max=Math.round(waits.at(-1));
   for (const field of ['fcp','load']) result['repeat_'+field]=median(rows.filter(row=>row.type==='return'),field);
   return result;
 }
@@ -70,6 +92,13 @@ async function main() {
       for (let i=0; i<10; i++) {
         const lang = i%2 ? 'hi' : 'en';
         const page=await browser.newPage({locale:i%2?'hi-IN':'en-US',viewport:{width:390,height:844}});
+        await page.addInitScript(()=>{
+          const observer=new MutationObserver(()=>{
+            if (!window.gridReady && document.querySelector('#sgrid [data-act=svc]')) window.gridReady=performance.now();
+            if (document.querySelector('#cn')) { window.formReady=performance.now();observer.disconnect(); }
+          });
+          observer.observe(document,{subtree:true,childList:true});
+        });
         if (lang==='hi') await page.addInitScript(()=>{
           if (location.hostname==='sugamseva.com') localStorage.setItem('mcc-emitra-ui2', JSON.stringify({lang:'hi',lc:1}));
         });
