@@ -5,9 +5,17 @@ import html
 import json
 import re
 
+# Move customer-only feature strings and the shared tracking renderers with
+# the corresponding views. Embedded pages keep their original lexical scope.
+FEATURE_ERRORS = {
+    'booking': ('VISIT','NOVISIT','SLOTFULL','SLOT','VISITMAX'),
+    'chat': ('CHATDETAILS','SLOW'),
+    'form': ('SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT'),
+}
+
 def views(read, source, embedded=False):
     modules = {}
-    for name in ('booking', 'payment', 'chat', 'tracking', 'form', 'files', 'history', 'approval', 'faq'):
+    for name in ('booking', 'payment', 'chat', 'tracking', 'form', 'files', 'history', 'approval', 'faq', 'timing'):
         path = 'src/features/' + name + '.js'
         # Inline shared document controls into either entry point to avoid a second round trip.
         body = read('src/features/tracking.js' if name == 'form' else path)
@@ -20,12 +28,34 @@ def views(read, source, embedded=False):
         if embedded:
             modules[name] = body.removeprefix('export default ')
         else:
+            if name in FEATURE_ERRORS:
+                pattern = r'^  (?:' + '|'.join(FEATURE_ERRORS[name]) + r'): .*?$'
+                lines = [m.group() for m in re.finditer(pattern,source,re.M)]
+                assert len(lines) == len(FEATURE_ERRORS[name])
+                body += '\nexport const errors = {\n' + '\n'.join(lines) + '\n};\n'
+                if 'function vLogin' not in source:
+                    source = re.sub(pattern,'',source,flags=re.M)
+            if name == 'tracking':
+                helpers = ''
+                for start,stop in [('const ST = {','const svcById ='), ('const STEP_S =','function vTrack()'),
+                                  ('const trDoc =','const CONSENT_SIGN ='),('const voidNote =','// @owner-begin')]:
+                    i = source.index(start)
+                    j = source.index(stop,i) if start != 'const voidNote =' else source.index('\n',i)
+                    helpers += source[i:j] + '\n'
+                    if 'function vLogin' not in source:
+                        source = source[:i]+source[j:]
+                body = body.replace('chip, nm, timeline, fmt, voidNote, trDoc,','nm, fmt,')
+                body = body.replace('  const NEXT_C',helpers+'  const NEXT_C')
+                if 'function vLogin' not in source:
+                    source = source.replace('chip, nm, timeline, fmt, voidNote, trDoc, ui','nm, fmt, ui')
             # Keep published snapshots for tabs that import a feature after a release.
             if name in ('booking','chat','tracking','form'):
                 import minify
                 shell = read('src/shell.html')
                 if name in ('form','tracking'):
                     styles = shell[shell.index('.svchead{'):shell.index('.nextbox{')]
+                    if name == 'tracking':
+                        styles += shell[shell.index('.nextbox{'):shell.index('.logincard{')]
                 elif name == 'booking':
                     styles = shell.split('/* visit booking */')[1].split('@media(prefers-color-scheme:dark)')[0]
                 else:
@@ -67,7 +97,7 @@ def customer(source):
 
 def customer_shell(shell):
     # Preserve shared chat badges, empty states and the hidden sidebar.
-    for first, stop in [('.svchead{','.nextbox{'), ('/* visit booking */', '@media(prefers-color-scheme:dark)'), ('@media(min-width:900px){\n body.owner', '.badge{'),
+    for first, stop in [('.svchead{','.logincard{'), ('/* visit booking */', '@media(prefers-color-scheme:dark)'), ('@media(min-width:900px){\n body.owner', '.badge{'),
                         ('.chead{', '#bnav button{position:relative}'), ('.chatwrap{', '@media(prefers-reduced-motion:reduce)'),
                         ('.kpis{', '.empty{'), ('.odet{', '/* chat */'),
                         ('/* owner settings */', '/* last dates */')]:
@@ -98,9 +128,9 @@ def fonts(shell, root, localized=False):
 def logo(shell, root):
     # The dark-screen logo has white letters. The picture tag downloads only the one in use.
     size = 'width="176" height="42"'
-    markup = (f'<picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="{root}brand/logo-light.webp">'
-              f'<img src="{root}brand/logo.webp" {size} alt="Sugam Seva" decoding="async"></picture>')
-    return shell.replace('<!--LOGO-->', markup).replace('<!--ASSETS-->', root)
+    markup = (f'<picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="{root}brand/logo-light-compact.webp">'
+              f'<img src="{root}brand/logo-compact.webp" {size} alt="Sugam Seva" decoding="async"></picture>')
+    return shell.replace('brand/logo-light.webp','brand/logo-light-compact.webp').replace('<!--LOGO-->', markup).replace('<!--ASSETS-->', root)
 
 def landing(shell, source):
     # Use the same text, icons and illustration as vHome, in both languages.

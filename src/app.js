@@ -67,7 +67,7 @@ const ERR = {
   CHAT: ['This chat was ended or removed. You can start a new chat.', 'यह चैट बंद हो गई या हटा दी गई। आप नई चैट शुरू कर सकते हैं।'],
   CHATDETAILS: ['Please write your name. The mobile number is optional, but must be 10 digits.', 'कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
   SLOW: ['You are sending messages too fast. Please wait a minute.', 'आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
-  BUSY: ['Chat is busy right now. Please try again later, or call the shop.', 'चैट अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
+  BUSY: ['The service is busy right now. Please try again later, or call the shop.', 'सेवा अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
   HOURS: ['Check the shop hours: closing time must be after opening time, and tick at least one day.', 'दुकान का समय जाँचें: बंद होने का समय खुलने के बाद का हो, और कम से कम एक दिन चुनें।'],
   MAIL: ['The test email could not be sent. In Apps Script, run testEmail once and allow the email permission.', 'जाँच ईमेल नहीं गया। Apps Script में testEmail एक बार चलाएँ और ईमेल की अनुमति दें।'],
   VISIT: ['This visit booking was not found. You can book a new visit.', 'यह विज़िट बुकिंग नहीं मिली। आप नई विज़िट बुक कर सकते हैं।'],
@@ -122,111 +122,107 @@ const rememberPhone = force => { if (!API || !ui.pin || (DEV && !force) || (!for
 function pageTiming() {
   if (!API || window.OWNER_PAGE || location.hash || navigator.doNotTrack === '1' ||
       navigator.globalPrivacyControl || !window.performance) return null;
-  const key = 'ss-timing-v1', sample = {};
-  const record = (k, ms) => {
-    if (Number.isFinite(ms)) sample[k] = Math.min(60000, Math.max(0, Math.round(ms)));
-  };
-  // Six FCP bins per language and local catalogue hit/miss combination.
-  // Only bounded counts cross the network. Repeated saves replace this visit.
-  const language = ui.lang === 'hi' ? 1 : 0;
-  let cached = false, acknowledged = false;
-  // Only the previous navigation is eligible for acknowledgement. Keep
-  // all calls made during this visit, even when a later one succeeds.
-  let calls = 0, sum = 0, max = 0, failures = 0;
-  const slow = [0,0,0];
-  let pairs = 0, processing = 0, outside = 0;
-  const save = () => {
-    const prior = acknowledged ? {} : report;
-    const out = { ...prior, ...sample };
-    const count = Math.min(998, prior.navigationCount || ('ttfb' in prior ? 1 : 0));
-    out.navigationCount = count + 1;
-    if ('fcp' in sample) {
-      const bins = prior.paintBins ? prior.paintBins.slice() : Array(24).fill(0);
-      const bucket = [150,300,1000,3000,6000].filter(n => sample.fcp >= n).length;
-      const index = language * 12 + Number(cached) * 6 + bucket;
-      bins[index] = Math.min(999, bins[index] + 1);
-      out.paintBins = bins;
+  const key = 'ss-timing-v1', prefix = 'ss-pending-speed-';
+  function read(k = key) {
+    let previous;
+    try { previous = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+    // Do not forward arbitrary stored fields, even if the storage entry was modified.
+    const report = {};
+    for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
+      const n = previous?.[k];
+      if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
     }
-    out.ttfbMax = Math.max(prior.ttfbMax || prior.ttfb || 0, sample.ttfb || 0);
-    if (calls) {
-      const n = prior.catalogueCount || ('catalogue' in prior ? 1 : 0);
-      out.catalogueCount = Math.min(999, n + calls);
-      out.catalogue = Math.round(((prior.catalogue || 0) * n + sum) / (n + calls));
-      out.catalogueMax = Math.max(prior.catalogueMax || prior.catalogue || 0, max);
-      out.slow = slow.map((n,i) => Math.min(999,n + (prior.slow?.[i] || 0)));
-      out.catalogueFailures = Math.min(999, (prior.catalogueFailures || 0) + failures);
-    }
-    if (pairs) {
-      const n = prior.pairCount || ('processing' in prior && 'outside' in prior ? 1 : 0);
-      out.pairCount = Math.min(999,n + pairs);
-      out.processing = Math.round(((prior.processing || 0) * n + processing) / (n + pairs));
-      out.outside = Math.round(((prior.outside || 0) * n + outside) / (n + pairs));
-    }
-    try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
-    return out;
-  };
-  const nav = performance.getEntriesByType('navigation')[0];
-  if (!nav) return null;
-  record('dns', nav.domainLookupEnd - nav.domainLookupStart);
-  record('connect', nav.connectEnd - nav.connectStart);
-  record('wait', nav.responseStart - nav.requestStart);
-  record('ttfb', nav.responseStart);
-  record('worker', nav.workerStart ? 1 : 0);
-  let previous;
-  try { previous = JSON.parse(localStorage.getItem(key)); } catch (e) {}
-  // Do not forward arbitrary stored fields, even if the storage entry was modified.
-  const report = {};
-  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
-    const n = previous?.[k];
-    if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
+    if (Array.isArray(previous?.paintBins) && previous.paintBins.length === 24 &&
+        previous.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.paintBins = previous.paintBins;
+    if (Array.isArray(previous?.slow) && previous.slow.length === 3 &&
+        previous.slow.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.slow = previous.slow;
+    return report;
   }
-  if (Array.isArray(previous?.paintBins) && previous.paintBins.length === 24 &&
-      previous.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.paintBins = previous.paintBins;
-  if (Array.isArray(previous?.slow) && previous.slow.length === 3 &&
-      previous.slow.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.slow = previous.slow;
-  let active = true, delivered = false;
-  const flush = () => {
-    if (delivered) return;
-    const data = save();
-    if (!calls || (max < 4000 && !failures && Math.random() >= 0.1) || typeof fetch !== 'function') return;
-    // Move this batch out of the queue before another navigation can reuse it.
-    // Restore on failure only if another page has not written a newer batch.
-    try {
-      const json = JSON.stringify(data);
-      if (localStorage.getItem(key) !== json) return;
-      localStorage.removeItem(key);
-      delivered = true;
-      fetch(API, {method:'POST', credentials:'omit', keepalive:true,
-        body:JSON.stringify({fn:'reportSpeed', timing:data})})
-        .then(r => r.json()).then(r => { if (!r.recorded) throw Error(); })
-        .catch(() => { try { if (!localStorage.getItem(key)) localStorage.setItem(key,json); } catch (e) {} });
-    } catch (e) {}
+  // One random number per batch, never a visitor or account identifier.
+  const pending = () => Object.keys(localStorage).filter(k => k.startsWith(prefix) && /^\d{1,16}$/.test(k.slice(prefix.length)));
+  const ack = id => { try { localStorage.removeItem(prefix + id); } catch (e) {} };
+  function seal(data) {
+    const id = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
+    const keys = pending();
+    if (keys.length >= 12 || localStorage.getItem(prefix + id)) return;
+    localStorage.setItem(prefix + id, JSON.stringify(data));
+    return id;
+  }
+  let ticket, sent;
+  const queue = {
+    changed(last) {
+      try { return (localStorage.getItem(key) || null) !== (last || null); } catch (e) { return false; }
+    },
+    save(data,last) {
+      try {
+        const value = JSON.stringify(data);
+        if (last !== undefined && (localStorage.getItem(key) || null) === (last || null)) {
+          localStorage.setItem(key,value);
+          return value;
+        }
+        // Another tab owns the shared draft. Keep its data intact.
+        if (last !== undefined && seal(data) != null) return true;
+        return undefined;
+      } catch (e) {}
+      return last;
+    },
+    send(data,last) {
+      try {
+        if (typeof fetch !== 'function') return false;
+        const batch = seal(data);
+        if (batch == null) return false;
+        if (last && localStorage.getItem(key) === last) localStorage.removeItem(key);
+        fetch(API,{method:'POST',credentials:'omit',keepalive:true,
+          body:JSON.stringify({fn:'reportSpeed',batch,timing:data})})
+          .then(r=>r.json()).then(r=>{ if (r.recorded) ack(batch); }).catch(()=>{});
+        return true;
+      } catch (e) { return false; }
+    }
   };
-  for (const type of ['paint','largest-contentful-paint']) try {
-    new PerformanceObserver(list => {
-      if (!active) return;
-      for (const e of list.getEntries()) {
-        if (e.name === 'first-contentful-paint') record('fcp', e.startTime);
-        if (e.entryType === 'largest-contentful-paint') record('lcp', e.startTime);
-      }
-    }).observe({ type, buffered: true });
-  } catch (e) {}
-  window.addEventListener('pagehide', () => { active = false; flush(); }, { once: true });
-  setTimeout(() => { if (active && !delivered) save(); }, 5000);
+  let draft;
+  try { draft = localStorage.getItem(key); } catch (e) {}
+  const language = ui.lang === 'hi' ? 1 : 0;
+  const events = [];
+  let worker;
+  const notify = (...args) => {
+    if (worker) worker[args[0]](...args.slice(1));
+    else if (events.length < 32) events.push(args);
+  };
+  // Download diagnostics independently of the first render and Google request.
+  const init = () => featureTask('timing',{language, queue, initial:()=>({base:queue.changed(draft) ? {} : read(),last:draft})}).then(w => {
+    if (!w) return;
+    worker = w;
+    events.splice(0).forEach(args => notify(...args));
+  }).catch(()=>{});
+  setTimeout(init,0);
+  window.addEventListener('pagehide',()=>notify('hide'),{once:true});
+  setTimeout(()=>notify('checkpoint'),5000);
   return {
-    cacheHit() { cached = true; },
-    get report() { return !acknowledged && 'ttfb' in report ? report : undefined; },
-    finish(start, ok, serverMs, recorded) {
-      if (ok && recorded !== false) acknowledged = true;
-      const ms = Math.min(60000, Math.max(0, Math.round(performance.now() - start)));
-      calls++; sum += ms; max = Math.max(max, ms);
-      [2000,4000,6000].forEach((limit,i) => { if (ms >= limit) slow[i]++; });
-      if (!ok) failures++;
-      if (ok && Number.isInteger(serverMs) && serverMs >= 0 && serverMs <= ms) {
-        pairs++; processing += serverMs; outside += ms - serverMs;
-      }
-      if (delivered) return;
-      if (!active || ms >= 4000 || !ok) flush(); else save();
+    cacheHit() { notify('cacheHit'); },
+    get report() {
+      if (sent) return;
+      sent = true;
+      try {
+        const queued = pending()[0];
+        if (queued) {
+          ticket = Number(queued.slice(prefix.length));
+          const data = read(queued);
+          if ('ttfb' in data) return data;
+          ack(ticket);
+        }
+        const data = read();
+        if (!('ttfb' in data)) return;
+        ticket = seal(data);
+        if (ticket == null) return;
+        localStorage.removeItem(key);
+        draft = null;
+        return data;
+      } catch (e) {}
+    },
+    get batch() { return ticket; },
+    finish(start,ok,serverMs,recorded,batch) {
+      if (recorded && batch != null) ack(batch);
+      notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
     }
   };
 }
@@ -274,7 +270,9 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     const started = monitor && performance.now();
     if (fn === 'getPublic' && typeof warmRedirect === 'function') warmRedirect();
     const snapshot = fn === 'getPublic' && globalThis.PUB0 ? globalThis.PUB_VERSION : undefined;
-    const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, timing: monitor ? monitor.report : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
+    const prior = monitor ? monitor.report : undefined;
+    const batch = prior ? monitor.batch : undefined;
+    const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, timing: prior, batch, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
     // Every acknowledged part starts its own deadline, so a stalled part cannot hang forever.
     const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart';
@@ -292,7 +290,7 @@ const call = (fn, ...a) => new Promise((res, rej) => {
       ok(result);
     })
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs, recorded); });
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs, recorded, batch); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -487,14 +485,38 @@ const SVC_CAT = { aadhaar: 'id', pan: 'id', janaadhaar: 'id', college: 'edu', sc
 const catOf = s => s.cat || SVC_CAT[s.id] || 'other';
 const icOf = s => SVC_IC[s.id] || ({ id: 'id', cert: 'cert', edu: 'cap', bill: 'bolt' })[catOf(s)] || 'file';
 /* ---------- header and bottom bar ---------- */
+const footerLogo = $('#footlogo');
+if (footerLogo?.dataset.src) {
+  const load = () => { footerLogo.src = footerLogo.dataset.src; };
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) { observer.disconnect(); load(); }
+    });
+    observer.observe(footerLogo);
+  } else load();
+}
+let headerState = '';
 function top() {
   const s = (P && P.shop) || { name: 'Sugam Seva', sub: 'eMitra Kendra' };
   const cust = ui.role === 'customer';
   const vOn = !!(P && P.shop.visits && P.shop.visits.on);
   const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
-  $('#top').innerHTML = `<div class="brand" data-act="home">${ownName(s) ? brandLogo + (s.sub ? `<small>${esc(s.sub)}</small>` : '') : shopMark(s) + `<div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div>`}</div>
-  <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
-  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
+  const signature = JSON.stringify([s.name,s.sub,cust,vOn,ui.lang]);
+  if (signature !== headerState) {
+    headerState = signature;
+    const logo = ownName(s) && $('#top .brandlogo');
+    if (logo) {
+      for (const child of [...$('#top').children]) if (!child.contains(logo)) child.remove();
+      const small = logo.parentNode.querySelector('small') || document.createElement('small');
+      small.textContent = s.sub || '';
+      small.hidden = !s.sub;
+      if (!small.parentNode) logo.after(small);
+    }
+    const brand = logo ? '' : `<div class="brand" data-act="home">${ownName(s) ? brandLogo + (s.sub ? `<small>${esc(s.sub)}</small>` : '') : shopMark(s) + `<div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div>`}</div>`;
+    if (!logo) $('#top').innerHTML = brand;
+    $('#top').insertAdjacentHTML('beforeend', `  <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
+  <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`);
+  }
   $('#footlogo').hidden = !ownName(s);
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   if (API && !window.OWNER_PAGE && !location.hash) afterPaint(() => { if (P?.shop === s) shopLd(s); });
@@ -508,7 +530,8 @@ function top() {
     : owner ? [['ov:reqs', 'inbox', 'Requests', 'आवेदन', ['reqs', 'oreq'].includes(ui.view)], ['ov:chats', 'chat', 'Chats', 'चैट', ui.view === 'chats'], ['ov:visits', 'cal', 'Visits', 'विज़िट', ui.view === 'visits'], ['ov:services', 'list', 'Services', 'सेवाएँ', ['services', 'osvc'].includes(ui.view)], ['ov:updates', 'mega', 'Updates', 'सूचनाएँ', ui.view === 'updates'], ['ov:settings', 'gear', 'Settings', 'सेटिंग्स', ui.view === 'settings']] : [];
   const unreadChats = owner ? (O.chats || []).filter(c => c.unread).length : 0;
   const todayVisits = owner ? (O.visits || []).filter(v => v.status === 'booked' && v.date === istToday()).length : 0;
-  $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
+  const bottom = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
+  if ($('#bnav').innerHTML !== bottom) $('#bnav').innerHTML = bottom;
 // @owner-begin
   $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
 // @owner-end
@@ -536,16 +559,19 @@ function appCard() {
 function savedRequests() {
   return ui.mine.length ? `<section class="band" style="padding-top:0"><div class="wrap"><h2>${L('Your requests', 'आपके आवेदन')}</h2><div class="grid">${ui.mine.map(m => `<div class="mine"><button class="svc" data-act="open" data-arg="${esc(m.id)}|${esc(m.mobile)}|${esc(m.key || '')}"><span class="sico">${ic('track')}</span><span class="sbody"><b>${esc(m.id)}</b><small>${esc(nm(m.svcName))} · ${esc(m.name)}</small></span><span class="go">›</span></button><button class="sm quiet forget" data-act="forget" data-arg="${esc(m.id)}" aria-label="${L('Remove from this device', 'इस डिवाइस से हटाएँ')}">✕</button></div>`).join('')}</div><p class="small muted" style="margin:10px 0 0">${L('Saved on this device only. On a shared or shop computer, remove them when you are done.', 'केवल इसी डिवाइस पर सेव है। साझा या दुकान के कंप्यूटर पर काम के बाद हटा दें।')} <button class="sm quiet" data-act="forget" data-arg="">${L('Remove all', 'सब हटाएँ')}</button></p></div></section>` : '';
 }
+function bulletins() {
+  const ups = P.updates.slice(0,3);
+  return `${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
+  ${lastDates()}`;
+}
 function vHome() {
-  const ups = P.updates.slice(0, 3);
   return `<section class="hero band"><div class="wrap"><div>
   <h1>${L('Government forms, without the queue', 'सरकारी फॉर्म, बिना लाइन के')}</h1>
   <p>${L('Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.', 'फ़ोन से दस्तावेज़ भेजें। हम फॉर्म भरेंगे, आप जाँचकर साइन करें, और हम उसे जमा कर देंगे।')}</p>
   <button class="hsearch" data-act="findSvc" aria-label="${L('Search a service', 'सेवा खोजें')}">${ic('search')}<span>${L('Search a service, e.g. PAN or Aadhaar', 'सेवा खोजें, जैसे पैन या आधार')}</span></button>
   <div class="row heroBtns"><button class="gold big" data-act="toSvc">${ic('grid')}${L('Choose a service', 'सेवा चुनें')}</button><button class="ghostw big" data-act="toTrack">${ic('track')}${L('Track my request', 'मेरा आवेदन देखें')}</button></div>
   </div>${heroArt}</div></section>
-  <div id="bulletins">${ups.length ? `<div class="news"><div class="wrap">${ic('mega')}${ups.map(u => `<span>${esc(u.date)}: ${esc(nm(u))}</span>`).join('')}</div></div>` : ''}
-  ${lastDates()}</div>
+  <div id="bulletins">${bulletins()}</div>
   <section class="band"><div class="wrap"><h2>${L('How it works', 'कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i, e, h, de, dh], k) => `<li>${ic(i)}<b>${k + 1}. ${L(e, h)}</b><span class="muted">${L(de, dh)}</span></li>`).join('')}</ol></div></section>
   <div id="savedRequests">${savedRequests()}</div>
   ${appCard() ? `<div class="wrap" style="margin-top:8px">${appCard()}</div>` : ''}
@@ -603,7 +629,7 @@ function vTrack() {
 }
 function trackingBody() {
   return featureView("tracking", { R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, CONSENT_SIGN,
-    ic, payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc });
+    ic, payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, ui });
 }
 function updateTracking() {
 
@@ -673,7 +699,7 @@ function featureView(name, props) {
   const retry = failedViews.has(name);
   if (!retry && !loadingViews.has(name)) {
     const path = ROOT + featurePaths[name];
-    const task = import(path).then(mod => { views[name] = mod.default; })
+    const task = import(path).then(mod => { Object.assign(ERR,mod.errors); views[name] = mod.default; })
       .catch(() => failedViews.add(name)).finally(() => {
         loadingViews.delete(name);
         if (name === 'chat' && ui.chatOpen) paintChat();
@@ -1542,6 +1568,7 @@ const A = {
           ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>` : L('No browser paint samples yet.','ब्राउज़र की पहली झलक के नमूने अभी नहीं मिले हैं।')}
           ${day.ttfb > 0 ? `<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>` : ''}
           ${server}${operations}${breakdown}
+          ${day.sources ? '<p>'+L('Browser calls by delivery method','ब्राउज़र अनुरोध भेजने का तरीका')+' · '+L('Later refresh','अगली जाँच')+' '+day.sources[0]+' · '+L('Slow or failed batch','धीमा या विफल समूह')+' '+day.sources[1]+' · '+L('Random exit sample','यादृच्छिक नमूना')+' '+day.sources[2]+'</p>' : ''}
           ${day.slow ? '<p>' + L('Browser round trips','ब्राउज़र अनुरोध') + ' ≥2s ' + day.slow[0] + ' · ≥4s ' + day.slow[1] + ' · ≥6s ' + day.slow[2] + '</p>' : ''}
           ${day.calls ? `<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total / day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>` : ''}`;
       }).join('<hr>');
@@ -2450,7 +2477,7 @@ Object.assign(A, {
 
   const OWN = location.hash === '#owner' || !!window.OWNER_PAGE || /\/owner\/?$/.test(location.pathname);   // sugamseva.com/#owner opens the owner login
   if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  let shown = '', earlyCheck;
+  let shown = '';
   catalogueLoading = !!API && !OWN;
   if (API) {
     // A blocked or damaged browser cache must never hide the release catalogue.
@@ -2462,21 +2489,6 @@ Object.assign(A, {
       if (validCatalogue(cached)) P = cached;
       else clearPublic();
     } catch (e) { clearPublic(); }
-    if (!P && window.loadCatalogue) {
-      const copy = window.loadCatalogue();
-      let data = await Promise.race([copy, new Promise(done => setTimeout(done,50))]);
-      if (data === undefined && !OWN && !document.hidden) {
-        // A slow static response must neither stop the live check nor be
-        // discarded if it arrives while Google is still starting up.
-        earlyCheck = sharedCatalogue().catch(() => null);
-        data = await Promise.race([copy, earlyCheck.then(live => {
-          if (validCatalogue(live)) return {live};
-          return copy;
-        })]);
-      } else if (data === undefined) data = await copy;
-      if (validCatalogue(data)) window.PUB0 = data;
-      else if (validCatalogue(data?.live)) P = data.live;
-    }
     if (!P) P = window.PUB0;
     if (P) {
       shown = JSON.stringify(P);
@@ -2513,7 +2525,7 @@ Object.assign(A, {
   const ownFast = OWN && API && !!shown;
   if (ownFast) ownerResume();
   // Only reuse a recent public catalogue. Transaction data comes from the server.
-  if (!earlyCheck && API && shown && !OWN) try {
+  if (API && shown) try {
     const savedAt = Number(localStorage.getItem(PTIME)), now = Date.now(), age = now - savedAt;
     const day = time => Math.floor((time + 330 * 60000) / 864e5);
     if (!pendingLink && age >= 0 && age < 300000 && day(now) === day(savedAt) && shown === localStorage.getItem(PKEY)) {
@@ -2525,18 +2537,16 @@ Object.assign(A, {
   try {
     const shared = API && shown && !OWN && !pendingLink;
     // A background homepage can reuse a foreground tab's refresh when shown.
-    if (shared && !location.hash && document.hidden && navigator.locks?.request) {
+    if (shared && !location.hash && document.hidden) {
       await new Promise(resolve => {
         const resume = () => {
           document.removeEventListener('visibilitychange', resume);
-          clearTimeout(limit);
           resolve();
         };
-        const limit = setTimeout(resume, 5000);
         document.addEventListener('visibilitychange', resume);
       });
     }
-    const fresh = await (earlyCheck || (shared ? sharedCatalogue() : (shown ? qcall : call)('getPublic')));
+    const fresh = await (shared ? sharedCatalogue() : (shown ? qcall : call)('getPublic'));
     const s = JSON.stringify(fresh);
     if (!validCatalogue(fresh)) throw Error('CATALOGUE');
     if (!shared) cachePublic(s);
@@ -2552,11 +2562,9 @@ Object.assign(A, {
       else if (ui.view === 'home') {
         // Keep the hero, search focus and scroll position when only notices or cards change.
         top();
-        const template = document.createElement('template');
-        template.innerHTML = vHome();
-        for (const id of ['bulletins', 'chips', 'sgrid']) {
-          const old = $('#' + id), el = template.content.querySelector('#' + id);
-          if (old && el && !el.isEqualNode(old)) old.replaceWith(el);
+        for (const [id,html] of [['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]) {
+          const old = $('#' + id);
+          if (old && old.innerHTML !== html) old.innerHTML = html;
         }
       } else if (ui.view === 'help') renderKeep();
       else if (ui.view === 'visit') top();

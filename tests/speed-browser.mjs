@@ -31,7 +31,7 @@ async function tab(locale = 'en-US') {
       if (path === '/src/features/faq.js' && failFaq) { failFaq = false; return route.abort(); }
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
-      if (/^\/src\/(features\/(chat|payment|booking|tracking|form|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
+      if (/^\/src\/(features\/(chat|payment|booking|tracking|form|timing|files|history|approval|faq)|vendor\/qrcode.min)\.js$/.test(path))
         return route.fulfill({ path: '.' + url.pathname, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
@@ -123,7 +123,7 @@ async function tab(locale = 'en-US') {
       if (closed) reply.visitSlots = {on:false,days:[]};
     }
     assert.ok(fn in reply, fn);
-    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:reply[fn],serverMs:0}});
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:reply[fn],serverMs:0,recorded:true}});
   });
   return page;
 }
@@ -136,7 +136,7 @@ try {
   await page.waitForSelector('#sgrid button');
   await page.waitForFunction(() => localStorage.getItem('ss-pub-at'));
   assert.deepEqual(reports[0], { dns:11, ttfb:6133, worker:0 });
-  assert.equal(requests.some(p => p.startsWith('/src/')),false);
+  assert.equal(requests.some(p => p.startsWith('/src/') && !p.endsWith('/timing.js')),false);
   await page.waitForSelector('link[rel=preconnect]',{state:'attached'});
   assert.deepEqual(await page.locator('link[rel=preconnect][crossorigin=anonymous]').evaluateAll(links=>links.map(l=>new URL(l.href).hostname)),['script.googleusercontent.com']);
   await page.evaluate(() => document.fonts.ready);
@@ -170,9 +170,11 @@ try {
   await page.goto(host+'/?direct#visit');
   await page.waitForSelector('[data-act="vtime"]');
   assert.ok(requests.includes('/src/features/booking.js'));
+  const beforeOwner = reports.length;
   await page.goto(host+'/?bookmark#owner');
   await page.waitForURL(host+'/owner/#owner');
   await page.waitForSelector('#app .logincard');
+  assert.equal(reports.length,beforeOwner,'owner login reuses the fresh public catalogue');
   console.log('PASS timing fields, local Latin, on-demand chat retry, payment and QR, direct booking and owner bookmark');
   const blocked = await tab('hi-IN');
   await blocked.addInitScript(() => {
@@ -205,7 +207,41 @@ try {
   assert.equal(await slowCopy.evaluate(()=>localStorage.getItem('ss-pub-at')),null);
   releaseLive();await slowCopy.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
   assert.equal(liveStarted,1);await slowCopy.close();
-  console.log('PASS slow static catalogue still renders during one parallel live refresh');
+  console.log('PASS catalogue renders before a single live refresh completes');
+  const fallback=await tab();
+  let resume;
+  const wait=new Promise(resolve=>resume=resolve);
+  let staticRequests=0;
+  await fallback.route('**/catalogue-*.json',route=>{staticRequests++;return route.abort()});
+  await fallback.route('https://script.google.com/**',async route=>{
+    assert.ok(route.request().postDataJSON().snapshot);
+    await wait;await route.fallback();
+  });
+  await fallback.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+    document.querySelector('header [data-act=lang]').click();
+    document.querySelector('header [data-act=help]').click();
+  }));
+  await fallback.goto(host);
+  await fallback.waitForSelector('#faqPanel');
+  assert.equal(await fallback.getAttribute('html','lang'),'hi');
+  resume();await fallback.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+  assert.equal(await fallback.getAttribute('html','lang'),'hi');
+  assert.equal(await fallback.locator('#faqPanel').count(),1);
+  assert.equal(staticRequests,0);
+  await fallback.close();
+  const offline=await tab();
+  await offline.route('**/catalogue-*.json',route=>route.abort());
+  await offline.route('https://script.google.com/**',route=>route.abort());
+  await offline.goto(host);
+  await offline.waitForSelector('#sgrid [data-arg=aadhaar]');
+  assert.equal(await offline.evaluate(()=>localStorage.getItem('ss-pub-at')),null);
+  assert.equal(await offline.locator('#footlogo[src]').count(),0);
+  await offline.evaluate(()=>{window.brand=document.querySelector('#top picture')});
+  await offline.locator('header [data-act=lang]').click();
+  assert.ok(await offline.evaluate(()=>window.brand===document.querySelector('#top picture')));
+  await offline.close();
+  console.log('PASS embedded catalogue, retained language and navigation, stable header and deferred footer');
+  failFaq=true;
   const faq = await tab();
   await faq.goto(host);
   await faq.waitForSelector('#sgrid button');
@@ -322,13 +358,14 @@ try {
     const count = reports.length;
     await test.reload();
     await test.waitForSelector('#sgrid button');
-    await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+    await test.waitForFunction(()=>localStorage.getItem('ss-pub-at') && JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);
     assert.equal(reports.length,count+1);
   }
+  await test.waitForFunction(()=>JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);
   const prior = await test.evaluate(()=>JSON.parse(localStorage.getItem('ss-timing-v1')));
   for (let i=0;i<2;i++) {
     await test.reload();
-    await test.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0);
+    await test.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0 && performance.getEntriesByType('resource').some(r=>r.name.includes('/timing.js')));
     await test.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   }
   assert.equal(await test.locator('link[rel=preconnect]').count(),0);

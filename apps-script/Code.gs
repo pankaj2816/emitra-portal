@@ -1,3 +1,5 @@
+// Earliest observable point in this file. Platform startup before this is external.
+const SCRIPT_START_MS_ = Date.now();
 /* eMitra portal: Google Apps Script backend.
    Documents go to a private Google Drive folder, requests and chats to a Google Sheet, all in the shop's own Google account.
    Business logic is in Core.gs. */
@@ -195,9 +197,11 @@ function restoreParts_(p) {
 }
 function doPost(e) {
   const began = Date.now();
-  let out, operation, stats, browserTiming, measure;
+  let out, operation, stats, browserTiming, measure, batch, parsed;
   try {
     const q = JSON.parse(e.postData.contents);
+    parsed = Date.now();
+    batch = Number.isSafeInteger(q.batch) && q.batch >= 0 ? q.batch : undefined;
     if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
     operation = q.fn === 'getPublic' ? 'catalogue' :
       /^(getRequest|getFile|custIssue)$/.test(q.fn) ? 'tracking' :
@@ -210,9 +214,9 @@ function doPost(e) {
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
     if (q.fn === 'reportSpeed') {
-      out = {recorded: !!logWebTiming_(q.timing)};
+      out = {recorded: !!logWebTiming_(q.timing, null, null, batch)};
     } else if (q.fn === 'getPublic') {
-      stats = {};
+      stats = {phases:{}};
       browserTiming = q.timing;
       measure = q.measure === true;
       out = { v: publicCatalogue_(q.snapshot, stats) };
@@ -231,11 +235,22 @@ function doPost(e) {
   const randomSample = !!operation && Math.random() < 0.2;
   if (operation && (priority || delayedReport || randomSample)) try {
     const recorded = logWebTiming_(browserTiming, (priority || randomSample) && stats && !(out && out.e) ? stats : null,
-      {name:operation, randomSample, ms:elapsed, failed:!!(out && out.e)});
+      {name:operation, randomSample, ms:elapsed, failed:!!(out && out.e)}, batch);
     if (measure) out.recorded = !!recorded;
     if (priority && !recorded) console.log('Unstored operation', operation, elapsed, !!out.e);
   } catch (ignored) {}
-  if (measure && out && !out.e) out.serverMs = Math.max(0, Date.now() - began);
+  if (measure && out && !out.e) {
+    out.serverMs = Math.max(0, Date.now() - began);
+    out.phases = {
+      init: typeof SCRIPT_START_MS_ === 'number' ? Math.max(0,began-SCRIPT_START_MS_) : 0,
+      parse: parsed-began, cache: stats.phases.cache || 0, sheet: stats.phases.sheet || 0,
+      catalogue: stats.ms, reporting: Math.max(0,out.serverMs-elapsed)
+    };
+    // Time the real serialization once. Add only this numeric field to the envelope.
+    const before = Date.now(), json = JSON.stringify(out);
+    const ms = Math.max(0,Date.now()-before);
+    return ContentService.createTextOutput(json.slice(0,-1)+',"serializeMs":'+ms+'}').setMimeType(ContentService.MimeType.JSON);
+  }
   return ContentService.createTextOutput(JSON.stringify(out === undefined ? null : out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -273,8 +288,10 @@ function gdb_(catalogueRevision, stats) {
         if (hit) return JSON.parse(hit);
       }
     } catch (e) {}
+    const sheetStart = Date.now();
     if (stats) stats.sheet = true;
     const n = Math.max(1, CF().getLastRow()); const j = CF().getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('');
+    if (stats && stats.phases) stats.phases.sheet = Date.now()-sheetStart;
     const c = JSON.parse(j);
     if (key) try { cache.put(key, j, 21600); } catch (e) {}
     return c;
@@ -630,6 +647,7 @@ function publicCatalogue_(snapshot, stats) {
   let revision;
   try {
     const hit = cache.getAll(['publicRev', key]);
+    if (stats && stats.phases) stats.phases.cache = Date.now()-start;
     // Missing generation = cold or evicted. Never use a stale entry after eviction.
     revision = hit.publicRev;
     if (revision && hit[key]) {
@@ -654,14 +672,15 @@ function publicCatalogue_(snapshot, stats) {
   if (stats) { stats.hit = false; stats.ms = Date.now() - start; }
   return response(entry);
 }
-function logWebTiming_(sample, stats, op) {
+function logWebTiming_(sample, stats, op, batch) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
   const started = Date.now();
   if (!sample || typeof sample !== 'object') sample = {};
   const timing = {};
   for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
     const n = sample[field];
-    if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) : Math.round(n / 100) * 100;
+    if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) :
+      (field === 'processing' || field === 'outside') ? n : Math.round(n / 100) * 100;
   }
   if (Array.isArray(sample.paintBins) && sample.paintBins.length === 24 &&
       sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
@@ -674,7 +693,7 @@ function logWebTiming_(sample, stats, op) {
   // Only server measurements contribute to server counters.
   if (op || stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
     let recorded = false;
-    try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op); } catch (ignored) {}
+    try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op, batch); } catch (ignored) {}
     return recorded;
   }
 }
@@ -692,8 +711,10 @@ function speedBuffer_(props, now) {
   buffer.rows = buffer.rows.filter(row => row.day <= today && row.day > today - 7);
   return buffer;
 }
-function speedDays_(props, now) { return speedBuffer_(props, now).rows; }
-function recordSpeed_(sample, stats, started, op) {
+function speedDays_(props, now) {
+  return speedBuffer_(props, now).rows.map(({recent, ...summary}) => summary);
+}
+function recordSpeed_(sample, stats, started, op, batch) {
   const lock = LockService.getUserLock();
   if (!lock.tryLock(op && (op.failed || op.ms >= 2000) ? 1200 : 100)) return false;
   try {
@@ -705,11 +726,29 @@ function recordSpeed_(sample, stats, started, op) {
       row = { day, bins: Array(24).fill(0), calls: 0, failures: 0, total: 0, max: 0, ttfb: 0 };
       rows.unshift(row);
     }
+    // A lost acknowledgement may deliver the same frozen batch twice.
+    // Keep only the latest 32 one-use numbers, under the same lock and write.
+    if (batch != null && 'ttfb' in sample) {
+      const previous = rows.find(r => r.recent);
+      const recent = previous ? previous.recent : [];
+      if (recent.includes(batch)) {
+        if (!op) return true;
+        sample = {}; // Still count a genuinely new server operation.
+      } else {
+        if (previous) delete previous.recent;
+        row.recent = [batch,...recent.slice(0,31)];
+      }
+    }
     if (sample.paintBins) sample.paintBins.forEach((n,i) => { row.bins[i] += n; });
     if (sample.catalogueCount && Number.isFinite(sample.catalogue)) {
       if (sample.slow) {
         if (!row.slow) row.slow = [0,0,0];
         sample.slow.forEach((n,i) => { row.slow[i] += n; });
+      }
+      if (batch != null) {
+        const counts = row.sources || (row.sources = [0,0,0]);
+        const index = op ? 0 : sample.catalogueFailures || sample.catalogueMax >= 4000 ? 1 : 2;
+        counts[index] += sample.catalogueCount;
       }
       row.calls += sample.catalogueCount;
       row.total += sample.catalogueCount * sample.catalogue;

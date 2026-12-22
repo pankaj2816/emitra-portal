@@ -1518,12 +1518,15 @@ test('every selected sample survives eviction, separates operations and exposes 
     '\n({post:doPost,readDays:speedDays_})',ctx);
   const send=fn=>post({postData:{contents:JSON.stringify({fn,measure:true,snapshot:'snapshotValue',
     a:['privateMobile'],timing:{ttfb:51,processing:110,outside:1480,ops:{fake:100}}})}});
-  assert.equal(send('getPublic').serverMs,25);
+  const response = send('getPublic');
+  assert.equal(response.serverMs,25);
+  assert.equal(response.phases.catalogue,25);
+  assert.equal(response.serializeMs,0);
   assert.equal(send('custPaid').e,'STATE');
   for(const fn of ['getRequest','visitBook','uploadPart','custSign','createRequest'])send(fn);
   assert.equal(writes,7);assert.equal(reads,1);
   const row=JSON.parse(JSON.stringify(readDays(store,now)[0]));
-  assert.deepEqual(row.pair,[1,100,1500]);
+  assert.deepEqual(row.pair,[1,110,1480]);
   assert.deepEqual(row.ops.payment,[1,6500,6500,1,1,1,1,1,6500]);
   assert.equal(row.ops.uploads[0],2);
   for(const key of ['catalogue','tracking','signing','booking'])assert.equal(row.ops[key][0],1);
@@ -1603,7 +1606,7 @@ test('versioned modules, deferred booking styles and demand-only worker assets',
   assert.ok(!page.includes('.daychips{'));
   assert.ok(!page.includes('.chead{'));
   const files=[...page.matchAll(/src\/features\/([a-f0-9]{12})\/(\w+)\.js/g)];
-  assert.equal(files.length,9);
+  assert.equal(files.length,10);
   for(const [path,version,name] of files){
     const text=read(path);
     assert.equal((cryptoHash(text)),version);
@@ -1656,12 +1659,20 @@ test('purged approval is a historical summary in both languages',async()=>{
   }
 });
 
-test('a successful retry retains earlier failure, maximum and paired durations across repeated saves',()=>{
+async function startTiming(ctx) {
+  const factory=vm.runInNewContext(read('src/features/timing.js').replace('export default ','')+'\ntiming',ctx);
+  ctx.featureTask=async(name,args)=>{assert.equal(name,'timing');return factory(args)};
+  ctx.setTimeout=(fn,ms)=>{if(ms===0) fn()};
+  const timer=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',ctx);
+  await new Promise(r=>setImmediate(r));
+  return timer;
+}
+test('a successful retry retains earlier failure, maximum and paired durations across repeated saves',async()=>{
   let now=4000,stored,hide;
   const context={API:'local',navigator:{},ui:{lang:'en'},window:{performance:{},addEventListener:(k,cb)=>hide=cb},
     location:{hash:''},setTimeout(){},performance:{now:()=>now,getEntriesByType:()=>[{responseStart:50,requestStart:40}]},
-    localStorage:{getItem:()=>null,setItem:(k,v)=>stored=JSON.parse(v)}};
-  const timing=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',context);
+    localStorage:{getItem:()=>stored?JSON.stringify(stored):null,setItem:(k,v)=>stored=JSON.parse(v)}};
+  const timing=await startTiming(context);
   timing.finish(0,false);now=4300;timing.finish(4000,true,50,false);now=4800;timing.finish(4300,true,150,true);
   hide();hide();
   assert.equal(stored.catalogueFailures,1);assert.equal(stored.catalogueCount,3);
@@ -1729,14 +1740,24 @@ test('separate slow browser reports have bounded counts, preserve server counter
     location:{hash:''},setTimeout(){},performance:{now:()=>9050,getEntriesByType:()=>[{responseStart:50,requestStart:40}]},
     localStorage:{getItem:k=>local.get(k),setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
     fetch:async(url,opts)=>{posted=JSON.parse(opts.body);assert.ok(opts.keepalive);return {json:()=>send(posted)}}};
-  const timer=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',browser);
+  const timer=await startTiming(browser);
   timer.finish(0,true,50,false);hide();await new Promise(r=>setImmediate(r));
   assert.equal(posted.fn,'reportSpeed');assert.equal(writes,2);
   const row=JSON.parse(stored)[0];
   assert.deepEqual(row.slow,[1,1,1]);assert.equal(row.server.count,1);assert.equal(row.calls,1);
   assert.equal(row.pair[2],9000);
+  assert.equal(local.size,0);
+  assert.equal(send(posted).recorded,true);
+  assert.equal(JSON.parse(stored)[0].calls,1,'lost acknowledgement must not double count');
+  assert.equal(writes,2);
+  browser.performance.now=()=>18550;
+  timer.finish(9050,true,17,false);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(JSON.parse(stored)[0].calls,2);
+  assert.deepEqual(JSON.parse(stored)[0].pair,[2,67,18483]);
+  assert.deepEqual(JSON.parse(stored)[0].slow,[2,2,2]);
   send({fn:'reportSpeed',timing:{ttfb:1,catalogue:30,catalogueCount:1,slow:[999,999,999],mobile:'private'}});
-  assert.deepEqual(JSON.parse(stored)[0].slow,[1,1,1]);assert.doesNotMatch(stored,/private/);
+  assert.deepEqual(JSON.parse(stored)[0].slow,[2,2,2]);assert.doesNotMatch(stored,/private/);
 });
 
 test('public JSON is content-addressed and form and tracking have distinct entry points',async()=>{
@@ -1760,4 +1781,47 @@ test('saving shop settings returns the public projection and log together, even 
   assert.equal(result.catalogue.shop.chatEmail,undefined);
   db.auditList=()=>{throw Error('offline')};
   assert.equal(api.ownerSaveShop(token,{name:'Updated'}).catalogue.shop.name,'Updated');
+});
+
+test('pending delivery survives navigation and retries the same batch without overwriting another tab',async()=>{
+  const storage = {};
+  Object.defineProperties(storage,{
+    getItem:{value:k=>storage[k]??null},setItem:{value:(k,v)=>{storage[k]=v}},removeItem:{value:k=>{delete storage[k]}}
+  });
+  let posted,hide;
+  const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},localStorage:storage,
+    window:{performance:{},addEventListener:(k,f)=>hide=f},performance:{now:()=>5011,getEntriesByType:()=>[{responseStart:48,requestStart:1}]},
+    fetch:async(_,o)=>{posted=JSON.parse(o.body);throw Error('lost')}};
+  const first=await startTiming(ctx);
+  first.finish(0,true,18,false);
+  hide();await new Promise(r=>setImmediate(r));
+  const name='ss-pending-speed-'+posted.batch;
+  assert.ok(storage[name]);
+  storage['ss-timing-v1']=JSON.stringify({ttfb:51,private:'never forward'});
+  const next=await startTiming(ctx);
+  assert.equal(next.report.catalogueMax,5011);
+  assert.equal(next.batch,posted.batch);
+  assert.equal(next.report,undefined);
+  next.finish(4500,true,17,true,next.batch);
+  assert.equal(storage[name],undefined);
+  assert.equal(JSON.parse(storage['ss-timing-v1']).catalogueCount,1);
+  assert.doesNotMatch(storage['ss-timing-v1'],/private/);
+});
+
+test('a tab handing off its draft only reports subsequent slow calls',async()=>{
+  const storage = {}, sent = [];
+  Object.defineProperties(storage,{
+    getItem:{value:k=>storage[k]??null},setItem:{value:(k,v)=>{storage[k]=v}},removeItem:{value:k=>{delete storage[k]}}
+  });
+  const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},localStorage:storage,
+    window:{performance:{},addEventListener(){}},performance:{now:()=>5011,getEntriesByType:()=>[{responseStart:48,requestStart:1}]},
+    fetch:async(_,o)=>{sent.push(JSON.parse(o.body));throw Error('lost')}};
+  const first=await startTiming(ctx);
+  first.finish(4500,true,19,false);
+  const next=await startTiming(ctx);
+  assert.equal(next.report.catalogueCount,1);
+  first.finish(0,true,20,false);
+  assert.equal(sent[0].timing.catalogueCount,1);
+  assert.equal(sent[0].timing.processing,20);
+  assert.equal(sent[0].timing.navigationCount,0);
 });

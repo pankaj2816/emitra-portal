@@ -52,15 +52,14 @@ cl=r('apps-script/Code.gs')
 gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
 gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
-# Start fetching the versioned public copy while the HTML is still streaming.
+# Keep the content-addressed file available for recovery and older releases.
+# Inline the same minified public projection. A cold page needs no extra request.
 catalogue_path='catalogue-'+snapshot_version[:12]+'.json'
-open(os.path.join(d,catalogue_path),'wb').write(json.dumps(json.loads(pub0),ensure_ascii=False,separators=(',',':')).encode())
-loader='''<script>(()=>{let copy;
-window.loadCatalogue=()=>copy||(copy=new Promise(done=>{const r=new XMLHttpRequest();r.open("GET","./'''+catalogue_path+'''");r.timeout=4000;r.responseType="json";r.onloadend=()=>done(r.status===200?r.response:null);r.send()}).catch(()=>null));
-try{if(localStorage.getItem("ss-pub"))return}catch(e){}
-window.loadCatalogue()})()</script>'''
-public_shell=public_shell.replace('<!--PWA-->',loader+'<!--PWA-->',1)
-site=pages.landing(pages.logo(pages.fonts(public_shell,'./',localized=True),'./'),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';</script>').replace('<!--APP-->',customer_app)
+compact=json.dumps(json.loads(pub0),ensure_ascii=False,separators=(',',':'))
+open(os.path.join(d,catalogue_path),'wb').write(compact.encode())
+public_shell=public_shell.replace('<!--PWA-->', '<link rel="alternate" type="application/json" href="./'+catalogue_path+'"><!--PWA-->')
+public_shell=public_shell.replace('id="footlogo" src=', 'id="footlogo" data-src=')
+site=pages.landing(pages.logo(pages.fonts(public_shell,'./',localized=True),'./'),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+compact.replace('</','<\\/')+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.

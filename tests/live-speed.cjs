@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const assert = require('node:assert/strict');
 const site = 'https://sugamseva.com/';
 
-async function visit(page, type, lang) {
+async function visit(page, type, lang, immediate=false, constrained=false) {
   const requests = [];
   const capture = req => {
     let root=req;
@@ -15,7 +15,18 @@ async function visit(page, type, lang) {
   };
   page.on('request', capture);
   try {
-    const response = await page.goto(site);
+    const openForm = async () => {
+      await page.waitForFunction(()=>window.gridReady);
+      const start=await page.evaluate(()=>{
+        const button=document.querySelector('#sgrid [data-arg=aadhaar]')||document.querySelector('#sgrid [data-act=svc]');
+        const t=performance.now();button.click();return t;
+      });
+      await page.waitForSelector('#cn');
+      return page.evaluate(t=>window.formReady-t,start);
+    };
+    const response = await page.goto(site,{waitUntil:'domcontentloaded'});
+    const early = immediate && type==='fresh' ? await openForm() : null;
+    await page.waitForLoadState('load');
     assert.ok(response.ok());
     if (type === 'fresh') await page.waitForFunction(() => localStorage.getItem('ss-pub-at'), null, {timeout:15000});
     await page.waitForTimeout(650);
@@ -24,6 +35,7 @@ async function visit(page, type, lang) {
       return {
         lang:document.documentElement.lang, ttfb:nav.responseStart, load:nav.loadEventEnd,
         fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+        timingBytes:performance.getEntriesByType('resource').find(e=>e.name.endsWith('/timing.js'))?.encodedBodySize || 0,
         bytes:nav.encodedBodySize, start:performance.timeOrigin,
         fonts:performance.getEntriesByType('resource').filter(e=>e.name.includes('.woff')).length
       };
@@ -44,12 +56,11 @@ async function visit(page, type, lang) {
       row.started = Math.round(post.timing().startTime);
       row.outside = row.api-row.server;
       row.grid = await page.evaluate(()=>window.gridReady);
-      const start=await page.evaluate(()=>{
-        const button=document.querySelector('#sgrid [data-arg=aadhaar]')||document.querySelector('#sgrid [data-act=svc]');
-        const t=performance.now();button.click();return t;
-      });
-      await page.waitForSelector('#cn');
-      row.form=await page.evaluate(t=>window.formReady-t,start);
+      row.form=early ?? await openForm();
+      row.immediate=immediate;
+      row.constrained=constrained;
+      row.unchanged=!!reply.v?.unchanged;
+      row.phases=reply.phases && {...reply.phases,serialize:reply.serializeMs};
       row.extraBytes=await page.evaluate(()=>performance.getEntriesByType('resource')
         .filter(e=>e.name.includes('/catalogue-')).reduce((n,e)=>n+e.encodedBodySize,0));
     } else assert.equal(requests.length,0,'Unexpected repeat catalogue request');
@@ -76,6 +87,9 @@ function summarize(rows) {
   for (const field of ['grid','form','post','redirect','outside','extraBytes']) {
     if(fresh.every(row=>Number.isFinite(row[field]))) result[field]=median(fresh,field);
   }
+  for (const [key,group] of Object.entries({early:fresh.filter(r=>r.immediate),late:fresh.filter(r=>!r.immediate),limited:fresh.filter(r=>r.constrained),normal:fresh.filter(r=>!r.constrained)}))
+    if(group.length) for (const field of ['form','grid','fcp','load','api']) result[key+'_'+field]=median(group,field);
+  result.full=fresh.filter(r=>!r.unchanged).length;
   const waits=fresh.map(row=>row.api).sort((a,b)=>a-b);
   result.p95=Math.round(waits[Math.ceil(waits.length*.95)-1]);
   result.max=Math.round(waits.at(-1));
@@ -90,8 +104,15 @@ async function main() {
     const browser=await chromium.launch({channel:'chrome',headless:true});
     try {
       for (let i=0; i<10; i++) {
-        const lang = i%2 ? 'hi' : 'en';
-        const page=await browser.newPage({locale:i%2?'hi-IN':'en-US',viewport:{width:390,height:844}});
+        const lang = (i+round)%2 ? 'hi' : 'en';
+        const page=await browser.newPage({locale:'en-IN',viewport:{width:390,height:844}});
+        const constrained=i>=8;
+        if(constrained){
+          const cdp=await page.context().newCDPSession(page);
+          await cdp.send('Network.enable');
+          await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:120,downloadThroughput:200000,uploadThroughput:100000,connectionType:'cellular3g'});
+          await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+        }
         await page.addInitScript(()=>{
           const observer=new MutationObserver(()=>{
             if (!window.gridReady && document.querySelector('#sgrid [data-act=svc]')) window.gridReady=performance.now();
@@ -102,7 +123,7 @@ async function main() {
         if (lang==='hi') await page.addInitScript(()=>{
           if (location.hostname==='sugamseva.com') localStorage.setItem('mcc-emitra-ui2', JSON.stringify({lang:'hi',lc:1}));
         });
-        rows.push(await visit(page,'fresh',lang));
+        rows.push(await visit(page,'fresh',lang,Math.floor(i/2)%2===round,constrained));
         await page.goto('about:blank');
         rows.push(await visit(page,'return',lang));
         await page.close();
