@@ -60,19 +60,18 @@ def landing(shell, source):
     nav = '<nav class="links">' + ''.join(initial_button(*item) for item in items) + '</nav>'
     nav += '<div class="tabs">' + initial_button('lang','हिंदी','English') + '</div>'
     shell = shell.replace('</header>',nav+'</header>',1)
-    head = """<style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep #initial,html.deep header button[onclick]{display:none}</style>
+    head = """<style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep #initial,html.deep header button[onclick]{display:none}
+html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family:system-ui,'Noto Sans Devanagari',sans-serif!important}</style>
 <script>
 (() => {
   let lang = /^en(?!-IN)/i.test(navigator.languages?.[0] || navigator.language) ? 'en' : 'hi';
   try { const prefs = JSON.parse(localStorage.getItem('mcc-emitra-ui2')); if (prefs?.lc && ['en','hi'].includes(prefs.lang)) lang = prefs.lang; } catch {}
   document.documentElement.lang = lang;
   if (location.hash) document.documentElement.classList.add('deep');
-  if (!location.hash) {
-    const font = document.createElement('link');
-    font.rel = 'preload'; font.as = 'font'; font.type = 'font/woff2'; font.crossOrigin = 'anonymous';
-    font.href = './fonts/mukta-' + (lang === 'hi' ? 'devanagari' : 'latin') + '-800-normal.woff2';
-    document.head.appendChild(font);
-  }
+  // Decide before the first layout. Never swap faces after the visitor starts reading.
+  const connection = navigator.connection;
+  if (connection?.saveData || ['slow-2g','2g'].includes(connection?.effectiveType))
+    document.documentElement.classList.add('lite-fonts');
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script>"""

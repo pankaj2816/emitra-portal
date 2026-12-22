@@ -130,6 +130,22 @@ try {
   await blocked.locator('#sgrid button').first().click();
   await blocked.waitForSelector('#cn');
   console.log('PASS Hindi services and forms work with blocked storage and no Google response');
+  const lite = await tab('hi-IN');
+  const liteFonts = [];
+  lite.on('request', req=>{if(req.url().includes('.woff2')) liteFonts.push(req.url())});
+  await lite.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
+  await lite.goto(host);
+  await lite.waitForSelector('#sgrid button');
+  await lite.evaluate(()=>document.fonts.ready);
+  assert.equal(await lite.evaluate(()=>document.documentElement.scrollWidth),390);
+  assert.match(await lite.innerText('.hero h1'),/सरकारी/);
+  await lite.locator('[data-act="lang"]:visible').first().click();
+  assert.match(await lite.innerText('.hero h1'),/Government forms/);
+  await lite.evaluate(()=>document.fonts.ready);
+  assert.ok(await lite.evaluate(()=>document.documentElement.classList.contains('lite-fonts')));
+  assert.deepEqual(liteFonts,[]);
+  assert.equal(await lite.locator('link[rel=preload][as=font]').count(),0);
+  console.log('PASS local system fonts in data saver mode with both languages');
   const privateTab = await tab();
   await privateTab.addInitScript(() => {
     Object.defineProperty(navigator,'globalPrivacyControl',{value:true});
