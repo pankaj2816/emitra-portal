@@ -190,6 +190,23 @@ try {
   await faq.locator('[data-act=lang]:visible').first().click();
   assert.match(await faq.innerText('#faqPanel'),/आम सवाल/);
   console.log('PASS help contacts survive FAQ failure, retry and language change');
+  const early = await tab('hi-IN');
+  await early.addInitScript(()=>{
+    const frame=window.requestAnimationFrame;
+    window.requestAnimationFrame=cb=>{window.requestAnimationFrame=frame;return 0};
+    document.addEventListener('DOMContentLoaded',()=>{
+      const language=document.querySelector('header button[data-act=lang]');
+      window.clickedEarly=!!document.querySelector('#initial');
+      language.click();
+    });
+  });
+  await early.goto(host);
+  await early.waitForSelector('#sgrid button');
+  assert.equal(await early.evaluate(()=>window.clickedEarly),true);
+  assert.equal(await early.getAttribute('html','lang'),'hi');
+  assert.equal(await early.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).lang),'hi');
+  await early.close();
+  console.log('PASS early language tap handled exactly once with suspended animation frame');
   const indian = await tab('en-IN');
   await indian.goto(host);
   await indian.waitForSelector('#sgrid');

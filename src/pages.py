@@ -28,6 +28,17 @@ def customer(source):
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result
+    # Let the visible hero paint before replacing it with the live controls.
+    # Never hold deep links or background tabs for a suspended animation frame.
+    marker = '  const OWN = location.hash'
+    assert result.count(marker) == 1
+    result = result.replace(marker, """  if (!location.hash && !document.hidden && !window.initialAction) {
+    await new Promise(done => {
+      const fallback = setTimeout(done, 120);
+      afterPaint(() => { clearTimeout(fallback); done(); });
+    });
+  }
+""" + marker)
     # Preserve the old owner bookmark without loading login and dashboard code on public visits.
     return result.replace('const DEMO =', "const ownerResume = () => location.replace('./owner/#owner');\nconst DEMO =")
 
@@ -84,7 +95,7 @@ def landing(shell, source):
     items = [('home','Home','होम'), ('toSvc','Services','सेवाएँ'),
              ('toTrack','Track','आवेदन देखें'), ('help','Help','मदद')]
     def initial_button(act, en, hi):
-        return (f'<button data-act="{act}" onclick="window.initialAction=this.dataset.act">'
+        return (f'<button data-act="{act}" onclick="event.stopPropagation();window.initialAction=this.dataset.act">'
                 f'<span class="initial-en">{en}</span><span class="initial-hi">{hi}</span></button>')
     nav = '<nav class="links">' + ''.join(initial_button(*item) for item in items) + '</nav>'
     nav += '<div class="tabs">' + initial_button('lang','हिंदी','English') + '</div>'
@@ -111,7 +122,7 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
 })();
 </script>"""
     # Preserve a tap before the rest of the inline application has arrived.
-    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + prefix + localized('en',1) + localized('hi',2) + art + '</div></section></div>'
+    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="event.stopPropagation();window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + prefix + localized('en',1) + localized('hi',2) + art + '</div></section></div>'
     slot = '<div class="band" style="min-height:100vh" aria-busy="true"></div>'
     assert slot in shell
     return shell.replace('<title>',head+'<title>',1).replace(slot,markup)
