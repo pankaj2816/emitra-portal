@@ -45,7 +45,7 @@ async function tab(locale = 'en-US') {
       visitSlots: { on:true, days:[{ date:'2030-01-01', wd:2, slots:[{ t:'12:00', free:1 }] }] },
       getRequest: {id:'MC-1001', mobile:'9000000001', name:'Sample', created:1, svc:'pan', svcName:{en:'PAN'}, status:'signed', paymentUpi:'example@upi', fee:50, docs:[], rev:1}
     };
-    if (fn === 'getPublic' && sameSnapshot) reply.getPublic = { unchanged: request.postDataJSON().snapshot };
+    if (fn === 'getPublic' && sameSnapshot && request.postDataJSON().snapshot) reply.getPublic = { unchanged: request.postDataJSON().snapshot };
     if (fn === 'getPublic' && withdrawal) {
       await withdrawal;
       reply.getPublic = {...catalogue,services:catalogue.services.filter(s=>s.id!=='aadhaar')};
@@ -191,6 +191,21 @@ try {
   await blocked.locator('#sgrid button').first().click();
   await blocked.waitForSelector('#cn');
   console.log('PASS Hindi services and forms work with blocked storage and no Google response');
+  const slowCopy = await tab();
+  let releaseCopy,releaseLive;
+  const copyGate=new Promise(r=>releaseCopy=r),liveGate=new Promise(r=>releaseLive=r);
+  let liveStarted=0;
+  await slowCopy.route('**/catalogue-*.json',async route=>{await copyGate;await route.fallback()});
+  await slowCopy.route('https://script.google.com/**',async route=>{liveStarted++;await liveGate;await route.fallback()});
+  await slowCopy.goto(host,{waitUntil:'domcontentloaded'});
+  for(let i=0;!liveStarted && i<40;i++)await slowCopy.waitForTimeout(50);
+  assert.equal(liveStarted,1);
+  await slowCopy.waitForTimeout(650);
+  releaseCopy();await slowCopy.waitForSelector('#sgrid button');
+  assert.equal(await slowCopy.evaluate(()=>localStorage.getItem('ss-pub-at')),null);
+  releaseLive();await slowCopy.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+  assert.equal(liveStarted,1);await slowCopy.close();
+  console.log('PASS slow static catalogue still renders during one parallel live refresh');
   const faq = await tab();
   await faq.goto(host);
   await faq.waitForSelector('#sgrid button');

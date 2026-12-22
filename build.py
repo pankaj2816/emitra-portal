@@ -56,10 +56,10 @@ brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';
 catalogue_path='catalogue-'+snapshot_version[:12]+'.json'
 open(os.path.join(d,catalogue_path),'wb').write(json.dumps(json.loads(pub0),ensure_ascii=False,separators=(',',':')).encode())
 loader='''<script>(()=>{let copy;
-window.loadCatalogue=()=>copy||(copy=new Promise(done=>{const r=new XMLHttpRequest();r.open("GET","./'''+catalogue_path+'''");r.responseType="json";r.onloadend=()=>done(r.status===200?r.response:null);r.send()}).catch(()=>null));
+window.loadCatalogue=()=>copy||(copy=new Promise(done=>{const r=new XMLHttpRequest();r.open("GET","./'''+catalogue_path+'''");r.timeout=4000;r.responseType="json";r.onloadend=()=>done(r.status===200?r.response:null);r.send()}).catch(()=>null));
 try{if(localStorage.getItem("ss-pub"))return}catch(e){}
 window.loadCatalogue()})()</script>'''
-public_shell=public_shell.replace('</head>',loader+'</head>')
+public_shell=public_shell.replace('<!--PWA-->',loader+'<!--PWA-->',1)
 site=pages.landing(pages.logo(pages.fonts(public_shell,'./',localized=True),'./'),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.

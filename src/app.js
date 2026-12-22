@@ -2450,7 +2450,7 @@ Object.assign(A, {
 
   const OWN = location.hash === '#owner' || !!window.OWNER_PAGE || /\/owner\/?$/.test(location.pathname);   // sugamseva.com/#owner opens the owner login
   if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  let shown = '';
+  let shown = '', earlyCheck;
   catalogueLoading = !!API && !OWN;
   if (API) {
     // A blocked or damaged browser cache must never hide the release catalogue.
@@ -2464,8 +2464,18 @@ Object.assign(A, {
     } catch (e) { clearPublic(); }
     if (!P && window.loadCatalogue) {
       const copy = window.loadCatalogue();
-      const data = await Promise.race([copy, new Promise(done => setTimeout(done,600))]);
+      let data = await Promise.race([copy, new Promise(done => setTimeout(done,50))]);
+      if (data === undefined && !OWN && !document.hidden) {
+        // A slow static response must neither stop the live check nor be
+        // discarded if it arrives while Google is still starting up.
+        earlyCheck = sharedCatalogue().catch(() => null);
+        data = await Promise.race([copy, earlyCheck.then(live => {
+          if (validCatalogue(live)) return {live};
+          return copy;
+        })]);
+      } else if (data === undefined) data = await copy;
       if (validCatalogue(data)) window.PUB0 = data;
+      else if (validCatalogue(data?.live)) P = data.live;
     }
     if (!P) P = window.PUB0;
     if (P) {
@@ -2503,7 +2513,7 @@ Object.assign(A, {
   const ownFast = OWN && API && !!shown;
   if (ownFast) ownerResume();
   // Only reuse a recent public catalogue. Transaction data comes from the server.
-  if (API && shown && !OWN) try {
+  if (!earlyCheck && API && shown && !OWN) try {
     const savedAt = Number(localStorage.getItem(PTIME)), now = Date.now(), age = now - savedAt;
     const day = time => Math.floor((time + 330 * 60000) / 864e5);
     if (!pendingLink && age >= 0 && age < 300000 && day(now) === day(savedAt) && shown === localStorage.getItem(PKEY)) {
@@ -2526,7 +2536,8 @@ Object.assign(A, {
         document.addEventListener('visibilitychange', resume);
       });
     }
-    const fresh = shared ? await sharedCatalogue() : await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
+    const fresh = await (earlyCheck || (shared ? sharedCatalogue() : (shown ? qcall : call)('getPublic')));
+    const s = JSON.stringify(fresh);
     if (!validCatalogue(fresh)) throw Error('CATALOGUE');
     if (!shared) cachePublic(s);
     catalogueLoading = false;
