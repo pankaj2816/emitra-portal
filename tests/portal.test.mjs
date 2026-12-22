@@ -81,10 +81,10 @@ test('customer corrections and owner preview replacements survive failed writes'
   const { db, api, files } = setup();
   const { id, key } = api.createRequest(payload());
   const token = api.ownerLogin('123456');
-  const preview = () => api.ownerAct(token, id, 'previewFile', { file: file('draft') });
+  const preview = () => api.ownerAct(token, id, 'previewFile', { rev: api.ownerGet(token, id).rev, file: file('draft') });
   preview();
-  api.ownerAct(token, id, 'fix', { msg: 'replace' });
-  const resend = () => api.custResend(id, payload().mobile, key, [file('Aadhaar card')]);
+  api.ownerAct(token, id, 'fix', { rev: api.ownerGet(token, id).rev, msg: 'replace' });
+  const resend = () => api.custResend(id, payload().mobile, key, [file('Aadhaar card')], api.getRequest(id, payload().mobile, key).rev);
   const old = files(), put = db.put;
   db.put = () => { throw Error('WRITE'); };
   for (const action of [preview, resend]) {
@@ -376,16 +376,16 @@ test('manual keep, archive, restore and explicit deletion enforce session and st
   assert.throws(() => api.ownerAct('expired', id, 'delete'), /SESSION/);
   assert.throws(() => api.ownerAct(token, id, 'delete', { activity: activity - 1 }), /STATE/);
   for (const a of ['keep', 'archive', 'restore']) {
-    const result = api.ownerAct(token, id, a, { activity });
+    const result = api.ownerAct(token, id, a, { activity, rev: api.ownerGet(token, id).rev });
     assert.equal(result.archived, a === 'archive');
     assert.equal(result.keep, a === 'keep');
     assert.equal(result.status, 'new');
     assert.equal(files().length, 2);
   }
-  api.ownerAct(token, id, 'archive');
-  api.ownerAct(token, id, 'draft', { fee: 20 });
+  api.ownerAct(token, id, 'archive', { rev: api.ownerGet(token, id).rev });
+  api.ownerAct(token, id, 'draft', { rev: api.ownerGet(token, id).rev, fee: 20 });
   assert.equal(api.ownerGet(token, id).archived, false);
-  api.ownerAct(token, id, 'delete', { activity: api.ownerGet(token, id).activity });
+  api.ownerAct(token, id, 'delete', { rev: api.ownerGet(token, id).rev, activity: api.ownerGet(token, id).activity });
   assert.equal(files().length, 0);
   assert.equal(db.get(id), null);
 });
@@ -445,6 +445,7 @@ function ownerPage() {
     log: [...original.log, { t: 200, s: 'review', by: 'owner' }] };
   const messages = [], calls = [];
   const ctx = {
+    document: { querySelectorAll: () => [], querySelector: () => null },
     OR: original, O: { list: [{ ...original, paid: false }], chats: [] }, OC: null,
     ui: { view: 'oreq', pin: 'session' }, FC: {}, chatBusy: false, knownIds: new Set([original.id]),
     L: en => en, ERR: { STATE: ['Refreshing'] }, toast: msg => messages.push(msg),
@@ -580,7 +581,7 @@ test('a concurrent review choice protects against stale delete without resetting
   const { api, db, files } = setup();
   const id = api.createRequest(payload()).id, token = api.ownerLogin('123456');
   const { activity, archived, keep } = api.ownerGet(token, id);
-  const snapshot = { activity, archived, keep };
+  const snapshot = { activity, archived, keep, rev: api.ownerGet(token, id).rev };
   const updated = api.ownerAct(token, id, 'archive', snapshot);
   assert.equal(updated.activity, activity);
   for (const action of ['keep', 'delete', 'restore']) {
@@ -588,4 +589,175 @@ test('a concurrent review choice protects against stale delete without resetting
   }
   assert.equal(db.get(id).reviewChoice, 'archive');
   assert.equal(files().length, 2);
+});
+
+function workflow() {
+  const env = setup(), { api } = env;
+  const { id, key } = api.createRequest(payload()), mobile = payload().mobile;
+  const token = api.ownerLogin('123456');
+  const read = () => api.getRequest(id, mobile, key);
+  const owner = () => api.ownerGet(token, id);
+  const act = (action, params) => api.ownerAct(token, id, action, { rev: owner().rev, ...params });
+  const sign = (rev = read().rev) => api.custSign(id, mobile, key, { name: 'Test', ok: true, img: file('sig').data, rev });
+  return { ...env, id, key, mobile, token, read, owner, act, sign };
+}
+
+test('private draft withdraws preview, old approval cannot cover a replacement of the same name', () => {
+  const { act, read, sign, files, owner, api, id, key, mobile } = workflow();
+  act('previewFile', { file: file('first') });
+  const old = act('preview', { fee: 100, form: { v: 'published' } });
+  act('draft', { fee: 200, form: { v: 'private' }, msg: 'private' });
+  assert.equal(owner().fee, 200);
+  assert.equal(read().fee, 100);
+  assert.equal(read().form.v, 'published');
+  assert.notEqual(read().msg, 'private');
+  assert.throws(() => sign(old.rev), /STATE/);
+  act('previewFile', { file: file('second') });
+  const next = act('preview');
+  assert.notEqual(next.preview.id, old.preview.id);
+  assert.throws(() => api.getFile(id, mobile, key, 'preview', old.rev), /STATE/);
+  assert.throws(() => sign(old.rev), /STATE/);
+  assert.equal(files().length, 3);
+  const signed = sign();
+  assert.ok(signed.ackOk);
+  assert.equal(signed.ack.form.v, 'private');
+  assert.equal(signed.ack.fee, 200);
+});
+
+test('revision checked after file upload and on every owner transition, including legacy rows', () => {
+  const { api, db, id, token, act, read, files, sign } = workflow();
+  assert.equal(read().rev, 0);
+  assert.throws(() => api.ownerAct(token, id, 'draft', {}), /STATE/);
+  const save = db.saveFile;
+  db.saveFile = (...args) => { act('draft', { fee: 777 }); return save(...args); };
+  assert.throws(() => act('previewFile', { file: file('stale') }), /STATE/);
+  assert.equal(files().length, 2);
+  for (const a of ['draft','preview','fix','delete','archive']) assert.throws(() => act(a, { rev: 0 }), /STATE/);
+  db.saveFile = save;
+  const p = act('preview');
+  assert.equal(p.fee, 777);
+  db.saveFile = (...args) => { act('preview', { fee: 555 }); return save(...args); };
+  assert.throws(() => sign(p.rev), /STATE/);
+  assert.equal(files().length, 2);
+  db.saveFile = save;
+  sign();
+  assert.throws(() => act('cash', { rev: p.rev }), /STATE/);
+});
+
+for (const fee of [100,200,300]) test('reopened cash payment of 200, revised fee ' + fee, () => {
+  const { act, sign, api, token } = workflow();
+  act('preview', { fee: 200 }); sign(); act('cash');
+  act('reopen', { why: 'change' });
+  act('preview', { fee });
+  assert.equal(sign().pay.ok, fee === 200);
+  const row = () => api.ownerBoot(token).list[0];
+  assert.equal(row().received, 200);
+  if (fee !== 200) {
+    assert.throws(() => act('submitted'), /PAY/);
+    assert.throws(() => act('confirmPay'), /PAY/);
+    assert.throws(() => act('adjust', { delta: 1 }), /PAY/);
+    act('adjust', { delta: fee - 200 });
+  }
+  assert.equal(row().payments.reduce((n,e) => n + e.amount, 0), fee);
+  assert.equal(row().payments[0].amount, 200);
+  assert.equal(act('submitted').status, 'submitted');
+});
+
+test('UPI reported before a fee change confirms only the originally reported amount', () => {
+  const { act, sign, api, id, mobile, key } = workflow();
+  act('preview', { fee: 100 });
+  api.custPaid(id, mobile, key, '123456789012', null, sign().rev);
+  act('reopen', { why: 'change' }); act('preview', { fee: 150 }); sign();
+  const r = act('confirmPay');
+  assert.equal(r.pay.received, 100);
+  assert.equal(r.pay.ok, false);
+  assert.throws(() => act('submitted'), /PAY/);
+  assert.equal(act('adjust', { delta: 50 }).pay.ok, true);
+});
+
+test('schema changes during upload reject the new request and remove uncommitted files', () => {
+  const { api, db, files } = setup();
+  const save = db.saveFile;
+  let once = true;
+  db.saveFile = (...args) => {
+    if (once) {
+      once = false;
+      const c = db.cfg(); c.services.find(s => s.id === 'aadhaar').docs.reverse(); db.setCfg(c);
+    }
+    return save(...args);
+  };
+  assert.throws(() => api.createRequest(payload()), /SCHEMA/);
+  assert.equal(db.all().length, 0);
+  assert.equal(files().length, 0);
+});
+
+test('missing poll list is unchanged, confirmed remote deletion closes details and clears draft', async () => {
+  const p = ownerPage();
+  let dropped;
+  p.ctx.dropDraft = id => { dropped = id; };
+  p.ctx.poll = async () => ({ versions: { list: 'a' } });
+  await p.pollOwner();
+  assert.equal(p.ctx.OR, p.original);
+  p.ctx.poll = async () => ({ list: [], versions: { list: 'b' } });
+  p.ctx.read = async () => { throw Error('NET'); };
+  await p.pollOwner();
+  assert.equal(p.ctx.O.versions.list, 'a');
+  p.ctx.read = async () => { throw Error('NOTFOUND'); };
+  await p.pollOwner();
+  assert.equal(p.ctx.OR, null);
+  assert.equal(dropped, p.original.id);
+  assert.equal(p.ctx.ui.view, 'reqs');
+  assert.equal(p.ctx.O.versions.list, 'b');
+});
+
+for (const fail of ['trash','dropFile','del']) test('manual cleanup retry retains row after failure of ' + fail, () => {
+  const { act, db, files, api, sign, id } = workflow();
+  act('preview'); sign(); act('reopen', { why: 'change' });
+  act('preview'); sign();
+  assert.equal(files().length, 4);
+  const orig = db[fail];
+  db[fail] = () => { throw Error('storage unavailable'); };
+  assert.throws(() => act('delete'), /CLEANUP/);
+  assert.equal(db.get(id).cleanup, 'delete');
+  db[fail] = orig;
+  const left = files().length;
+  api.purgeOld();
+  assert.equal(files().length, left);
+  assert.throws(() => act('cash'), /STATE/);
+  act('delete');
+  assert.equal(db.get(id), null);
+  assert.equal(files().length, 0);
+});
+
+test('completed cleanup retries safely and removes all approval versions after 30 days', () => {
+  const { act, db, id, api, sign, files, owner } = workflow();
+  act('preview'); sign(); act('reopen', { why: 'change' });
+  act('preview'); sign(); act('cash'); act('submitted'); act('done');
+  api.purgeOld();
+  assert.equal(files().length, 4);
+  const row = db.get(id); row.doneAt -= 31 * 864e5; db.put(row);
+  const orig = db.dropFile;
+  db.dropFile = () => { throw Error('Drive failure'); };
+  api.purgeOld();
+  assert.equal(db.get(id).cleanup, 'purge');
+  db.dropFile = orig;
+  api.purgeOld();
+  assert.equal(files().length, 0);
+  assert.ok(owner().ackOk);
+  assert.ok(owner().purged);
+});
+
+test('legacy reopened payments require the owner to verify the missing original amount', () => {
+  const { act, db, id, sign, owner } = workflow();
+  act('preview', { fee: 200 }); sign(); act('cash');
+  act('reopen', { why: 'changed' }); act('preview', { fee: 300 }); sign();
+  const old = db.get(id); delete old.pay.amount; db.put(old);
+  assert.ok(owner().pay.unknown);
+  assert.throws(() => act('submitted'), /PAY/);
+  assert.throws(() => act('confirmPay'), /PAY/);
+  assert.throws(() => act('verifyAmount', { amount: -1 }), /PAY/);
+  assert.equal(act('verifyAmount', { amount: 200 }).pay.received, 200);
+  assert.throws(() => act('submitted'), /PAY/);
+  act('adjust', { delta: 100 });
+  assert.equal(act('submitted').status, 'submitted');
 });

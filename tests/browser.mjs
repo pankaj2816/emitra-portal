@@ -15,9 +15,9 @@ try {
   page.setDefaultTimeout(5000);
   const errors = [], calls = [], submissions = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
-  const { db, api } = vm.runInNewContext(read('src/core.js') + '\n' + read('src/mock.js') +
-    '\nconst {db}=mockDb(); ({db,api:makeCore(db)})', { crypto, localStorage: { getItem: () => null, setItem() {} } });
-  let mode = 'lost';
+  const { db, make } = vm.runInNewContext(read('src/core.js') + '\n' + read('src/mock.js') +
+    '\nconst {db}=mockDb(); ({db,make:makeCore})', { crypto, localStorage: { getItem: () => null, setItem() {} } });
+  let mode = 'lost', release, failedPart = false;
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.hostname === 'portal.test' && ['/', '/owner/', '/demo.html'].includes(url.pathname)) {
@@ -27,22 +27,22 @@ try {
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
     const { fn, a } = req.postDataJSON();
     calls.push(fn);
+    if (mode === 'reorder' && fn === 'getPublic') await new Promise(resolve => { release = resolve; });
+    if (fn === 'uploadPart' && a[2] === 1 && !failedPart) { failedPart = true; return route.abort(); }
     if (mode === 'slots-down' && fn === 'visitSlots') return route.abort();
     let result;
     try {
       if (fn === 'uploadPart') {
         const n = parts.uploadPart_(...a);
-        if (a[2] === 1) {
-          const sent = await page.locator('#transferMeter').evaluate(el => el.value);
-          assert.equal(sent, 1800000);
-        }
+        if (a[2] === 0) await page.waitForTimeout(100); // allow out-of-order acknowledgements
         result = { v: n };
       } else {
         if (a[0]?.staged) parts.restoreParts_(a[0]);
-        result = { v: api[fn](...a) };
+        result = { v: make(db)[fn](...a) };
       }
       if (fn === 'createRequest') {
         submissions.push(a[0].submission);
+        if (mode === 'retry') assert.ok(a[0].receiptOnly);
         if (mode === 'lost') { mode = 'retry'; return route.abort(); }
         if (mode === 'legacy') delete result.v.request;
       }
@@ -66,9 +66,13 @@ try {
   }
   await fill(true);
   await page.waitForFunction(() => document.querySelector('#toast').textContent.length > 0);
+  await page.locator('[data-act="lang"]:visible').first().click();
+  assert.equal(await page.inputValue('#cn'), 'Synthetic Test');
+  await page.check('#cok');
   await submit.click();
   await page.waitForSelector('#modal.on .big');
-  assert.equal(calls.filter(x => x === 'uploadPart').length, 4);
+
+  assert.equal(calls.filter(x => x === 'uploadPart').length, 3);
   assert.equal(parts.entries.size, 0);
   assert.equal(submissions.length, 2);
   assert.match(submissions[0], /^[0-9a-f]{32}$/);
@@ -76,7 +80,7 @@ try {
   assert.equal(db.all().length, 1);
   assert.equal(calls.includes('getRequest'), false);
   assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[0].id);
-  console.log('PASS lost response, same token on retry, one row, receipt, no follow-up read');
+  console.log('PASS lost response and language change, original receipt recovered without re-upload');
   await page.goto('about:blank');
   mode = 'legacy';
   await fill();
@@ -103,6 +107,39 @@ try {
   assert.equal(db.visitAll()[0].status, 'cancelled');
   assert.equal(calls.filter(fn => fn === 'visitBook').length, 1);
   console.log('PASS booking and cancellation survive failed slot refresh');
+  const publicCount = () => calls.filter(x => x === 'getPublic').length;
+  const count = publicCount();
+  await page.goto('https://portal.test/');
+  await page.waitForSelector('[data-act="svc"]');
+  assert.equal(publicCount(), count);
+  await page.evaluate(() => localStorage.setItem('ss-pub-at', String(Date.now() - 61000)));
+  mode = 'reorder';
+  const config = db.cfg();
+  const docs = config.services.find(s => s.id === 'aadhaar').docs;
+  [docs[0], docs[1]] = [docs[1], docs[0]];
+  db.setCfg(config);
+  await page.goto('https://portal.test/?test=reorder#svc=aadhaar');
+  await page.waitForSelector('#cn');
+  for (const i of [0, 1]) {
+    await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
+      name: i + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4')
+    });
+    await page.locator('.dpdf').nth(i).waitFor();
+  }
+  await page.fill('#cn', 'Schema Test');
+  await page.fill('#cm', '9000000002');
+  await page.check('#cok');
+  assert.equal(publicCount(), count + 1);
+  mode = 'changed';
+  release();
+  await page.waitForFunction(() => Date.now() - Number(localStorage.getItem('ss-pub-at')) < 60000);
+  assert.match(await page.locator('.docrow').first().innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
+  await submit.click();
+  await page.waitForFunction(() => !document.querySelector('#cok')?.checked);
+  assert.equal(db.all().length, 2);
+  assert.match(await page.locator('.docrow').nth(1).innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
+  assert.equal(await page.inputValue('#cn'), 'Schema Test');
+  console.log('PASS cache hit and expiry, delayed reorder, pinned files, fresh consent required');
   await page.goto('https://portal.test/demo.html');
   await page.waitForSelector('[data-act="svc"]');
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
@@ -122,7 +159,7 @@ try {
     window.testOps = [];
     window.MOCK.ownerAct = (token, id, action, params) => {
       window.testOps.push(action);
-      if (window.testOps.length === 1) original(token, id, 'draft', { fee: 777 });
+      if (window.testOps.length === 1) original(token, id, 'draft', { rev: params.rev, fee: 777 });
       return original(token, id, action, params);
     };
   });
@@ -140,7 +177,7 @@ try {
   await page.evaluate(() => {
     const previous = window.MOCK.ownerAct;
     window.MOCK.ownerAct = (token, id, action, params) => {
-      if (action === 'archive') previous(token, id, 'draft', { fee: 888 });
+      if (action === 'archive') previous(token, id, 'draft', { rev: params.rev, fee: 888 });
       return previous(token, id, action, params);
     };
   });
@@ -162,6 +199,20 @@ try {
   assert.equal(await page.inputValue('#ffee'), '888');
   assert.equal(await page.inputValue('#fmsg'), 'Unsaved note for this customer');
   console.log('PASS reopening preserves only edited fields and displays the current fee');
+  await page.evaluate(() => {
+    document.querySelector('[data-act="oact"][data-arg="draft"]').click();
+    const msg = document.querySelector('#fmsg');
+    msg.value = 'Changed during save';
+    msg.dispatchEvent(new Event('input', { bubbles: true }));
+    window.locked = [...document.querySelectorAll('[data-act="oact"], [data-act="delReq"], #pvf')].every(b => b.disabled);
+  });
+  assert.ok(await page.evaluate(() => window.locked));
+  await page.waitForSelector('[data-act="oact"][data-arg="draft"]:enabled');
+  assert.equal(await page.inputValue('#fmsg'), 'Changed during save');
+  await page.locator('#app [data-act="ov"][data-arg="reqs"]').click();
+  await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
+  assert.equal(await page.inputValue('#fmsg'), 'Changed during save');
+  console.log('PASS actions locked and in-flight edits retained after save and reopen');
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.locator('[data-act="logout"]:visible').first().click();
   await page.waitForSelector('#pin');

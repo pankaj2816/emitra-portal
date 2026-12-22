@@ -293,7 +293,7 @@ function gdb_() {
       const left = Math.max(1, Math.round(3600 - (now - t0) / 1000));
       cache.put(k, (n + 1) + '|' + t0, left);
     },
-    dropFile: id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} },
+    dropFile: id => { const f = DriveApp.getFileById(id); if (!f.isTrashed()) f.setTrashed(true); try { cache.remove('sf:' + id); } catch (e) {} },
     get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(RQ().getRange(i, 7).getValue()) : null; },
     // Match the dedicated JSON field in existing column G. No sheet migration required.
     bySubmission: hash => {
@@ -314,8 +314,8 @@ function gdb_() {
     del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); changed.add('rqv'); },
     // owner list summary (see listSum in Core.gs): valid only while no request changed since it was made
     sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
-    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum2'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
-    sumPut: (v, l) => { try { cache.put('lsum2', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum2'); } catch (e2) {} } },
+    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum3'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
+    sumPut: (v, l) => { try { cache.put('lsum3', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum3'); } catch (e2) {} } },
     nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {
@@ -522,11 +522,11 @@ function pushDb_() {
 function getPublic() { return run_('getPublic', []); }
 function createRequest(p) { return run_('createRequest', [p]); }
 function getRequest(id, m, k) { return run_('getRequest', [id, m, k]); }
-function getFile(id, m, k, w) { return run_('getFile', [id, m, k, w]); }
-function custResend(id, m, k, d) { return run_('custResend', [id, m, k, d]); }
-function custIssue(id, m, k, t) { return run_('custIssue', [id, m, k, t]); }
+function getFile(id, m, k, w, rev) { return run_('getFile', [id, m, k, w, rev]); }
+function custResend(id, m, k, d, rev) { return run_('custResend', [id, m, k, d, rev]); }
+function custIssue(id, m, k, t, rev) { return run_('custIssue', [id, m, k, t, rev]); }
 function custSign(id, m, k, p) { return run_('custSign', [id, m, k, p]); }
-function custPaid(id, m, k, u) { return run_('custPaid', [id, m, k, u]); }
+function custPaid(id, m, k, u, proof, rev) { return run_('custPaid', [id, m, k, u, proof, rev]); }
 function ownerStatus() { return run_('ownerStatus', []); }
 function ownerSetPin(pin) { return run_('ownerSetPin', [pin]); }
 function ownerLogin(pin) { return run_('ownerLogin', [pin]); }
@@ -566,6 +566,31 @@ function ownerVisitAct(t, id, a) { return run_('ownerVisitAct', [t, id, a]); }
 function ownerSaveDate(t, d) { return run_('ownerSaveDate', [t, d]); }
 function ownerDelDate(t, id) { return run_('ownerDelDate', [t, id]); }
 function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
+// Editor-only inventory for legacy cleanup review. Never deletes or opens document contents.
+// An upload in progress can appear here. Recheck candidates against records before taking action.
+function reviewUnlinkedFiles_() {
+  const rows = gdb_().all(), requests = new Set(rows.map(r => r.id));
+  const signatures = new Set();
+  rows.forEach(r => {
+    for (const sig of [...(r.voided || []), r.sign]) if (sig && sig.img) signatures.add(sig.img);
+  });
+  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('ROOT'));
+  const dirs = root.getFolders(), candidates = { approvals: [], folders: [] };
+  while (dirs.hasNext()) {
+    const dir = dirs.next(), name = dir.getName();
+    if (dir.isTrashed()) continue;
+    if (/^MC-[0-9]+$/.test(name) && !requests.has(name)) candidates.folders.push(dir.getId());
+    if (name !== 'approvals') continue;
+    const files = dir.getFiles();
+    while (files.hasNext()) {
+      const file = files.next();
+      if (!file.isTrashed() && !signatures.has(file.getId())) candidates.approvals.push(file.getId());
+    }
+  }
+  console.log('Review counts', candidates.approvals.length, candidates.folders.length);
+  return candidates;
+}
+
 function purgeOld() { return run_('purgeOld', []); }
 function ownerPush(t, op, ep) { return run_('ownerPush', [t, op, ep]); }
 function pushPeek(k, since) { return run_('pushPeek', [k, since]); }

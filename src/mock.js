@@ -62,13 +62,13 @@ function mockSeed(core) {
   const ct = 'Sample consent';
   PIN = core.ownerLogin('123456');
   const ra = core.createRequest({ svc: 'college', name: 'Pooja Saini', mobile: '9000000003', note: 'B.A. first year', consent: true, consentText: ct, docs: [doc('10th marksheet', '10th Marksheet', '#2f6f8f'), doc('12th marksheet', '12th Marksheet', '#2f6f8f'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555'), doc('Jan Aadhaar card', 'Jan Aadhaar', '#b5541c')] }), a = ra.id;
-  core.ownerAct(PIN, a, 'preview', { form: { 'Student name': 'Pooja Saini', 'Course': 'B.A. Part 1', 'Category': 'OBC' } });
-  core.custSign(a, '9000000003', ra.key, { name: 'Pooja Saini', ok: true, img: sig(), consentText: ct });
-  core.custPaid(a, '9000000003', ra.key, '634512987001');
-  core.ownerAct(PIN, a, 'confirmPay'); core.ownerAct(PIN, a, 'submitted', { appNo: 'CLG/2026/58841' });
+  core.ownerAct(PIN, a, 'preview', { rev: ra.request.rev, form: { 'Student name': 'Pooja Saini', 'Course': 'B.A. Part 1', 'Category': 'OBC' } });
+  core.custSign(a, '9000000003', ra.key, { rev: core.ownerGet(PIN, a).rev, name: 'Pooja Saini', ok: true, img: sig(), consentText: ct });
+  core.custPaid(a, '9000000003', ra.key, '634512987001', null, core.ownerGet(PIN, a).rev);
+  core.ownerAct(PIN, a, 'confirmPay', { rev: core.ownerGet(PIN, a).rev }); core.ownerAct(PIN, a, 'submitted', { rev: core.ownerGet(PIN, a).rev, appNo: 'CLG/2026/58841' });
   core.createRequest({ svc: 'pan', name: 'Rahul Meena', mobile: '9000000002', note: 'Name spelling is wrong on PAN', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Passport size photo', 'Photo', '#555'), doc('Signature', 'Signature', '#555')] });
   const rc = core.createRequest({ svc: 'aadhaar', name: 'Sunita Sharma', mobile: '9000000001', note: 'Address change after shifting house', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Proof of address (bill or bank passbook)', 'Bank Passbook', '#2f6f8f')] }), c = rc.id;
-  core.ownerAct(PIN, c, 'preview', { form: { 'Aadhaar number': 'XXXX XXXX 4821', 'Full name': 'Sunita Sharma', 'Father / husband name': 'Ramesh Sharma', 'Date of birth': '12-08-1988', 'New address': 'House 14, Gandhi Nagar, Ward 7', 'Mobile': '9000000001' }, msg: 'Please check the new address carefully.' });
+  core.ownerAct(PIN, c, 'preview', { rev: rc.request.rev, form: { 'Aadhaar number': 'XXXX XXXX 4821', 'Full name': 'Sunita Sharma', 'Father / husband name': 'Ramesh Sharma', 'Date of birth': '12-08-1988', 'New address': 'House 14, Gandhi Nagar, Ward 7', 'Mobile': '9000000001' }, msg: 'Please check the new address carefully.' });
   const ch = core.chatStart({ name: 'Anil Kumar', mobile: '9000000004', text: 'Namaste, is the shop open on Sunday? I need a caste certificate.' });
   core.ownerChatSend(PIN, ch.id, 'Namaste Anil ji. Yes, open 10 am to 2 pm on Sunday. Please bring your Aadhaar and Jan Aadhaar.');
   core.chatSend(ch.id, ch.key, 'Thank you, I will come.');

@@ -1,7 +1,7 @@
 // Lets the website be added to a phone home screen. Always tries the network first,
 // so customers see the latest version; the saved copy is used when offline, or when the
 // network is very slow (no answer in 4 seconds) so the page still opens quickly.
-const C = 'emitra-v12';
+const C = 'emitra-v13';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => /^emitra-v\d+$/.test(x) && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // tapping an owner notification opens (or brings back) the owner page
