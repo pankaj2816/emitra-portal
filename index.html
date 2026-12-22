@@ -7,20 +7,21 @@
 <meta name="apple-mobile-web-app-title" content="Sugam Seva">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="96x96" href="favicon.png">
 <meta name="description" content="Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sugam Seva · eMitra Kendra">
 <meta property="og:title" content="Sugam Seva · eMitra Kendra">
 <meta property="og:description" content="Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.">
 <meta property="og:locale" content="hi_IN">
-<meta name="twitter:card" content="summary">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://sugamseva.com/">
 <meta property="og:url" content="https://sugamseva.com/">
-<meta property="og:image" content="https://sugamseva.com/icon-512.png">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
-<script type="application/ld+json" id="shopld">{"@context": "https://schema.org", "@type": "LocalBusiness", "name": "Sugam Seva eMitra Kendra", "description": "Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.", "url": "https://sugamseva.com/", "image": "https://sugamseva.com/icon-512.png"}</script>
+<meta property="og:image" content="https://sugamseva.com/brand/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Sugam Seva">
+<script type="application/ld+json" id="shopld">{"@context": "https://schema.org", "@type": "LocalBusiness", "name": "Sugam Seva eMitra Kendra", "description": "Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.", "url": "https://sugamseva.com/", "image": "https://sugamseva.com/brand/share.png", "logo": "https://sugamseva.com/icon-512.png"}</script>
 <style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep #initial,html.deep header button[onclick]{display:none}
 html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family:system-ui,'Noto Sans Devanagari',sans-serif!important}</style>
 <script>
@@ -66,12 +67,15 @@ input,textarea,select{font:16px Mukta,system-ui,sans-serif;width:100%;padding:10
 textarea{min-height:96px}
 label{display:block;font-weight:600;margin:12px 0 4px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400}.chk input{width:22px;min-height:22px;margin-top:3px;flex:none;accent-color:var(--rani)}
-header{background:var(--rani);color:#fff;padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header{background:light-dark(#fff,#22121a);color:light-dark(#7a1636,#f7ece7);padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
 .brand{display:flex;gap:10px;align-items:center;cursor:pointer}.brand b{font-size:20px;line-height:1}.brand small{display:block;opacity:.85;font-size:14px}
+.brandlogo{display:block;flex:none}.brandlogo img{display:block;width:176px;height:42px}.brandlogo+small{width:min-content;max-width:110px;max-height:2.4em;overflow:hidden;line-height:1.2;font-size:13px;font-weight:600;padding-left:10px;border-left:1.5px solid var(--line)}@media(max-width:374px){.brandlogo+small{display:none}}
+#footlogo{flex-basis:auto;display:block}#footlogo[hidden]{display:none}#footlogo+#foot{align-self:center;margin-right:auto}
+.logo img{display:block;width:84%;height:auto}.logo.mark{background:#fff}
 .logo{width:40px;height:40px;border-radius:10px;background:var(--gold);color:var(--rani);display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
-header button{border-color:rgba(255,255,255,.5);color:#fff;min-height:38px;padding:0 12px;font-size:15px}
-header button.on{background:#fff;color:var(--rani);border-color:#fff}
+header button{border-color:var(--line);color:inherit;min-height:38px;padding:0 12px;font-size:15px}
+header button.on{background:var(--rani);color:#fff;border-color:var(--rani)}
 .hero{background:var(--rani);color:#fff}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
 .hero p{font-size:18px;opacity:.92;max-width:34em}
@@ -130,7 +134,7 @@ footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14
 header{gap:14px}
 header nav.links{display:flex;gap:2px;margin-left:auto}
 header nav.links button{border:0;font-weight:600}
-header nav.links button:hover{background:rgba(255,255,255,.12)}
+header nav.links button:hover{background:var(--soft)}
 header .quiet{border-color:transparent;opacity:.85}
 @media(max-width:760px){header nav.links{display:none}header{position:static}}
 #bnav{display:none}
@@ -263,7 +267,7 @@ button:not(.pri):not(.gold):not(.bad):not(.quiet):not(.ghostw):not(.svc):not(.kp
 button.pri:hover,.btn.pri:hover{background:color-mix(in srgb,var(--rani) 88%,#000)}
 button.bad:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 button.quiet,.btn.quiet{border-color:transparent;color:var(--mut)}
-header button.quiet,header .btn.quiet{color:#fff}
+header button.quiet,header .btn.quiet{color:inherit}
 button.quiet:hover{color:var(--ink);background:var(--soft)}
 button.sm,.btn.sm{min-height:38px;border-radius:var(--r1);font-size:15px}
 .wide{width:100%}
@@ -340,7 +344,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="busy"></div>
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
-<header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div><nav class="links"><button data-act="home" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Home</span><span class="initial-hi">होम</span></button><button data-act="toSvc" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Services</span><span class="initial-hi">सेवाएँ</span></button><button data-act="toTrack" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Track</span><span class="initial-hi">आवेदन देखें</span></button><button data-act="help" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Help</span><span class="initial-hi">मदद</span></button></nav><div class="tabs"><button data-act="lang" onclick="window.initialAction=this.dataset.act"><span class="initial-en">हिंदी</span><span class="initial-hi">English</span></button></div></header>
+<header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="./brand/logo-light.webp"><img src="./brand/logo.webp" width="176" height="42" alt="Sugam Seva" decoding="sync"></picture><small>eMitra Kendra</small></div><nav class="links"><button data-act="home" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Home</span><span class="initial-hi">होम</span></button><button data-act="toSvc" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Services</span><span class="initial-hi">सेवाएँ</span></button><button data-act="toTrack" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Track</span><span class="initial-hi">आवेदन देखें</span></button><button data-act="help" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Help</span><span class="initial-hi">मदद</span></button></nav><div class="tabs"><button data-act="lang" onclick="window.initialAction=this.dataset.act"><span class="initial-en">हिंदी</span><span class="initial-hi">English</span></button></div></header>
 <main id="app"><div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest('[data-act]')?.dataset.act"><section class="hero band"><div class="wrap"><div class="initial-en" lang="en">
   <h1>Government forms, without the queue</h1>
   <p>Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.</p>
@@ -358,7 +362,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
 <div id="chat"></div>
-<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
+<footer><div class="wrap"><img id="footlogo" src="./brand/logo-light.webp" width="176" height="42" alt="Sugam Seva" loading="lazy"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close / बंद करें</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -372,6 +376,10 @@ const DEMO=!!window.MOCK;
 const API=window.API_URL||'';
 const ROOT=window.ROOT||'';
 const BRAND={gcid:(window.BRAND&&window.BRAND.gcid)||'',gacct:(window.BRAND&&window.BRAND.gacct)||''};
+const brandLogo=$('#top .brandlogo').outerHTML;
+const brandDir=$('#top .brandlogo img').getAttribute('src').replace(/[^/]*$/,'');
+const ownName=s=>/^sugam\s*seva$/i.test(s.name.trim());
+const shopMark=s=>ownName(s)?`<span class="logo mark"><img src="${brandDir}mark.webp" alt=""></span>`:`<span class="logo">${esc(s.name.trim()[0]||'S')}</span>`;
 const KP=DEMO?'demo-':'';
 const UKEY=KP+'mcc-emitra-ui2';
 if(!DEMO)try{if(!localStorage.getItem('ss-clean1')){const u=JSON.parse(localStorage.getItem(UKEY)||'{}');localStorage.setItem(UKEY,JSON.stringify({lang:u.lang,lc:u.lc,mine:[]}));['mcc-chat','mcc-visits','mcc-odraft'].forEach(k=>localStorage.removeItem(k));localStorage.setItem('ss-clean1','1');}}catch(e){}
@@ -667,9 +675,10 @@ const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
 const vOn=!!(P&&P.shop.visits&&P.shop.visits.on);
 const links=cust?[['home','home','Home','होम'],['toSvc','grid','Services','सेवाएँ'],['toTrack','track','Track','आवेदन देखें'],...(vOn?[['visit','cal','Book a visit','विज़िट बुक करें']]:[]),['help','help','Help','मदद']]:[];
-$('#top').innerHTML=`<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0]||'S')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
+$('#top').innerHTML=`<div class="brand" data-act="home">${ownName(s)?brandLogo+(s.sub?`<small>${esc(s.sub)}</small>`:''):shopMark(s)+`<div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div>`}</div>
   <nav class="links">${links.map(([a,i,e,h])=>`<button data-act="${a}">${L(e,h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang==='hi'?'English':'हिंदी'}</button>${API&&cust?'':`<button class="quiet" data-act="role" data-arg="${cust?'owner':'customer'}">${cust?ic('lock')+L('Owner','संचालक'):L('Customer view','ग्राहक पेज')}</button>`}</div>`;
+$('#footlogo').hidden=!ownName(s);
 $('#foot').textContent=[s.name,s.sub,s.addr,s.phone].filter(Boolean).join(' · ');
 if(API&&!window.OWNER_PAGE&&!location.hash)afterPaint(()=>{if(P?.shop===s)shopLd(s);});
 else shopLd(s);
@@ -806,7 +815,7 @@ let ldLast='';
 const shopLd=s=>{
 if(!API||!s||!s.name)return;
 const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],h=s.hours||{},ph=String(s.phone||'').replace(/\D/g,'').slice(-10);
-const o={'@context':'https://schema.org','@type':'LocalBusiness',name:s.name+(s.sub?' '+s.sub:''),url:location.origin+'/',image:location.origin+'/icon-512.png',
+const o={'@context':'https://schema.org','@type':'LocalBusiness',name:s.name+(s.sub?' '+s.sub:''),url:location.origin+'/',image:location.origin+'/brand/share.png',logo:location.origin+'/icon-512.png',
 description:'Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online and pay by UPI.'};
 if(s.addr)o.address={'@type':'PostalAddress',streetAddress:s.addr,addressCountry:'IN'};
 if(ph.length===10)o.telephone='+91'+ph;
@@ -816,7 +825,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd","faq":"./src/features/faq.js?v=fc20e3c18f63"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=4e44c49c3927","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=a5c611d183a1","faq":"./src/features/faq.js?v=fc20e3c18f63"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -1275,7 +1284,7 @@ const current=()=>ui.role==='owner'?OR:R;
 const r=current(),view=ui.view;
 if(!r?.ack)return;
 try{
-const html=await featureTask('approval',{r,P,ui,L,esc,ackText,nm,rupee,fmt});
+const html=await featureTask('approval',{shopMark,r,P,ui,L,esc,ackText,nm,rupee,fmt});
 if(r===current()&&view===ui.view)openModal(L('Approval copy','स्वीकृति की कॉपी'),html);
 }catch(e){fail(e);}
 },
@@ -1377,7 +1386,7 @@ const n=CHD?CHD.unread:0;
 box.innerHTML=`<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us','हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us','हमसे चैट करें')}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;
 return;
 }
-return featureView("chat",{box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom});
+return featureView("chat",{shopMark,box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom});
 }
 function chatMsgs(){
 if(!CHD)return`<p class="muted small">${L('Loading…','लोड हो रहा है…')}</p>`;
