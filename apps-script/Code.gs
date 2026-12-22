@@ -171,6 +171,7 @@ function gdb_() {
   const CF = () => cf_ || (cf_ = SS().getSheetByName('Config'));
   const ROOT = () => root_ || (root_ = DriveApp.getFolderById(props.getProperty('ROOT')));
   const cache = CacheService.getScriptCache();
+  const changed = new Set();
   let inTx = false;   // inside the write lock the config is always read from the sheet, never from the cache
   const rowOf = id => { const f = RQ().getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   const folder = name => { const it = ROOT().getFoldersByName(name); return it.hasNext() ? it.next() : ROOT().createFolder(name); };
@@ -201,7 +202,35 @@ function gdb_() {
     push: pushDb_(),   // phone alerts (see below)
     setCfg: cfgWrite,
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
-    tx: fn => { const lock = LockService.getScriptLock(); lock.waitLock(20000); inTx = true; try { const out = fn(); SpreadsheetApp.flush(); return out; } finally { inTx = false; lock.releaseLock(); } },
+    tx: fn => {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      inTx = true;
+      try {
+        const out = fn();
+        SpreadsheetApp.flush();
+        return out;
+      } finally {
+        // Publish versions after the sheet write is visible. A cache failure must
+        // not turn a successful write into a failed response.
+        inTx = false;
+        try {
+          changed.forEach(k => {
+            try { cache.put(k, Utilities.getUuid(), 21600); }
+            catch (e) { try { cache.remove(k); } catch (ignored) {} }
+          });
+          changed.clear();
+        } finally { lock.releaseLock(); }
+      }
+    },
+    versions: () => {
+      try {
+        const v = cache.getAll(['rqv', 'chatv']);
+        // A cold cache must still receive a version, even on a quiet day.
+        if (!v.chatv) { v.chatv = Utilities.getUuid(); cache.put('chatv', v.chatv, 21600); }
+        return v;
+      } catch (e) { return {}; }
+    },
     rand: () => Utilities.getUuid(),
     // counters in a fixed one-hour window: "count|start time". Bumping never makes the window longer.
     tries: k => Number(String(cache.get(k) || '0').split('|')[0]) || 0,
@@ -212,14 +241,23 @@ function gdb_() {
     },
     dropFile: id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} },
     get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(RQ().getRange(i, 7).getValue()) : null; },
+    // Match the dedicated JSON field in existing column G. No sheet migration required.
+    bySubmission: hash => {
+      const n = RQ().getLastRow();
+      if (n < 2) return null;
+      const hit = RQ().getRange(2, 7, n - 1, 1).createTextFinder('"submission":"' + hash + '"').matchCase(true).findNext();
+      if (!hit) return null;
+      const r = JSON.parse(hit.getValue());
+      return r.submission === hash ? r : null;
+    },
     all: () => { const n = RQ().getLastRow(); return n < 2 ? [] : RQ().getRange(2, 7, n - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
     put: r => {
+      changed.add('rqv');
       const vals = [safe(r.id), new Date(r.created), safe(r.status), safe(r.name), safe(r.mobile), safe(r.svc), JSON.stringify(r)];
       const i = rowOf(r.id);
       if (i > 1) RQ().getRange(i, 1, 1, 7).setValues([vals]); else RQ().appendRow(vals);
-      cache.put('rqv', Utilities.getUuid(), 21600);
     },
-    del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); cache.put('rqv', Utilities.getUuid(), 21600); },
+    del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); changed.add('rqv'); },
     // owner list summary (see listSum in Core.gs): valid only while no request changed since it was made
     sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
     sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
@@ -282,9 +320,10 @@ function gdb_() {
       while (j.length > 45000 && c.msgs.length > 1) { c.msgs.shift(); j = JSON.stringify(c); }   // one cell holds at most 50,000 characters
       const vals = [safe(c.id), new Date(c.last), safe(c.name), safe(c.mobile || ''), c.unreadO || 0, j];
       const i = chatRow(sh, c.id);
+      changed.add('chatv');
       if (i > 1) sh.getRange(i, 1, 1, 6).setValues([vals]); else sh.appendRow(vals);
     },
-    chatDel: id => { const sh = SS().getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    chatDel: id => { const sh = SS().getSheetByName('Chats'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) { changed.add('chatv'); sh.deleteRow(i); } },
     // Visit bookings: sheet "Visits" in the same private spreadsheet (made the first time someone books)
     visitGet: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 7).getValue()) : null; },
     visitAll: () => { const sh = SS().getSheetByName('Visits'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },

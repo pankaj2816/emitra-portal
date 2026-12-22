@@ -11,6 +11,7 @@ function mockDb() {
   const db = {
     cfg: () => cp(D.cfg), setCfg: c => { D.cfg = cp(c); save(); },
     get: id => D.req[id] ? cp(D.req[id]) : null,
+    bySubmission: hash => cp(Object.values(D.req).find(r => r.submission === hash) || null),
     all: () => Object.values(D.req).map(cp),
     put: r => { D.req[r.id] = cp(r); save(); },
     del: id => { delete D.req[id]; save(); },

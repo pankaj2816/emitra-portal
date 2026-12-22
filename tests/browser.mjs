@@ -1,0 +1,104 @@
+// Optional browser test. Requires playwright-core and installed Chrome.
+// Run from repository root with node tests/browser.mjs. All network requests are intercepted.
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const read = path => readFileSync(path, 'utf8');
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [], calls = [], submissions = [];
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  const { db, api } = vm.runInNewContext(read('src/core.js') + '\n' + read('src/mock.js') +
+    '\nconst {db}=mockDb(); ({db,api:makeCore(db)})', { crypto, localStorage: { getItem: () => null, setItem() {} } });
+  let mode = 'lost';
+  await context.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.hostname === 'portal.test' && ['/', '/owner/', '/demo.html'].includes(url.pathname)) {
+      const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
+    }
+    if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
+    const { fn, a } = req.postDataJSON();
+    calls.push(fn);
+    if (mode === 'slots-down' && fn === 'visitSlots') return route.abort();
+    let result;
+    try {
+      result = { v: api[fn](...a) };
+      if (fn === 'createRequest') {
+        submissions.push(a[0].submission);
+        if (mode === 'lost') { mode = 'retry'; return route.abort(); }
+        if (mode === 'legacy') delete result.v.request;
+      }
+    } catch (e) { result = { e: e.message }; }
+    await route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: result });
+  });
+  const submit = page.locator('[data-act="submitReq"]:visible').first();
+  async function fill() {
+    await page.goto('https://portal.test/#svc=aadhaar');
+    await page.waitForSelector('#cn');
+    for (const i of [0,1]) {
+      await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
+        name: 'sample.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF')
+      });
+      await page.locator('.dpdf').nth(i).waitFor();
+    }
+    await page.fill('#cn', 'Synthetic Test');
+    await page.fill('#cm', '9000000001');
+    await page.check('#cok');
+    await submit.click();
+  }
+  await fill();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.length > 0);
+  await submit.click();
+  await page.waitForSelector('#modal.on .big');
+  assert.equal(submissions.length, 2);
+  assert.match(submissions[0], /^[0-9a-f]{32}$/);
+  assert.equal(submissions[0], submissions[1]);
+  assert.equal(db.all().length, 1);
+  assert.equal(calls.includes('getRequest'), false);
+  assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[0].id);
+  console.log('PASS lost response, same token on retry, one row, receipt, no follow-up read');
+  await page.goto('about:blank');
+  mode = 'legacy';
+  await fill();
+  await page.waitForSelector('#modal.on .big');
+  assert.equal(db.all().length, 2);
+  assert.notEqual(submissions[2], submissions[1]);
+  assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[1].id);
+  console.log('PASS intentional new submission and legacy receipt');
+  await page.goto('about:blank');
+  await page.goto('https://portal.test/');
+  await page.locator('[data-act="visit"]:visible').first().click();
+  await page.locator('[data-act="vtime"]:enabled').first().click();
+  await page.fill('#vname', 'Local Test');
+  await page.fill('#vmob', '9000000001');
+  mode = 'slots-down';
+  await page.click('[data-act="visitBook"]');
+  await page.waitForSelector('#modal.on .okbig');
+  assert.equal(db.visitAll()[0].status, 'booked');
+  await page.locator('#modal.on [data-act="closeModal"]').first().click();
+  const cancel = page.locator('[data-act="visitCancel"]').first();
+  await cancel.click();
+  await cancel.click();
+  await cancel.waitFor({ state: 'hidden' });
+  assert.equal(db.visitAll()[0].status, 'cancelled');
+  assert.equal(calls.filter(fn => fn === 'visitBook').length, 1);
+  console.log('PASS booking and cancellation survive failed slot refresh');
+  await page.goto('https://portal.test/demo.html');
+  await page.waitForSelector('[data-act="svc"]');
+  await page.locator('[data-act="role"][data-arg="owner"]').first().click();
+  await page.fill('#pin', '123456');
+  await page.click('[data-act="login"]');
+  await page.locator('[data-act="oreq"]').first().click();
+  await page.waitForSelector('[data-act="odlAll"]');
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.locator('[data-act="logout"]:visible').first().click();
+  await page.waitForSelector('#pin');
+  assert.deepEqual(errors, []);
+  console.log('PASS generated demo, owner login, request details, logout');
+} finally { await browser.close(); }

@@ -407,6 +407,8 @@ const daysLeft=d=>Math.round((Date.parse(d+'T00:00:00Z')-Date.parse(istToday()+'
 const rupee=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3500);};
 const ERR={
+TIMEOUT:['The server took too long. Check the status before repeating a change.','सर्वर से जवाब नहीं मिला। दोबारा भेजने से पहले स्थिति जाँचें।'],
+UNCERTAIN:['No receipt received. Retry with the same details and files in this tab.','रसीद नहीं मिली। इसी टैब में वही जानकारी और दस्तावेज़ फिर से भेजें।'],
 PIN:['Wrong PIN','गलत PIN'],SESSION:['Logged out for safety after 15 minutes without use. Please log in again.','सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'],NOTOWNER:API?['Please sign in with the shop\'s Google account again.','कृपया दुकान के Google खाते से फिर से साइन इन करें।']:['Owner tools work only from the owner link, signed in to the shop Google account.','संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'],LOCKED:['Too many wrong PINs. Try again in 15 minutes.','बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
 NOTFOUND:['No request found. Check the request ID, mobile number and 6-digit code.','आवेदन नहीं मिला। आवेदन संख्या, मोबाइल नंबर और 6 अंकों का कोड जाँचें।'],
 DETAILS:['Please fill your name and a 10-digit mobile number.','कृपया नाम और 10 अंकों का मोबाइल नंबर भरें।'],
@@ -441,11 +443,31 @@ let busy=0;
 let GID='';
 const PHKEY=(DEMO?'demo-':'')+'ss-dev';
 let DEV='';try{DEV=API?localStorage.getItem(PHKEY)||'':'';}catch(e){}
-const setDev=k=>{DEV=k||'';try{if(DEV)localStorage.setItem(PHKEY,DEV);else localStorage.removeItem(PHKEY);}catch(e){}
-if(API&&'caches'in window)caches.open('ss-push').then(c=>DEV?c.put('dev',new Response(DEV)):c.delete('dev')).catch(()=>{});};
-const devBackup=async()=>{if(DEV||!API||!('caches'in window))return;try{const r=await(await caches.open('ss-push')).match('dev');const k=r?(await r.text()).trim():'';if(/^[0-9a-f]{64}$/.test(k))setDev(k);}catch(e){}};
+let deviceWrite=Promise.resolve();
+const setDev=k=>{
+DEV=k||'';
+try{if(DEV)localStorage.setItem(PHKEY,DEV);else localStorage.removeItem(PHKEY);}catch(e){}
+if(API&&'caches'in window)deviceWrite=deviceWrite.then(async()=>{
+const cache=await caches.open('ss-push');
+if(k)await cache.put('/dev',new Response(k));
+else await cache.delete('/dev');
+await cache.delete('/owner/dev');
+}).catch(()=>{});
+};
+const devBackup=async()=>{
+if(!API||!('caches'in window))return;
+if(DEV){setDev(DEV);return;}
+try{
+await deviceWrite;
+const cache=await caches.open('ss-push');
+const r=await cache.match('/dev')||await cache.match('/owner/dev');
+const k=r?(await r.text()).trim():'';
+if(/^[0-9a-f]{64}$/.test(k))setDev(k);
+}catch(e){}
+};
 const rememberPhone=force=>{if(!API||!ui.pin||(DEV&&!force)||(!force&&!isStandalone()))return Promise.resolve();
-return call('ownerDevice',ui.pin,'add').then(k=>{if(k){setDev(k);if(force)toast(L('This phone is remembered. The owner app will open without signing in.','यह फ़ोन याद रखा गया। संचालक ऐप बिना साइन इन खुलेगा।'));}else toast(L('Could not remember this phone. Please try again.','यह फ़ोन याद नहीं रखा जा सका। फिर से कोशिश करें।'));if(ui.view==='settings')renderKeep();})
+const token=ui.pin;
+return call('ownerDevice',token,'add').then(k=>{if(ui.pin!==token)return;if(k){setDev(k);if(force)toast(L('This phone is remembered. The owner app will open without signing in.','यह फ़ोन याद रखा गया। संचालक ऐप बिना साइन इन खुलेगा।'));}else toast(L('Could not remember this phone. Please try again.','यह फ़ोन याद नहीं रखा जा सका। फिर से कोशिश करें।'));if(ui.view==='settings')renderKeep();})
 .catch(e=>{toast(L('Could not remember this phone','यह फ़ोन याद नहीं रखा जा सका')+' ('+String(e&&e.message||e).slice(0,20)+')');});};
 let quiet=false;
 const call=(fn,...a)=>new Promise((res,rej)=>{
@@ -453,9 +475,16 @@ const show=!quiet;if(show){busy++;$('#busy').classList.add('on');}
 const done=()=>{if(show&&--busy<=0){busy=0;$('#busy').classList.remove('on');}};
 const ok=v=>{done();res(v);},bad=e=>{done();rej(e);};
 try{
-if(API)fetch(API,{method:'POST',body:JSON.stringify({fn:fn,a:a,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined}),credentials:'omit',redirect:'follow'})
+if(API){
+const controller=new AbortController();
+const body=JSON.stringify({fn,a,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
+const timeout=setTimeout(()=>controller.abort(),body.length>100000||/^(createRequest|ownerFiles?|getFile)$/.test(fn)?120000:35000);
+fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redirect:'follow'})
 .then(r=>{if(!r.ok)throw new Error('NET');return r.json();})
-.then(j=>j&&j.e?bad(new Error(j.e)):ok(j?j.v:null)).catch(bad);
+.then(j=>j&&j.e?bad(new Error(j.e)):ok(j?j.v:null))
+.catch(e=>bad(new Error(fn==='createRequest'?'UNCERTAIN':controller.signal.aborted?'TIMEOUT':'NET')))
+.finally(()=>clearTimeout(timeout));
+}
 else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
 else setTimeout(()=>{try{ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a)??null)));}catch(e){bad(e);}},150);
 }catch(e){bad(e);}
@@ -494,18 +523,28 @@ const link=url?`<p><a href="${esc(url)}" target="_blank" rel="noopener">${L('Ope
 if(/^data:image\//.test(f.data))return openModal(title||f.name,`<img src="${esc(f.data)}" alt="">${link}`);
 try{const b=atob(f.data.split(',')[1]),u8=new Uint8Array(b.length);for(let k=0;k<b.length;k++)u8[k]=b.charCodeAt(k);const bu=URL.createObjectURL(new Blob([u8],{type:f.type}));openModal(title||f.name,`<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file','फ़ाइल खोलें')}</a>${link}`);}catch(e){toast(L('Could not open file','फ़ाइल नहीं खुली'));}
 }
-const FC={},FCP={};
+let FC={},FCP={};
+const clearDocs=()=>{FC={};FCP={};};
 let filesOld=false;
 const loadAllDocs=(r,c)=>FCP[r.id]=(async()=>{
 if(filesOld)return;
-try{const list=await(c||qcall)('ownerFiles',ui.pin,r.id);(list||[]).forEach(f=>{if(f&&f.id&&f.data)FC[f.id]=f;});}
-catch(e){if(isOld(e))filesOld=true;else{delete FCP[r.id];throw e;}}
+const cache=FC;
+try{
+const list=await(c||qcall)('ownerFiles',ui.pin,r.id);
+if(cache!==FC)throw new Error('STALE');
+(list||[]).forEach(f=>{if(f&&f.id&&f.data)cache[f.id]=f;});
+}catch(e){if(isOld(e))filesOld=true;else{if(cache===FC)delete FCP[r.id];throw e;}}
 })();
-const prefetchDocs=r=>{if(r&&!r.purged&&r.docs.some(d=>d.id&&!FC[d.id])&&!FCP[r.id])loadAllDocs(r).catch(()=>{});};
 const getDoc=async(r,fid)=>{
-if(FC[fid])return FC[fid];
-if(FCP[r.id]){try{await FCP[r.id];}catch(e){}if(FC[fid])return FC[fid];}
-const f=await call('ownerFile',ui.pin,r.id,fid);if(f&&f.data)FC[fid]=f;return f;
+const cache=FC;
+if(!ui.pin||!OR||OR.id!==r.id)throw new Error('STALE');
+if(FCP[r.id])try{await FCP[r.id];}catch(e){}
+if(cache!==FC)throw new Error('STALE');
+if(cache[fid])return cache[fid];
+const f=await call('ownerFile',ui.pin,r.id,fid);
+if(cache!==FC)throw new Error('STALE');
+if(f&&f.data)cache[fid]=f;
+return f;
 };
 const safeName=v=>String(v||'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim().slice(0,80)||'file';
 const dlName=(r,d)=>{const ext=(String(d.name).match(/\.([a-z0-9]{1,5})$/i)||[,(d.type||'').split('/')[1]||'bin'])[1].replace('jpeg','jpg');return safeName(r.id+' '+r.name+' - '+(d.label||d.name))+'.'+ext.toLowerCase();};
@@ -965,9 +1004,10 @@ const rid=v=>{const x=String(v||'').toUpperCase().replace(/[\s_]/g,'');const m=x
 const remember=r=>{ui.mine=[{id:r.id,key:r.key||RK,mobile:r.mobile,name:r.name,svcName:r.svcName},...ui.mine.filter(m=>m.id!==r.id)];saveUi();};
 const refreshPub=()=>qcall('getPublic').then(p=>{P=p;}).catch(()=>{});
 const loadOwner=async(q)=>{
-const c=q?qcall:call;let b;
+const token=ui.pin,c=q?qcall:call;let b;
 try{b=await c('ownerBoot',ui.pin);}
 catch(e){if(!isOld(e))throw e;const[list,cfg,chats,visits]=await Promise.all([c('ownerList',ui.pin),c('ownerCfg',ui.pin),c('ownerChats',ui.pin),c('ownerVisits',ui.pin)]);b={list,cfg,chats,visits};}
+if(!token||token!==ui.pin)return;
 O=Object.assign({log:O&&O.log},b);knownIds=new Set(O.list.map(r=>r.id));saveOwn();
 };
 let knownIds=null;
@@ -987,7 +1027,20 @@ if(/SESSION|NOTOWNER|GWRONG|PIN/.test(m)){if(!/SESSION|PIN/.test(m))GID='';saveO
 }
 A.role('owner');
 };
-const ownerErr=e=>{const k=fail(e);if(k==='PIN'||k==='NOTOWNER'||k==='SESSION'){ui.pin='';O=null;if(k==='NOTOWNER'){GID='';setDev('');ui.ost={isOwner:false,hasPin:true};}saveOwn();render();}return k;};
+const ownerErr=e=>{if(e&&e.message==='STALE')return;const k=fail(e);if(k==='PIN'||k==='NOTOWNER'||k==='SESSION'){clearDocs();ui.pin='';O=null;OR=null;OC=null;if(k==='NOTOWNER'){GID='';setDev('');ui.ost={isOwner:false,hasPin:true};}saveOwn();render();}return k;};
+const retryKey=KP+'ss-submission';
+let attempt=null;
+const hexBytes=data=>Array.from(data,b=>b.toString(16).padStart(2,'0')).join('');
+async function submissionToken(payload){
+const text=JSON.stringify(payload);
+const digest=crypto.subtle?hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))):'';
+if(!attempt&&digest)try{attempt=JSON.parse(sessionStorage.getItem(retryKey));}catch(e){}
+if(attempt&&(digest?attempt.digest===digest:attempt.text===text))return attempt.token;
+const token=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+attempt=digest?{digest,token}:{text,token};
+if(digest)try{sessionStorage.setItem(retryKey,JSON.stringify(attempt));}catch(e){}
+return token;
+}
 const A={
 home:()=>go(ui.role==='owner'?'reqs':'home'),
 role:async a=>{ui.role=a;ui.chatOpen=false;if(a==='owner'&&!ui.pin&&API&&BRAND.gcid&&!GID&&!DEV)ui.ost={isOwner:false,hasPin:true};else if(a==='owner'&&!ui.pin){try{ui.ost=await call('ownerStatus');if(DEV&&!ui.ost.isOwner&&!GID)setDev('');}catch(e){if(fail(e)==='GWRONG')GID='';ui.ost={isOwner:false,hasPin:true};}}go(a==='owner'?'reqs':'home');},
@@ -1008,8 +1061,18 @@ if(!$('#cok').checked)return toast(L(...ERR.CONSENT));
 sending=true;const btns=[...document.querySelectorAll('[data-act="submitReq"]')];btns.forEach(x=>{x.disabled=true;x.textContent=L('Sending…','भेज रहे हैं…');});
 try{
 const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.docs[i].en}));
-const{id,key}=await call('createRequest',{svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...CONSENT_UP),docs,website:val('cweb')});
-R=await call('getRequest',id,m,key);RM=m;RK=key;remember(R);pending={};pendFor='';keepCur();go('track',{},true);
+const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...CONSENT_UP),docs,website:val('cweb')};
+payload.submission=await submissionToken(payload);
+const result=await call('createRequest',payload);
+if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
+const{id,key,request}=result;
+RM=m;RK=key;
+remember(request||{id,key,mobile:m,name:n,svcName:{en:s.en,hi:s.hi}});
+attempt=null;
+try{sessionStorage.removeItem(retryKey);}catch(e){}
+pending={};pendFor='';
+if(request){R=request;keepCur();go('track',{},true);}
+else go('home',{},true);
 openModal(L('Request sent','आवेदन भेज दिया गया'),`<p class="muted">${L('Your request ID','आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code','आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.','यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
 sending=false;
 }catch(e){sending=false;fail(e);document.querySelectorAll('[data-act="submitReq"]').forEach(x=>{x.disabled=false;x.textContent=x.closest('.actionbar')?L('Send','भेजें'):L('Send documents','दस्तावेज़ भेजें');});}
@@ -1048,7 +1111,19 @@ viewAck:()=>{const r=ui.role==='owner'?OR:R;if(r&&r.ack)openModal(L('Approval co
 copyAck:async()=>{const r=ui.role==='owner'?OR:R;try{await navigator.clipboard.writeText(ackText(r.ack));toast(L('Copied','कॉपी हो गया'));}catch(e){toast(L('Copy not allowed here','यहाँ कॉपी नहीं हो सका'));}},
 closeModal:()=>{const was=$('#modal').classList.contains('on');$('#modal').classList.remove('on');mPad=null;if(was&&HIST&&history.state&&history.state.m){skipPop=true;history.back();}},
 login:async()=>{const p=val('pin');if(!p)return;try{ui.pin=await call('ownerLogin',p);seen=Date.now();await loadOwner();go('reqs');rememberPhone();}catch(e){fail(e);}},
-logout:()=>{if(ui.pin){const t=ui.pin;(DEV?call('ownerDevice',t,'del').catch(()=>{}):Promise.resolve()).then(()=>{setDev('');return call('ownerLogout',t);}).catch(()=>{}).then(()=>{if(API)GID='';});}ui.pin='';saveOwn();O=null;OR=null;OC=null;ui.editUp=null;go('reqs');},
+logout:reason=>{
+const token=ui.pin,forget=reason!=='idle';
+if(token){
+const revoke=forget&&DEV?qcall('ownerDevice',token,'del'):Promise.resolve();
+revoke.catch(()=>toast(L('Could not confirm phone removal.','फ़ोन हटाने की पुष्टि नहीं हुई।')))
+.then(()=>qcall('ownerLogout',token)).catch(()=>{});
+}
+if(forget)setDev('');
+if(API)GID='';
+clearDocs();ui.pin='';saveOwn();O=null;OR=null;OC=null;ui.editUp=null;
+if(API&&BRAND.gcid&&!DEV)ui.ost={isOwner:false,hasPin:true};
+go('reqs');
+},
 reload:async()=>{try{await loadOwner();render();}catch(e){ownerErr(e);}},
 ov:async a=>{
 const have=!!O&&(a==='reqs'?!!O.list:a==='chats'?!!O.chats:a==='settings'?!!O.log:a==='visits'?!!O.visits:true);
@@ -1064,14 +1139,15 @@ findSvc:()=>{A.toSvc();const q=$('#q');if(q){q.focus({preventScroll:true});}},
 clearQ:()=>{ui.q='';ui.cat='all';const q=$('#q');if(q){q.value='';q.focus({preventScroll:true});}$('#chips').innerHTML=chips();$('#sgrid').innerHTML=svcCards();},
 toSvc:()=>{if(ui.role!=='customer'||ui.view!=='home'){ui.role='customer';go('home');}$('#services').scrollIntoView({behavior:'smooth'});},
 toTrack:()=>{if(ui.role!=='customer'||ui.view!=='home'){ui.role='customer';go('home');}$('#track').scrollIntoView({behavior:'smooth'});setTimeout(()=>$('#tid')&&$('#tid').focus({preventScroll:true}),400);},
-oreq:async a=>{try{OR=await call('ownerGet',ui.pin,a);go('oreq');prefetchDocs(OR);}catch(e){ownerErr(e);}},
+oreq:async a=>{try{clearDocs();const cache=FC,request=await call('ownerGet',ui.pin,a);if(cache!==FC)return;OR=request;go('oreq');}catch(e){ownerErr(e);}},
 odl:async fid=>{const d=OR.docs.find(x=>x.id===fid);if(!d)return;try{const f=await getDoc(OR,fid);saveBlob(dataBlob(f.data),dlName(OR,d));}catch(e){ownerErr(e);}},
 odlAll:async(a,b)=>{
-const r=OR,list=r.docs.filter(d=>d.id);if(!list.length)return;
+const cache=FC,r=OR,list=r.docs.filter(d=>d.id);if(!list.length)return;
 const folder=safeName(r.id+' '+r.name),out=[];let n=0,bad=0;if(b)b.disabled=true;
 if(!list.every(d=>FC[d.id])){try{await(FCP[r.id]||loadAllDocs(r,call));}catch(e){if(/SESSION|NOTOWNER/.test(String(e&&e.message||e)))return ownerErr(e);}}
 const one=async d=>{try{const f=await getDoc(r,d.id);out.push({name:folder+'/'+dlName(r,d),data:dataBytes(f.data)});}catch(e){bad++;if(/SESSION|NOTOWNER/.test(String(e&&e.message||e)))throw e;}toast(L('Downloading ','डाउनलोड हो रहा है ')+(++n)+'/'+list.length);};
 try{for(let i=0;i<list.length;i+=3)await Promise.all(list.slice(i,i+3).map(one));
+if(cache!==FC)return;
 if(out.length)saveBlob(zipBlob(out),folder+'.zip');
 toast(bad?L(bad+' file(s) could not be downloaded.',bad+' फ़ाइल डाउनलोड नहीं हो सकीं।'):L('All documents downloaded','सभी दस्तावेज़ डाउनलोड हो गए'));
 }catch(e){ownerErr(e);}finally{if(b)b.disabled=false;}
@@ -1131,7 +1207,7 @@ if($('#ffee')&&d.fee!==''&&d.fee!==$('#ffee').value){$('#ffee').value=d.fee;chan
 if($('#fmsg')&&d.msg&&d.msg!==$('#fmsg').value){$('#fmsg').value=d.msg;changed=true;}
 if(changed)toast(L('Your unsaved changes were restored. Press Save draft or Send preview.','आपके बिना सेव किए बदलाव वापस लाए गए। ड्राफ़्ट सेव करें या प्रीव्यू भेजें।'));
 };
-setInterval(()=>{if(ui.pin&&Date.now()-seen>15*60e3){A.logout();toast(L(...ERR.SESSION));}},30e3);
+setInterval(()=>{if(ui.pin&&Date.now()-seen>15*60e3){A.logout('idle');toast(L(...ERR.SESSION));}},30e3);
 document.addEventListener('click',e=>{
 if(e.target.id==='modal')return A.closeModal();
 const b=e.target.closest('[data-act]');if(!b)return;
@@ -1268,27 +1344,34 @@ async function pollOwner(){
 if(!ui.pin||!O||chatBusy)return;
 chatBusy=true;ownerChatAt=Date.now();
 try{
-const before=JSON.stringify(O.chats),bl=JSON.stringify(O.list),bv=JSON.stringify(O.visits);
+const dashboard=O,token=ui.pin,current=()=>O===dashboard&&ui.pin===token;
+const oldChats=O.chats,oldList=O.list,oldVisits=O.visits;
 let got=null;
-if(!pollOld)try{got=await qcall('ownerPoll',ui.pin,{list:1,visits:ui.view==='visits'?1:0});}catch(e){if(!isOld(e))throw e;pollOld=true;}
-O.chats=got?got.chats:await qcall('ownerChats',ui.pin,true);
+if(!pollOld)try{got=await qcall('ownerPoll',ui.pin,{list:1,visits:ui.view==='visits'?1:0,versions:O.versions});}catch(e){if(!isOld(e))throw e;pollOld=true;}
+if(!got)got={chats:await qcall('ownerChats',token,true)};
+if(!current()||O.chats!==oldChats||O.list!==oldList||O.visits!==oldVisits)return;
+if(got.chats)O.chats=got.chats;
+O.versions=got.versions;
 if(got&&got.list){const fresh=got.list.filter(r=>knownIds&&!knownIds.has(r.id));
-got.list.forEach(r=>{const o=(JSON.parse(bl||'[]')||[]).find(x=>x.id===r.id);if(o&&r.status==='paid'&&!r.paid&&(o.status!=='paid'||o.payAt!==r.payAt)){notifyOwner(L('Payment to check: ','भुगतान जाँचें: ')+r.id,r.name+' · '+rupee(r.fee),'pay-'+r.id);toast(L('Payment to check: ','भुगतान जाँचें: ')+r.id+' · '+r.name);}});
+const previous=new Map(oldList.map(x=>[x.id,x]));
+got.list.forEach(r=>{const o=previous.get(r.id);if(o&&r.status==='paid'&&!r.paid&&(o.status!=='paid'||o.payAt!==r.payAt)){notifyOwner(L('Payment to check: ','भुगतान जाँचें: ')+r.id,r.name+' · '+rupee(r.fee),'pay-'+r.id);toast(L('Payment to check: ','भुगतान जाँचें: ')+r.id+' · '+r.name);}});
 fresh.forEach(r=>notifyOwner(L('New request ','नया आवेदन ')+r.id,r.name+' · '+nm(r.svcName),'req-'+r.id));O.list=got.list;knownIds=new Set(got.list.map(r=>r.id));
 if(fresh.length)toast(fresh.length===1?L('New request: ','नया आवेदन: ')+fresh[0].id+' · '+fresh[0].name:L(fresh.length+' new requests',fresh.length+' नए आवेदन'));
-if(OR&&ui.view==='oreq'){const x=got.list.find(r=>r.id===OR.id);if(x&&(x.status!==OR.status||x.paid!==!!(OR.pay&&OR.pay.ok))){OR=await qcall('ownerGet',ui.pin,OR.id);renderKeep();toast(L('The customer updated this request.','ग्राहक ने यह आवेदन अपडेट किया।'));}}}
+if(OR&&ui.view==='oreq'){const x=got.list.find(r=>r.id===OR.id);if(x&&(x.status!==OR.status||x.paid!==!!(OR.pay&&OR.pay.ok))){const open=OR,updated=await qcall('ownerGet',token,OR.id);if(!current()||OR!==open)return;OR=updated;renderKeep();toast(L('The customer updated this request.','ग्राहक ने यह आवेदन अपडेट किया।'));}}}
 if(got&&got.visits)O.visits=got.visits;
-if((bl!==JSON.stringify(O.list)&&ui.view==='reqs')||(bv!==JSON.stringify(O.visits)&&ui.view==='visits')){renderKeep();}
-else if(bl!==JSON.stringify(O.list)||bv!==JSON.stringify(O.visits))top();
-if(OC&&ui.view==='chats'){const s=O.chats.find(c=>c.id===OC.id);if(s&&(s.last!==OC.last||s.unread))OC=await call('ownerChat',ui.pin,OC.id,true);if(s)s.unread=0;}
-if(before!==JSON.stringify(O.chats)){const old=JSON.parse(before||'[]');(O.chats||[]).forEach(c=>{const o=old.find(x=>x.id===c.id);if(c.lastBy!=='o'&&c.unread&&(!o||o.last!==c.last))notifyOwner(L('Message from ','संदेश: ')+c.name,c.lastText||'','chat-'+c.id);});top();paintOwnerChats();setTitle();}
+const listChanged=got.list&&JSON.stringify(oldList)!==JSON.stringify(got.list);
+const visitsChanged=got.visits&&JSON.stringify(oldVisits)!==JSON.stringify(got.visits);
+if((listChanged&&ui.view==='reqs')||(visitsChanged&&ui.view==='visits'))renderKeep();
+else if(listChanged||visitsChanged)top();
+if(OC&&ui.view==='chats'){const s=O.chats.find(c=>c.id===OC.id);if(s&&(s.last!==OC.last||s.unread)){const open=OC,chat=await qcall('ownerChat',token,OC.id,true);if(!current()||OC!==open)return;OC=chat;}if(s)s.unread=0;}
+if(got.chats&&JSON.stringify(oldChats)!==JSON.stringify(O.chats)){const old=new Map((oldChats||[]).map(x=>[x.id,x]));(O.chats||[]).forEach(c=>{const o=old.get(c.id);if(c.lastBy!=='o'&&c.unread&&(!o||o.last!==c.last))notifyOwner(L('Message from ','संदेश: ')+c.name,c.lastText||'','chat-'+c.id);});top();paintOwnerChats();setTitle();}
 }catch(e){const m=String(e&&e.message||e);if(/SESSION|NOTOWNER/.test(m))ownerErr(e);}
 finally{chatBusy=false;}
 }
 setInterval(()=>{
 const now=Date.now(),idle=now-seen>20*60e3;
 if(ui.role==='customer'&&CH){const gap=idle?300e3:document.hidden?120e3:ui.chatOpen?8e3:60e3;if(now-chatAt>=gap)pollVisitor();}
-if(ui.role==='owner'&&ui.pin&&O){const gap=document.hidden?60e3:ui.view==='chats'?8e3:20e3;if(now-ownerChatAt>=gap)pollOwner();}
+if(ui.role==='owner'&&ui.pin&&O){if(document.hidden&&ui.push==='on')return;const gap=document.hidden?60e3:ui.view==='chats'?8e3:20e3;if(now-ownerChatAt>=gap)pollOwner();}
 if(ui.role==='customer'&&ui.view==='track'&&R&&!document.hidden&&!idle&&now-trackAt>=30e3)pollTrack();
 },4e3);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
@@ -1364,10 +1447,28 @@ const saveVisitKeys=l=>{try{localStorage.setItem(VKEY,JSON.stringify(l.slice(0,6
 const VST={booked:['Booked','बुक है'],done:['Visited','आ गए'],noshow:['Did not come','नहीं आए'],cancelled:['Cancelled','रद्द']};
 const vchip=s=>`<span class="chip v-${esc(s)}">${esc(L(...(VST[s]||[s])))}</span>`;
 async function loadMyVisits(){
-const keys=myVisitKeys(),out=[],keep=[];
-for(const k of keys){try{const v=await call('visitGet',k.id,k.key);out.push(Object.assign(v,{key:k.key}));keep.push(k);}catch(e){if(!/\bVISIT\b/.test(String(e&&e.message||e)))keep.push(k);}}
+const keys=myVisitKeys().slice(0,6),out=[],keep=[];
+for(let i=0;i<keys.length;i+=3){
+const batch=keys.slice(i,i+3);
+const results=await Promise.allSettled(batch.map(k=>call('visitGet',k.id,k.key)));
+results.forEach((result,index)=>{
+const k=batch[index];
+if(result.status==='fulfilled')out.push({...result.value,key:k.key});
+else if(/\bVISIT\b/.test(String(result.reason)))return;
+keep.push(k);
+});
+}
 if(keep.length!==keys.length)saveVisitKeys(keep);
 MV=out.filter(v=>v.status==='booked'?v.date>=istToday():daysLeft(v.date)>=-3);
+}
+let slotVersion=0;
+async function refreshSlots(){
+const version=++slotVersion;
+try{
+const slots=await qcall('visitSlots');
+if(version!==slotVersion||ui.view!=='visit')return;
+VS=slots;renderKeep();
+}catch(e){if(ui.view==='visit')toast(L('Reopen this page to refresh times.','समय अपडेट करने के लिए पेज फिर खोलें।'));}
 }
 function vVisit(){
 const h=P.shop.hours||{},s=VS||{days:[]},d=s.days.find(x=>x.date===ui.vday)||s.days[0];
@@ -1427,8 +1528,21 @@ return`<p class="muted small">${L('Put the owner page on your phone home screen.
 }
 const pushOk=()=>!!API&&'serviceWorker'in navigator&&'PushManager'in window&&canNotify();
 const PUSHC='ss-push';
-const pushCfg=async()=>{try{const r=await(await caches.open(PUSHC)).match('cfg');return r?await r.json():null;}catch(e){return null;}};
-const setPushCfg=async v=>{try{const c=await caches.open(PUSHC);if(v)await c.put('cfg',new Response(JSON.stringify(v)));else await c.delete('cfg');}catch(e){}try{if(v)localStorage.setItem(KP+'ss-push','1');else localStorage.removeItem(KP+'ss-push');}catch(e){}};
+const pushCfg=async()=>{
+try{
+const c=await caches.open(PUSHC);
+const r=await c.match('/cfg')||await c.match('/owner/cfg');
+return r?await r.json():null;
+}catch(e){return null;}
+};
+const setPushCfg=async v=>{
+if(!v&&!('caches'in window))return;
+const c=await caches.open(PUSHC);
+if(v)await c.put('/cfg',new Response(JSON.stringify(v)));
+else await c.delete('/cfg');
+await c.delete('/owner/cfg');
+try{if(v)localStorage.setItem(KP+'ss-push','1');else localStorage.removeItem(KP+'ss-push');}catch(e){}
+};
 const u8=b=>{const s=atob(b.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((b.length+3)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));};
 const pushState=async()=>{
 if(!pushOk()||!ui.pin)return;
@@ -1491,14 +1605,17 @@ try{
 const r=await call('visitBook',{name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')});
 saveVisitKeys([{id:r.id,key:r.key},...myVisitKeys().filter(x=>x.id!==r.id)]);
 const v=r.visit;ui.vtime='';
-[VS]=await Promise.all([call('visitSlots'),loadMyVisits()]);render();
+MV=[{...v,key:r.key},...MV.filter(x=>x.id!==r.id)];
+render();refreshSlots();
 openModal(L('Visit booked','विज़िट बुक हो गई'),`<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date,true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr?'<br><span class="muted small">'+esc(P.shop.addr)+'</span>':''}</p><p class="muted small" style="text-align:center">${L('Booking ID','बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.','इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK','ठीक है')}</button>`);
 }catch(e){b.disabled=false;const k=fail(e);if(k==='SLOT'||k==='SLOTFULL'){ui.vtime='';try{VS=await call('visitSlots');}catch(x){}renderKeep();}}
 },
 visitCancel:async(a,b)=>{
 if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again to cancel','रद्द करने के लिए फिर दबाएँ');return;}
 const k=myVisitKeys().find(x=>x.id===a);if(!k)return;
-try{await call('visitCancel',k.id,k.key);[VS]=await Promise.all([call('visitSlots'),loadMyVisits()]);renderKeep();toast(L('Visit cancelled','विज़िट रद्द हो गई'));}catch(e){fail(e);}
+try{const cancelled=await call('visitCancel',k.id,k.key);
+MV=MV.map(x=>x.id===k.id?{...cancelled,key:k.key}:x);
+renderKeep();refreshSlots();toast(L('Visit cancelled','विज़िट रद्द हो गई'));}catch(e){fail(e);}
 },
 ovisit:async(a,b)=>{
 const[id,act]=a.split('|');
@@ -1560,7 +1677,7 @@ if(API){try{shown=localStorage.getItem(PKEY)||'';if(!shown&&window.PUB0)shown=JS
 const ownFast=OWN&&API&&!!shown;
 if(ownFast)ownerResume();
 try{
-const fresh=await(ownFast?qcall:call)('getPublic'),s=JSON.stringify(fresh);
+const fresh=await(shown?qcall:call)('getPublic'),s=JSON.stringify(fresh);
 if(API)try{localStorage.setItem(PKEY,s);}catch(e){}
 if(s!==shown){P=fresh;if(ui.role!=='customer')top();else if(shown)renderKeep();else render();}
 }catch(e){

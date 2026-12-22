@@ -56,11 +56,27 @@ function makeCore(db) {
     if (d.data.length > 7e6) E('BIG');   // about 5 MB per file (photos are made smaller in the browser first)
     return d;
   });
-  const saveFiles = (rid, list) => checkFiles(list).map(d => {
-    const type = d.data.slice(5, d.data.indexOf(';')), name = T(d.name, 120).replace(/[\\/:*?"<>|]/g, '_') || 'file';
-    return { label: T(d.label, 120), name, type, id: db.saveFile(rid, name, type, d.data) };
+  const saveFiles = (rid, list) => {
+    const saved = [];
+    try {
+      for (const d of checkFiles(list)) {
+        const type = d.data.slice(5, d.data.indexOf(';')), name = T(d.name, 120).replace(/[\\/:*?"<>|]/g, '_') || 'file';
+        saved.push({ label: T(d.label, 120), name, type, id: db.saveFile(rid, name, type, d.data) });
+      }
+      return saved;
+    } catch (e) { drop(saved); throw e; }
+  };
+  const drop = list => list.forEach(f => {
+    if (f && f.id && db.dropFile) try { db.dropFile(f.id); } catch (e) { console.warn('File cleanup failed'); }
   });
-  const drop = list => (list || []).forEach(f => { if (f && f.id && db.dropFile) db.dropFile(f.id); });
+  // A failed flush can follow a successful write. Preserve any files still referenced.
+  const discardUncommitted = (id, files) => {
+    try {
+      const r = db.get(id);
+      const refs = r ? [...r.docs, r.preview, r.receipt, r.pay && r.pay.proof, { id: r.sign && r.sign.img }] : [];
+      drop(files.filter(f => !refs.some(x => x && x.id === f.id)));
+    } catch (e) { console.warn('Could not verify file references'); }
+  };
   // read-modify-write one request under the lock
   const mut = (id, fn) => tx(() => { const r = db.get(id) || E('NOTFOUND'); const out = fn(r); db.put(r); return out; });
   const svcOf = id => cfg().services.find(x => x.id === id);
@@ -131,17 +147,21 @@ function makeCore(db) {
   const MAIL_GAP = 30 * 60e3;
   const one = v => String(v || '').replace(/[\r\n\t]+/g, ' ').trim();
   const mailOwner = (subject, body, fileId) => {
-    if (!db.notify || cfg().shop.chatEmail === false) return;
-    if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
-    try { db.notify(subject, body, fileId); if (db.bump) db.bump('chatmail'); } catch (e) {}
+    try {
+      if (!db.notify || cfg().shop.chatEmail === false) return;
+      if ((db.tries ? db.tries('chatmail') : 0) >= 20) return;
+      db.notify(subject, body, fileId); if (db.bump) db.bump('chatmail');
+    } catch (e) { console.warn('Notification failed'); }
   };
   /* Phone alert on the owner's phone (owner app closed too), when the owner turned it on. At most 60 an hour. */
   // what a request is for, for alerts: "MC-1007 · Electricity or water bill payment"
   const reqLine = r => r.id + ' · ' + one(svcName(r).en).slice(0, 50);
   const pushOwner = (title, body, tag) => {
-    if (!db.push || !db.push.count()) return;
-    if ((db.tries ? db.tries('pushn') : 0) >= 60) return;
-    try { db.push.send(title, body, tag); if (db.bump) db.bump('pushn'); } catch (e) {}
+    try {
+      if (!db.push || !db.push.count()) return;
+      if ((db.tries ? db.tries('pushn') : 0) >= 60) return;
+      db.push.send(title, body, tag); if (db.bump) db.bump('pushn');
+    } catch (e) { console.warn('Notification failed'); }
   };
   const chatMail = (c, text, first) => mailOwner((first ? 'New chat from ' : 'New chat message from ') + one(c.name).slice(0, 60),
     'New message on your eMitra website chat.\n\nFrom: ' + one(c.name) + '\nMobile: ' + (c.mobile || 'not given') + '\nMessage:\n' + text +
@@ -233,7 +253,13 @@ function makeCore(db) {
     visitGet(id, key) { return forBooker(visitOf(id, key)); },
     visitCancel(id, key) {
       const v0 = visitOf(id, key);
-      return forBooker(tx(() => { const v = db.visitGet(v0.id) || E('VISIT'); if (v.status !== 'booked') E('STATE'); v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); pushOwner('📅 Visit cancelled by ' + one(v.name).slice(0, 40), (v.date || '') + ' at ' + (v.time || ''), 'visit-' + v.id); return v; }));
+      const booked = tx(() => {
+        const v = db.visitGet(v0.id) || E('VISIT');
+        if (v.status !== 'booked') E('STATE');
+        v.status = 'cancelled'; v.by = 'customer'; db.visitPut(v); return v;
+      });
+      pushOwner('📅 Visit cancelled by ' + one(booked.name).slice(0, 40), (booked.date || '') + ' at ' + (booked.time || ''), 'visit-' + booked.id);
+      return forBooker(booked);
     },
 
     // ---- visit booking: owner side ----
@@ -270,6 +296,13 @@ function makeCore(db) {
       if (!name || !/^[6-9]\d{9}$/.test(mobile)) E('DETAILS');
       if (!p.consent) E('CONSENT');
       if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
+      // New clients send a random per-submission token. Only its hash is stored.
+      if (p.submission != null && (typeof p.submission !== 'string' || !/^[0-9a-f]{32}$/.test(p.submission))) E('DETAILS');
+      const submission = p.submission ? db.hash('submission:' + p.submission + ':' + mobile + ':' + s.id) : '';
+      const findExisting = () => submission && db.bySubmission(submission);
+      const receipt = r => ({ id: r.id, key: r.key, request: forCustomer(r) });
+      const previous = findExisting();
+      if (previous) return receipt(previous);
       // check everything before saving any file
       const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
       if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
@@ -284,11 +317,21 @@ function makeCore(db) {
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
       r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
-      tx(() => db.put(r));
+      if (submission) r.submission = submission;
+      let existing;
+      try {
+        // A concurrent retry can finish uploading before the first attempt commits.
+        existing = tx(() => {
+          const found = findExisting();
+          if (!found) db.put(r);
+          return found;
+        });
+      } catch (e) { discardUncommitted(id, r.docs); throw e; }
+      if (existing) { drop(r.docs); return receipt(existing); }
       pushOwner('📝 New request from ' + one(name).slice(0, 40), reqLine(r) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
       mailOwner('New request ' + r.id + ': ' + one(s.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
         'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(s.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
-      return { id: r.id, key: r.key };
+      return receipt(r);
     },
     getRequest(id, m, k) { return forCustomer(cust(id, m, k)); },
     getFile(id, m, k, which) {
@@ -300,15 +343,17 @@ function makeCore(db) {
       const r0 = cust(id, m, k); if (r0.status !== 'correction') E('STATE');
       const saved = saveFiles(r0.id, docs);
       if (!saved.length) E('DOCS');
+      const replaced = [];
       try {
         const out = forCustomer(mut(r0.id, r => {
           if (r.status !== 'correction') E('STATE');
-          saved.forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) { drop([r.docs[j]]); r.docs[j] = d; } else r.docs.push(d); });
+          saved.forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) { replaced.push(r.docs[j]); r.docs[j] = d; } else r.docs.push(d); });
           r.msg = ''; mark(r, 'new', 'customer'); return r;
         }));
+        drop(replaced);
         pushOwner('📎 Corrected documents from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · ' + saved.length + (saved.length === 1 ? ' document' : ' documents') + ' sent again', 'req-' + r0.id);
         return out;
-      } catch (e) { drop(saved); throw e; }
+      } catch (e) { discardUncommitted(r0.id, saved); throw e; }
     },
     custIssue(id, m, k, text) {
       const r0 = cust(id, m, k), t = T(text, 500) || E('MSG');
@@ -339,7 +384,7 @@ function makeCore(db) {
         }));
         pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: payment', 'req-' + r0.id);
         return out;
-      } catch (e) { drop([{ id: img }]); throw e; }
+      } catch (e) { discardUncommitted(r0.id, [{ id: img }]); throw e; }
     },
     // Customer says they paid: UTR number and/or a payment screenshot (at least one). The owner gets an email
     // naming the customer, with the screenshot attached, and a notification in the owner app.
@@ -351,13 +396,15 @@ function makeCore(db) {
       if (r0.status !== 'signed') E('STATE');
       // the screenshot is saved before taking the lock
       const pf = proof && proof.data ? saveFiles(r0.id, [{ label: 'Payment proof', name: T(proof.name, 120) || 'payment.jpg', data: proof.data }])[0] : null;
-      let old = null;
-      const out = mut(r0.id, r => {
-        if (r.status !== 'signed') { if (pf) drop([pf]); E('STATE'); }
-        old = r.pay && r.pay.proof;
-        r.pay = { utr, at: db.now(), mode: 'upi', ok: false, proof: pf }; r.payBad = null;
-        mark(r, 'paid', 'customer'); return r;
-      });
+      let old = null, out;
+      try {
+        out = mut(r0.id, r => {
+          if (r.status !== 'signed') E('STATE');
+          old = r.pay && r.pay.proof;
+          r.pay = { utr, at: db.now(), mode: 'upi', ok: false, proof: pf }; r.payBad = null;
+          mark(r, 'paid', 'customer'); return r;
+        });
+      } catch (e) { if (pf) discardUncommitted(r0.id, [pf]); throw e; }
       if (old) drop([old]);
       pushOwner('💰 Payment to check from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · Rs ' + (Number(out.fee) || 0) + (utr ? ' · UTR ' + utr : '') + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
       mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + (Number(out.fee) || 0) + (pf ? ' (screenshot attached)' : ''),
@@ -465,6 +512,7 @@ function makeCore(db) {
       const editing = ['new', 'review', 'correction', 'preview'];
       if (a === 'delete') { tx(() => { db.get(id) || E('NOTFOUND'); db.del(id); }); db.trash(id); au('Deleted ' + id); return null; }
       // a file upload is saved before taking the lock
+      const replaced = [];
       let file = null;
       if (a === 'previewFile' || a === 'receipt') { const r0 = db.get(id) || E('NOTFOUND'); file = saveFiles(r0.id, [p.file])[0] || E('FILE'); }
       try {
@@ -478,16 +526,16 @@ function makeCore(db) {
             case 'draft': can(...editing); grab(); if (st === 'new') mark(r, 'review', 'owner'); break;
             case 'preview': can(...editing); grab(); r.msg = T(p.msg, 500); mark(r, 'preview', 'owner'); break;
             case 'fix': can(...editing); grab(); r.msg = T(p.msg, 500) || E('MSG'); mark(r, 'correction', 'owner'); break;
-            case 'previewFile': can(...editing); grab(); drop([r.preview]); r.preview = file; break;
+            case 'previewFile': can(...editing); grab(); replaced.push(r.preview); r.preview = file; break;
             case 'confirmPay': can('paid'); if (!r.pay) E('PAY'); r.pay.ok = true; r.log.push({ t: db.now(), s: 'paid', by: 'owner' }); break;
             case 'payBad': {   // UTR not found in the bank: back to "signed" so the customer can pay again
               can('paid'); if (!r.pay || r.pay.ok) E('STATE');
               r.payBad = { utr: r.pay.utr, at: db.now(), why: T(p.msg, 300) };
-              if (r.pay.proof) drop([r.pay.proof]); r.pay = null; mark(r, 'signed', 'owner'); break;
+              if (r.pay.proof) replaced.push(r.pay.proof); r.pay = null; mark(r, 'signed', 'owner'); break;
             }
             case 'cash': can('signed'); r.pay = { utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
             case 'submitted': can('paid'); if (!r.pay || !r.pay.ok) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
-            case 'receipt': can('submitted', 'done'); drop([r.receipt]); r.receipt = file; break;
+            case 'receipt': can('submitted', 'done'); replaced.push(r.receipt); r.receipt = file; break;
             case 'done': can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
             case 'reopen': {
               can('signed', 'paid');
@@ -499,8 +547,9 @@ function makeCore(db) {
           }
           return r;
         });
+        drop(replaced);
         au(a + ' ' + r.id); return forOwner(r);
-      } catch (e) { if (file) drop([file]); throw e; }
+      } catch (e) { if (file) discardUncommitted(id, [file]); throw e; }
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
@@ -578,10 +627,21 @@ function makeCore(db) {
   // Speed: every document of one request in ONE call (for "Download all" and instant View)
   api.ownerFiles = (tok, id) => { owner(tok); const r = db.get(id) || E('NOTFOUND'); return r.docs.filter(d => d.id).map(d => Object.assign({ id: d.id, name: d.name, label: d.label }, db.readFile(d.id))); };
   // Speed: the owner dashboard gets everything it needs in ONE call (one Google start-up instead of four)
-  api.ownerBoot = tok => { owner(tok); return { list: listSum(), cfg: api.ownerCfg(tok), chats: api.ownerChats(tok), visits: api.ownerVisits(tok) }; };
+  // Read versions first. A concurrent change then forces a refresh on the next poll.
+  const versions = () => db.versions ? db.versions() : {};
+  api.ownerBoot = tok => { owner(tok); return { versions: versions(), list: listSum(), cfg: api.ownerCfg(tok), chats: api.ownerChats(tok), visits: api.ownerVisits(tok) }; };
   // Background check while the dashboard is open: new chats, and (when asked) new or changed requests and visits.
   // Like other background checks it does not keep the login alive.
-  api.ownerPoll = (tok, w) => { owner(tok, true); w = w || {}; const o = { chats: api.ownerChats(tok, true) }; if (w.list) o.list = listSum(); if (w.visits) o.visits = api.ownerVisits(tok, true); return o; };
+  api.ownerPoll = (tok, w) => {
+    owner(tok, true);
+    w = w || {};
+    const v = versions(), seen = w.versions || {}, o = { versions: v };
+    // Unknown versions (older clients, cache eviction) always get a full result.
+    if (!v.chatv || v.chatv !== seen.chatv) o.chats = api.ownerChats(tok, true);
+    if (w.list && (!v.rqv || v.rqv !== seen.rqv)) o.list = listSum();
+    if (w.visits) o.visits = api.ownerVisits(tok, true);
+    return o;
+  };
   /* Phone alerts while the app is closed (needs the Google backend; not in the demo).
      op 'key': the public signing key the phone needs; 'add': this phone's push address, gives back the phone's secret key;
      'del': stop alerts on this phone ('*' = on every phone); 'test': send a test alert. */

@@ -6,11 +6,27 @@ Online service request portal for an eMitra Kendra: customers pick a service, up
 
 | Path | What it is |
 |---|---|
-| `index.html` | The real website at sugamseva.com. It shows the Google Apps Script customer link full-screen (so Google's "created by an Apps Script user" bar is hidden). Built from `src/site.html`. |
+| `index.html` | Public customer page built from `src/shell.html` and `src/app.js`. It shows a cached catalogue while fetching live information from Apps Script. |
+| `owner/index.html` | Owner entry point for the installed app and browser. |
 | `demo.html` | Browser demo. Runs fully in the browser with sample data (nothing is uploaded anywhere). Demo owner PIN: `123456` (demo only; the real site has no PIN in its code). |
 | `apps-script/` | Live version for Google Apps Script (`Code.gs`, `Core.gs`, `Index.html`). Stores requests in a Google Sheet and documents in a private Google Drive folder. |
 | `src/` | Source files the two versions are built from. |
-| `build.py` | Rebuilds `index.html`, `demo.html` and `apps-script/Index.html` from `src/`. |
+| `build.py` | Generates the customer, owner, demo and Apps Script pages and copies the shared core into `apps-script/Core.gs`. |
 | `SETUP.md` | Step-by-step (English + Hindi) to put the real portal live on the shop's Google account. |
 
-sugamseva.com shows the real Apps Script site inside the page; documents go straight to the shop's Google account. The demo (sample data only, nothing uploaded) is at sugamseva.com/demo.html.
+## Local verification
+
+Run these commands from the repository root with Python 3 and Node.js 22 or newer.
+
+```sh
+python -B build.py
+node tests/portal.test.mjs
+```
+
+For the optional Chrome test, make `playwright-core` available to Node and run `node tests/browser.mjs`. The test intercepts page requests and uses a synthetic backend. It needs no production credentials. The service worker has separate simulated tests in `tests/portal.test.mjs`.
+
+## Updating an existing deployment
+
+Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.
+
+Verify a test request and its receipt in staging, then check owner login, alerts and cancellation. If rolling back, restore the previous static files first and keep the matching Apps Script version available. Do not revert customer data when reverting code.
