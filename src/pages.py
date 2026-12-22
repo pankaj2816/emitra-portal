@@ -25,13 +25,17 @@ def customer(source):
     # Preserve the old owner bookmark without loading login and dashboard code on public visits.
     return result.replace('const DEMO =', "const ownerResume = () => location.replace('./owner/#owner');\nconst DEMO =")
 
-def fonts(shell, root):
+def fonts(shell, root, localized=False):
     css = []
     for lang, chars in [('latin', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'),
                         ('devanagari','U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09')]:
+        family = 'MuktaHindi' if localized and lang == 'devanagari' else 'Mukta'
         for weight in (400,600,800):
             url = f'{root}fonts/mukta-{lang}-{weight}-normal.woff2'
-            css.append(f"@font-face{{font-family:Mukta;font-weight:{weight};font-display:optional;src:url('{url}') format('woff2');unicode-range:{chars}}}")
+            css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:url('{url}') format('woff2');unicode-range:{chars}}}")
+    if localized:
+        # A rupee sign or the language switch alone should not fetch the full Hindi font.
+        css.append('html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}')
     return shell.replace('<!--FONTS-->', '<style>' + ''.join(css) + '</style>')
 
 def landing(shell, source):

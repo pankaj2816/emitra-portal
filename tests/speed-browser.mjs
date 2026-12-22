@@ -50,6 +50,11 @@ try {
   assert.equal(requests.some(p => p.startsWith('/src/')),false);
   await page.evaluate(() => document.fonts.load('400 16px Mukta','Service'));
   assert.ok(requests.some(p => p.includes('mukta-latin-400')));
+  assert.ok(!requests.some(p => p.includes('mukta-devanagari-')));
+  await page.locator('[data-act="lang"]:visible').first().click();
+  await page.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));
+  assert.ok(requests.some(p => p.includes('mukta-devanagari-400')));
+  await page.locator('[data-act="lang"]:visible').first().click();
   await page.click('#chatfab');
   await page.click('[data-act="retryView"]');
   await page.waitForSelector('#chq');
@@ -79,7 +84,7 @@ try {
   await blocked.goto(host);
   await blocked.waitForSelector('#sgrid button');
   assert.match(await blocked.innerText('.hero h1'),/सरकारी/);
-  await blocked.evaluate(() => document.fonts.load('400 16px Mukta','सरकारी'));
+  await blocked.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));
   assert.ok(requests.some(p => p.includes('mukta-devanagari-400')));
   await blocked.locator('#sgrid button').first().click();
   await blocked.waitForSelector('#cn');
