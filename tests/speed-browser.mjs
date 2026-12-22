@@ -7,7 +7,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const host = 'https://portal.test';
 const catalogue = JSON.parse(readFileSync('src/pub-snapshot.json', 'utf8'));
 catalogue.shop.visits.on = true;
-const requests = [], errors = [], reports = [];
+const requests = [], errors = [], reports = [], deliveries = [];
 let replacement, lostToken, delayedReceipt;
 let failFaq = true, failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
@@ -38,6 +38,7 @@ async function tab(locale = 'en-US') {
     }
     if (url.hostname !== 'script.google.com' || request.method() !== 'POST') return route.abort();
     const {fn, timing, a} = request.postDataJSON();
+    if (fn === 'reportSpeed') deliveries.push(timing);
     if (fn === 'reportSpeed') return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{recorded:true}});
     if (fn === 'getPublic') reports.push(timing);
     const reply = {
@@ -130,12 +131,16 @@ async function tab(locale = 'en-US') {
 try {
   const page = await tab();
   await page.addInitScript(() => {
-    localStorage.setItem('ss-timing-v1', JSON.stringify({ttfb:6133,dns:11,worker:0,mobile:1234, url:'secret', wait:'name'}));
+    localStorage.setItem('ss-timing-v1', JSON.stringify({ttfb:6133,dns:11,worker:0,catalogueCount:1,catalogue:890,mobile:1234, url:'secret', wait:'name'}));
   });
+  const firstDelivery=page.waitForResponse(r=>r.request().method()==='POST' && r.request().postDataJSON().fn==='reportSpeed');
   await page.goto(host);
   await page.waitForSelector('#sgrid button');
   await page.waitForFunction(() => localStorage.getItem('ss-pub-at'));
-  assert.deepEqual(reports[0], { dns:11, ttfb:6133, worker:0 });
+  assert.equal(reports[0],undefined);
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);
+  await firstDelivery;
+  assert.deepEqual(deliveries[0], { dns:11, ttfb:6133, worker:0,catalogueCount:1,catalogue:890 });
   assert.equal(requests.some(p => p.startsWith('/src/') && !p.endsWith('/timing.js')),false);
   await page.waitForSelector('link[rel=preconnect]',{state:'attached'});
   assert.deepEqual(await page.locator('link[rel=preconnect][crossorigin=anonymous]').evaluateAll(links=>links.map(l=>new URL(l.href).hostname)),['script.googleusercontent.com']);
@@ -193,6 +198,36 @@ try {
   await blocked.locator('#sgrid button').first().click();
   await blocked.waitForSelector('#cn');
   console.log('PASS Hindi services and forms work with blocked storage and no Google response');
+  const changed = await tab();
+  let releaseChanged;
+  const changedGate = new Promise(r=>releaseChanged=r);
+  await changed.route('https://script.google.com/**',async route=>{
+    if (route.request().postDataJSON().fn!=='getPublic') return route.fallback();
+    await changedGate;
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:{...catalogue,services:catalogue.services.filter(s=>s.id==='aadhaar')}}});
+  });
+  await changed.goto(host);
+  await changed.click('#chips [data-arg=bill]');
+  releaseChanged();
+  await changed.waitForSelector('#chips [data-arg=all].on');
+  await changed.click('#sgrid [data-arg=aadhaar]');
+  await changed.waitForSelector('#cn');
+  await changed.click('#top .brand');
+  await changed.waitForSelector('#sgrid button');
+  assert.equal(new URL(changed.url()).hash,'');
+  await changed.close();
+  console.log('PASS removed category resets to All and preserved logo returns home');
+  const rescue = await tab();
+  let attempts=0;
+  await rescue.route('**/timing.js*',route=>{attempts++;return route.abort()});
+  await rescue.route('https://script.google.com/**',route=>route.abort());
+  await rescue.goto(host);
+  await rescue.waitForSelector('#sgrid button');
+  await rescue.waitForFunction(()=>Object.keys(localStorage).some(k=>k.startsWith('ss-pending-speed-')));
+  assert.equal(attempts,2);
+  assert.equal(await rescue.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('ss-pending-speed-')))).catalogueFailures),1);
+  await rescue.close();
+  console.log('PASS failed timing download retries once and preserves a failed Google check');
   const slowCopy = await tab();
   let releaseCopy,releaseLive;
   const copyGate=new Promise(r=>releaseCopy=r),liveGate=new Promise(r=>releaseLive=r);
@@ -355,10 +390,15 @@ try {
       localStorage.setItem('ss-pub',JSON.stringify(c));
       localStorage.setItem('ss-pub-at',''+Date.now());
     },kind);
-    const count = reports.length;
+    const count = reports.length, delivered = deliveries.length;
     await test.reload();
     await test.waitForSelector('#sgrid button');
     await test.waitForFunction(()=>localStorage.getItem('ss-pub-at') && JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);
+    if (kind !== 'dates') {
+      await test.waitForFunction(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/timing.js')));
+      await test.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('ss-pending-speed-')));
+      assert.equal(deliveries.length,delivered+1);
+    }
     assert.equal(reports.length,count+1);
   }
   await test.waitForFunction(()=>JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);
@@ -369,16 +409,19 @@ try {
     await test.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   }
   assert.equal(await test.locator('link[rel=preconnect]').count(),0);
+  const delivery = test.waitForResponse(r=>r.request().method()==='POST' && r.request().postDataJSON().fn==='reportSpeed');
   await test.evaluate(()=>localStorage.removeItem('ss-pub-at'));
   await test.reload();
   await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+  await test.waitForFunction(()=>JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount && !Object.keys(localStorage).some(k=>k.startsWith('ss-pending-speed-')));
+  await delivery;
   assert.ok(prior.catalogueCount === 1 && Number.isFinite(prior.catalogue));
-  assert.equal(reports.at(-1).catalogue,prior.catalogue);
+  assert.equal(deliveries.at(-1).catalogue,prior.catalogue);
   assert.equal(prior.processing,0);
   assert.equal(prior.outside,prior.catalogue);
-  assert.ok(reports.at(-1).navigationCount>=3);
-  assert.equal(reports.at(-1).paintBins.length,24);
-  assert.ok(reports.at(-1).paintBins.slice(6,12).some(n=>n>0));
+  assert.ok(deliveries.at(-1).navigationCount>=3);
+  assert.equal(deliveries.at(-1).paintBins.length,24);
+  assert.ok(deliveries.at(-1).paintBins.slice(6,12).some(n=>n>0));
   console.log('PASS invalid links, nested cache damage, catalogue metrics retained across repeat visits');
 
   const track = async id=>{

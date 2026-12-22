@@ -1,4 +1,95 @@
-export default function timing({language, queue, initial}) {
+export default function timing({language, API}) {
+  const key = 'ss-timing-v1', prefix = 'ss-pending-speed-';
+  function read(k = key) {
+    let previous;
+    try { previous = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+    // Do not forward arbitrary stored fields, even if the storage entry was modified.
+    const report = {};
+    for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
+      const n = previous?.[k];
+      if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
+    }
+    if (Array.isArray(previous?.paintBins) && previous.paintBins.length === 24 &&
+        previous.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.paintBins = previous.paintBins;
+    if (Array.isArray(previous?.slow) && previous.slow.length === 3 &&
+        previous.slow.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.slow = previous.slow;
+    return report;
+  }
+  // One random number per batch, never a visitor or account identifier.
+  const pending = () => Object.keys(localStorage).filter(k => k.startsWith(prefix) && /^\d{1,16}$/.test(k.slice(prefix.length)));
+  const ack = id => { try { localStorage.removeItem(prefix + id); } catch (e) {} };
+  function seal(data) {
+    const id = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
+    const keys = pending();
+    if (keys.length >= 12 || localStorage.getItem(prefix + id)) return;
+    localStorage.setItem(prefix + id, JSON.stringify(data));
+    return id;
+  }
+  let prior, begun;
+  const deliver = (batch,data,retry=false) => {
+    try {
+      fetch(API,{method:'POST',credentials:'omit',keepalive:true,
+        body:JSON.stringify({fn:'reportSpeed',batch,timing:data,retry})})
+        .then(r=>r.json()).then(r=>{ if (r.recorded) ack(batch); }).catch(()=>{});
+    } catch (e) {} // A sealed batch stays available for the next visit.
+  };
+  const queue = {
+    changed(last) {
+      try { return (localStorage.getItem(key) || null) !== (last || null); } catch (e) { return false; }
+    },
+    save(data,last) {
+      try {
+        const value = JSON.stringify(data);
+        if (last !== undefined && (localStorage.getItem(key) || null) === (last || null)) {
+          localStorage.setItem(key,value);
+          return value;
+        }
+        // Another tab owns the shared draft. Keep its data intact.
+        if (last !== undefined && seal(data) != null) return true;
+        return undefined;
+      } catch (e) {}
+      return last;
+    },
+    send(data,last) {
+      try {
+        if (typeof fetch !== 'function') return false;
+        const batch = seal(data);
+        if (batch == null) return false;
+        if (last && localStorage.getItem(key) === last) localStorage.removeItem(key);
+        deliver(batch,data);
+        return true;
+      } catch (e) { return false; }
+    }
+  };
+  let draft;
+  try { draft = localStorage.getItem(key); } catch (e) {}
+
+  const initial = () => ({base:queue.changed(draft) ? {} : read(),last:draft});
+  // Select at most one prior batch per refresh. Sending waits for the response.
+  function begin() {
+    if (begun) return;
+    begun = true;
+    try {
+      let normal;
+      for (const k of pending().slice(0,12)) {
+        const id = Number(k.slice(prefix.length)), data = read(k);
+        if (!('ttfb' in data) || !(data.catalogueCount || data.paintBins)) { ack(id); continue; }
+        if (data.catalogueFailures || data.catalogueMax >= 2000) {
+          prior = [id,data]; return;
+        }
+        normal ||= [id,data];
+      }
+      if (normal) { prior = normal; return; }
+      if (base || !draft || queue.changed(draft)) return;
+      const data = read();
+      if (!('ttfb' in data) || !(data.catalogueCount || data.paintBins)) return;
+      const id = seal(data);
+      if (id == null) return;
+      prior = [id,data];
+      if (!queue.changed(draft)) localStorage.removeItem(key);
+      draft = null;
+    } catch (e) {}
+  }
   const sample = {};
   let cached = false, active = true;
   // The mutable draft is never sent. The queue seals each submitted batch.
@@ -22,7 +113,7 @@ export default function timing({language, queue, initial}) {
     if (!painted && 'fcp' in sample) {
       const bins = prior.paintBins ? prior.paintBins.slice() : Array(24).fill(0);
       const bucket = [150,300,1000,3000,6000].filter(n => sample.fcp >= n).length;
-      const index = language * 12 + Number(cached) * 6 + bucket;
+      const index = language(sample.fcp) * 12 + Number(cached) * 6 + bucket;
       bins[index] = Math.min(999, bins[index] + 1);
       out.paintBins = bins;
     }
@@ -51,6 +142,7 @@ export default function timing({language, queue, initial}) {
   record('wait', nav.responseStart - nav.requestStart);
   record('ttfb', nav.responseStart);
   record('worker', nav.workerStart ? 1 : 0);
+  record('fcp', performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime);
   for (const type of ['paint','largest-contentful-paint']) try {
     new PerformanceObserver(list => {
       if (!active) return;
@@ -91,10 +183,12 @@ export default function timing({language, queue, initial}) {
     }
   }
   return {
+    begin,
     cacheHit() { cached = true; },
     hide() { active = false; persist(true); },
     checkpoint() { if (active) persist(false); },
     finish(ms,ok,serverMs) {
+      if (prior) { deliver(...prior,true); prior = null; }
       tailMax = Math.max(tailMax,ms);
       calls++; sum += ms; max = Math.max(max, ms);
       [2000,4000,6000].forEach((limit,i) => { if (ms >= limit) slow[i]++; });

@@ -1542,6 +1542,11 @@ test('every selected sample survives eviction, separates operations and exposes 
   assert.equal(writes,12);assert.equal(readDays(store,now)[0].ops.payment[0],3);
   ctx.Math=Object.create(Math,{random:{value:()=>0.99}});
   assert.equal(send('getPublic').recorded,false);
+  ctx.Math=Object.create(Math,{random:{value:()=>0.12}});
+  const fast=post({postData:{contents:JSON.stringify({fn:'getPublic',measure:true})}});
+  assert.equal(fast.recorded,false);
+  assert.equal(writes,12,'ordinary measured catalogue avoids a reporting write outside the 5% sample');
+  ctx.Math=Object.create(Math,{random:{value:()=>0.99}});
   send('custSign');
   ctx.run_=()=>{throw Error('STATE')};
   send('custPaid');
@@ -1712,7 +1717,7 @@ test('only exact immutable feature URLs bypass the network and reloads bypass th
 test('public homepage fits compressed budgets and keeps form code off the initial path',async()=>{
   const {gzipSync}=await import('node:zlib');
   const page=read('index.html');
-  assert.ok(gzipSync(page).length<40000);
+  assert.ok(gzipSync(page).length<38000);
   assert.ok(Buffer.byteLength(page)<125000);
   assert.doesNotMatch(page,/Signature-on-screen|Sign the way you sign on paper|Maximum 20 documents allowed|\.docrow\{/);
   assert.match(page,/local\("Nirmala UI"\)/);
@@ -1799,10 +1804,14 @@ test('pending delivery survives navigation and retries the same batch without ov
   assert.ok(storage[name]);
   storage['ss-timing-v1']=JSON.stringify({ttfb:51,private:'never forward'});
   const next=await startTiming(ctx);
-  assert.equal(next.report.catalogueMax,5011);
-  assert.equal(next.batch,posted.batch);
-  assert.equal(next.report,undefined);
-  next.finish(4500,true,17,true,next.batch);
+  const original=posted;
+  ctx.fetch=async(_,o)=>{posted=JSON.parse(o.body);return {json:async()=>({recorded:true})}};
+  next.begin(); next.begin();
+  assert.equal(posted,original);
+  next.finish(4500,true,17);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(posted.batch,original.batch);
+  assert.equal(posted.timing.catalogueMax,5011);
   assert.equal(storage[name],undefined);
   assert.equal(JSON.parse(storage['ss-timing-v1']).catalogueCount,1);
   assert.doesNotMatch(storage['ss-timing-v1'],/private/);
@@ -1819,9 +1828,62 @@ test('a tab handing off its draft only reports subsequent slow calls',async()=>{
   const first=await startTiming(ctx);
   first.finish(4500,true,19,false);
   const next=await startTiming(ctx);
-  assert.equal(next.report.catalogueCount,1);
+  next.begin();
+  assert.equal(JSON.parse(storage[Object.keys(storage).find(k=>k.startsWith('ss-pending-speed-'))]).catalogueCount,1);
   first.finish(0,true,20,false);
   assert.equal(sent[0].timing.catalogueCount,1);
   assert.equal(sent[0].timing.processing,20);
   assert.equal(sent[0].timing.navigationCount,0);
+});
+
+test('deferred reports prioritize slow calls, keep retries bounded and only acknowledge confirmed delivery',async()=>{
+  const sent=[],storage={};
+  Object.defineProperties(storage,{
+    getItem:{value:k=>storage[k]??null},setItem:{value:(k,v)=>{storage[k]=v}},removeItem:{value:k=>{delete storage[k]}}
+  });
+  for (const id of [10,20,30]) storage['ss-pending-speed-'+id]=JSON.stringify({ttfb:20,catalogueCount:1,catalogue:50,catalogueMax:id===20?5300:50});
+  const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},localStorage:storage,
+    window:{performance:{},addEventListener(){}},performance:{now:()=>100,getEntriesByType:()=>[{responseStart:21,requestStart:1}]},
+    fetch:async(_,o)=>{sent.push(JSON.parse(o.body));return {json:()=>({recorded:false})}}};
+  const t=await startTiming(ctx);
+  t.begin();t.begin();assert.equal(sent.length,0);
+  t.finish(10,true,20);t.finish(15,true,22);
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(sent.map(r=>r.batch),[20]);
+  assert.ok(storage['ss-pending-speed-20']);
+});
+
+test('paint attribution follows the language visible at paint and ignores later taps',async()=>{
+  for (const [paint,bin] of [[20,0],[100,12],[140,0]]) {
+    let saved;
+    const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},
+      window:{performance:{},paintLanguages:[[55,'hi'],[130,'en']],addEventListener(){}},
+      localStorage:{getItem:()=>null,setItem:(k,v)=>saved=JSON.parse(v)},
+      performance:{now:()=>200,getEntriesByName:()=>[{startTime:paint}],getEntriesByType:()=>[{responseStart:10,requestStart:1}]}};
+    (await startTiming(ctx)).finish(0,true,20);
+    assert.equal(saved.paintBins[bin],1);
+  }
+});
+
+test('slow catalogue result before monitoring initialization survives a quick exit',async()=>{
+  let hide,record;
+  const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},setTimeout(){},
+    window:{performance:{},addEventListener:(k,f)=>hide=f},
+    localStorage:{getItem:()=>null,setItem:(k,v)=>record=JSON.parse(v)},
+    performance:{now:()=>4900,getEntriesByType:()=>[{responseStart:30}]}};
+  const t=vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',ctx);
+  t.finish(0,true,22);hide();
+  assert.deepEqual(record.slow,[1,1,0]);
+  assert.equal(record.catalogueMax,4900);
+});
+
+test('customer handler translations remain in the matching versioned module',()=>{
+  const page=read('index.html');
+  for(const name of ['tracking','form','booking']) {
+    const path=page.match(new RegExp('src/features/[a-f0-9]{12}/'+name+'[.]js'))[0];
+    const module=read(path);
+    const keys=Array.from(module.matchAll(new RegExp('('+name+'[0-9]+):\\[','g')),m=>m[1]);
+    assert.ok(keys.length>0);
+    for(const key of keys)assert.ok(page.includes('.'+key),key);
+  }
 });

@@ -4,6 +4,7 @@ from pathlib import Path
 import html
 import json
 import re
+import subprocess
 
 # Move customer-only feature strings and the shared tracking renderers with
 # the corresponding views. Embedded pages keep their original lexical scope.
@@ -12,6 +13,28 @@ FEATURE_ERRORS = {
     'chat': ('CHATDETAILS','SLOW'),
     'form': ('SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT'),
 }
+
+# These handlers can only be invoked from controls rendered by their module.
+# Package their bilingual messages with that same versioned download.
+ACTION_RANGES = {
+    'form': [('  submitReq: async', '  resend: async')],
+    'tracking': [('  resend: async', '  custFile: async'),
+                 ('async function checkChange(scope)', 'const A = {')],
+    'booking': [('  visitBook: async', '  },\n',)],
+}
+
+def action_text(source, name):
+    messages = []
+    def extract(match):
+        key = name + str(len(messages))
+        messages.append(key + ':[' + match[1] + '],')
+        return 'L(...ERR.' + key + ')'
+    for first, last in ACTION_RANGES.get(name, []):
+        start = source.index(first)
+        stop = source.index(last, start)
+        part = re.sub(r"\bL\(('(?:[^'\\]|\\.)*', *'(?:[^'\\]|\\.)*')\)", extract, source[start:stop])
+        source = source[:start] + part + source[stop:]
+    return source, messages
 
 def views(read, source, embedded=False):
     modules = {}
@@ -28,13 +51,19 @@ def views(read, source, embedded=False):
         if embedded:
             modules[name] = body.removeprefix('export default ')
         else:
+            source, lines = action_text(source, name)
             if name in FEATURE_ERRORS:
                 pattern = r'^  (?:' + '|'.join(FEATURE_ERRORS[name]) + r'): .*?$'
-                lines = [m.group() for m in re.finditer(pattern,source,re.M)]
-                assert len(lines) == len(FEATURE_ERRORS[name])
-                body += '\nexport const errors = {\n' + '\n'.join(lines) + '\n};\n'
+                errors = [m.group() for m in re.finditer(pattern,source,re.M)]
+                assert len(errors) == len(FEATURE_ERRORS[name])
+                lines.extend(errors)
                 if 'function vLogin' not in source:
                     source = re.sub(pattern,'',source,flags=re.M)
+            if lines:
+                body += '\nexport const errors = {\n' + '\n'.join(lines) + '\n};\n'
+            if name == 'timing':
+                body = subprocess.run(['node', str(Path(__file__).with_name('compact.cjs')), '--module'],
+                    input=body, text=True, encoding='utf-8', stdout=subprocess.PIPE, check=True).stdout
             if name == 'tracking':
                 helpers = ''
                 for start,stop in [('const ST = {','const svcById ='), ('const STEP_S =','function vTrack()'),
@@ -81,6 +110,13 @@ def customer(source):
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result
+    # Only this variant is always a public HTTP client.
+    result = result.replace('const DEMO = !!window.MOCK;', 'const DEMO = false;')
+    result = result.replace('window.OWNER_PAGE', 'false').replace('const ROOT = window.ROOT ||', 'const ROOT =')
+    result = result.replace('const HIST = !!(API || DEMO);','const HIST = true;')
+    start = result.index('  else if (window.google && google.script && google.script.run)')
+    result = result[:start] + result[result.index('  } catch (e) { bad(e); }',start):]
+    result = result.replace('  if (API) {\n    const controller', '  {\n    const controller')
     # Let the visible hero paint before replacing it with the live controls.
     # Never hold deep links or background tabs for a suspended animation frame.
     marker = '  const OWN = location.hash'
@@ -170,6 +206,7 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
     if (action === 'lang') {
       lang = lang === 'hi' ? 'en' : 'hi';
       document.documentElement.lang = window.initialLanguage = lang;
+      (window.paintLanguages ||= []).push([performance.now(),lang]);
     } else if (action) window.initialAction = action;
   };
   if (location.hash) document.documentElement.classList.add('deep');

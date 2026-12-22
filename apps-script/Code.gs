@@ -214,7 +214,7 @@ function doPost(e) {
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
     if (q.fn === 'reportSpeed') {
-      out = {recorded: !!logWebTiming_(q.timing, null, null, batch)};
+      out = {recorded: !!logWebTiming_(q.timing, null, null, batch, q.retry === true)};
     } else if (q.fn === 'getPublic') {
       stats = {phases:{}};
       browserTiming = q.timing;
@@ -232,7 +232,10 @@ function doPost(e) {
   if (measure) out.recorded = false;
   const delayedReport = browserTiming && (browserTiming.catalogueMax >= 2000 || browserTiming.catalogueFailures > 0);
   // Draw independently of latency so priority events cannot bias the mean.
-  const randomSample = !!operation && Math.random() < 0.2;
+  // New clients deliver browser statistics after the catalogue arrives.
+  // Keep a smaller independent sample of fast catalogue checks.
+  const rate = operation === 'catalogue' && measure && !browserTiming ? 0.05 : 0.2;
+  const randomSample = !!operation && Math.random() < rate;
   if (operation && (priority || delayedReport || randomSample)) try {
     const recorded = logWebTiming_(browserTiming, (priority || randomSample) && stats && !(out && out.e) ? stats : null,
       {name:operation, randomSample, ms:elapsed, failed:!!(out && out.e)}, batch);
@@ -672,7 +675,7 @@ function publicCatalogue_(snapshot, stats) {
   if (stats) { stats.hit = false; stats.ms = Date.now() - start; }
   return response(entry);
 }
-function logWebTiming_(sample, stats, op, batch) {
+function logWebTiming_(sample, stats, op, batch, retry) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
   const started = Date.now();
   if (!sample || typeof sample !== 'object') sample = {};
@@ -693,7 +696,7 @@ function logWebTiming_(sample, stats, op, batch) {
   // Only server measurements contribute to server counters.
   if (op || stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
     let recorded = false;
-    try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op, batch); } catch (ignored) {}
+    try { recorded = recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op, batch, retry); } catch (ignored) {}
     return recorded;
   }
 }
@@ -714,7 +717,7 @@ function speedBuffer_(props, now) {
 function speedDays_(props, now) {
   return speedBuffer_(props, now).rows.map(({recent, ...summary}) => summary);
 }
-function recordSpeed_(sample, stats, started, op, batch) {
+function recordSpeed_(sample, stats, started, op, batch, retry) {
   const lock = LockService.getUserLock();
   if (!lock.tryLock(op && (op.failed || op.ms >= 2000) ? 1200 : 100)) return false;
   try {
@@ -747,7 +750,7 @@ function recordSpeed_(sample, stats, started, op, batch) {
       }
       if (batch != null) {
         const counts = row.sources || (row.sources = [0,0,0]);
-        const index = op ? 0 : sample.catalogueFailures || sample.catalogueMax >= 4000 ? 1 : 2;
+        const index = op || retry ? 0 : sample.catalogueFailures || sample.catalogueMax >= 4000 ? 1 : 2;
         counts[index] += sample.catalogueCount;
       }
       row.calls += sample.catalogueCount;

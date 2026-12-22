@@ -366,6 +366,10 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 @media(max-width:600px){.vact{justify-content:flex-start;margin-left:96px}}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--sh1:0 1px 2px rgba(0,0,0,.3);--sh2:0 8px 28px rgba(0,0,0,.45)}}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
+@supports (content-visibility:auto){
+#sgrid .svc{content-visibility:auto;contain-intrinsic-block-size:auto 90px}
+#track,footer{content-visibility:auto;contain-intrinsic-block-size:auto 260px}
+}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
@@ -495,102 +499,54 @@ return call('ownerDevice',token,'add').then(k=>{if(ui.pin!==token)return;if(k){s
 function pageTiming(){
 if(!API||window.OWNER_PAGE||location.hash||navigator.doNotTrack==='1'||
 navigator.globalPrivacyControl||!window.performance)return null;
-const key='ss-timing-v1',prefix='ss-pending-speed-';
-function read(k=key){
-let previous;
-try{previous=JSON.parse(localStorage.getItem(k));}catch(e){}
-const report={};
-for(const k of['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']){
-const n=previous?.[k];
-if(Number.isInteger(n)&&n>=0&&n<=60000)report[k]=n;
-}
-if(Array.isArray(previous?.paintBins)&&previous.paintBins.length===24&&
-previous.paintBins.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.paintBins=previous.paintBins;
-if(Array.isArray(previous?.slow)&&previous.slow.length===3&&
-previous.slow.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.slow=previous.slow;
-return report;
-}
-const pending=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&/^\d{1,16}$/.test(k.slice(prefix.length)));
-const ack=id=>{try{localStorage.removeItem(prefix+id);}catch(e){}};
-function seal(data){
-const id=Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
-const keys=pending();
-if(keys.length>=12||localStorage.getItem(prefix+id))return;
-localStorage.setItem(prefix+id,JSON.stringify(data));
-return id;
-}
-let ticket,sent;
-const queue={
-changed(last){
-try{return(localStorage.getItem(key)||null)!==(last||null);}catch(e){return false;}
-},
-save(data,last){
-try{
-const value=JSON.stringify(data);
-if(last!==undefined&&(localStorage.getItem(key)||null)===(last||null)){
-localStorage.setItem(key,value);
-return value;
-}
-if(last!==undefined&&seal(data)!=null)return true;
-return undefined;
-}catch(e){}
-return last;
-},
-send(data,last){
-try{
-if(typeof fetch!=='function')return false;
-const batch=seal(data);
-if(batch==null)return false;
-if(last&&localStorage.getItem(key)===last)localStorage.removeItem(key);
-fetch(API,{method:'POST',credentials:'omit',keepalive:true,
-body:JSON.stringify({fn:'reportSpeed',batch,timing:data})})
-.then(r=>r.json()).then(r=>{if(r.recorded)ack(batch);}).catch(()=>{});
-return true;
-}catch(e){return false;}
-}
+const firstLang=ui.lang;
+const language=paint=>{
+let lang=firstLang;
+for(const[at,next]of window.paintLanguages||[])if(at<=paint)lang=next;
+return Number(lang==='hi');
 };
-let draft;
-try{draft=localStorage.getItem(key);}catch(e){}
-const language=ui.lang==='hi'?1:0;
 const events=[];
-let worker;
+let worker,unavailable=false;
+function rescue([name,ms,ok]){
+if(name!=='finish'||(ok&&ms<4000))return;
+try{
+const prefix='ss-pending-speed-';
+if(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length>=12)return;
+const key=prefix+Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
+if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0)),
+catalogueCount:1,catalogue:ms,catalogueMax:ms,catalogueFailures:Number(!ok),
+slow:[2000,4000,6000].map(n=>Number(ms>=n))
+}));
+}catch(e){}
+}
 const notify=(...args)=>{
 if(worker)worker[args[0]](...args.slice(1));
-else if(events.length<32)events.push(args);
+else if(unavailable||events.length>=32)rescue(args);
+else events.push(args);
 };
-const init=()=>featureTask('timing',{language,queue,initial:()=>({base:queue.changed(draft)?{}:read(),last:draft})}).then(w=>{
-if(!w)return;
+function fallback(){
+if(worker)return;
+unavailable=true;
+events.splice(0).forEach(rescue);
+}
+const init=retry=>{
+if(unavailable)return;
+featureTask('timing',{language,API}).then(w=>{
+if(!w||unavailable)return fallback();
 worker=w;
 events.splice(0).forEach(args=>notify(...args));
-}).catch(()=>{});
-setTimeout(init,0);
-window.addEventListener('pagehide',()=>notify('hide'),{once:true});
+}).catch(()=>retry?fallback():setTimeout(()=>init(true),800));
+};
+if(typeof requestAnimationFrame==='function')afterPaint(()=>init(false));
+else setTimeout(()=>init(false),0);
+window.addEventListener('pagehide',()=>worker?notify('hide'):fallback(),{once:true});
 setTimeout(()=>notify('checkpoint'),5000);
+setTimeout(fallback,10000);
 return{
 cacheHit(){notify('cacheHit');},
-get report(){
-if(sent)return;
-sent=true;
-try{
-const queued=pending()[0];
-if(queued){
-ticket=Number(queued.slice(prefix.length));
-const data=read(queued);
-if('ttfb'in data)return data;
-ack(ticket);
-}
-const data=read();
-if(!('ttfb'in data))return;
-ticket=seal(data);
-if(ticket==null)return;
-localStorage.removeItem(key);
-draft=null;
-return data;
-}catch(e){}
-},
-get batch(){return ticket;},
-finish(start,ok,serverMs,recorded,batch){
-if(recorded&&batch!=null)ack(batch);
+begin(){notify('begin');},
+finish(start,ok,serverMs){
 notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
 }
 };
@@ -632,13 +588,12 @@ try{
 if(API){
 const controller=new AbortController();
 const monitor=fn==='getPublic'&&typeof timing!=='undefined'&&timing;
-let success=false,serverMs,recorded;
+let success=false,serverMs;
 const started=monitor&&performance.now();
 if(fn==='getPublic'&&typeof warmRedirect==='function')warmRedirect();
 const snapshot=fn==='getPublic'&&globalThis.PUB0?globalThis.PUB_VERSION:undefined;
-const prior=monitor?monitor.report:undefined;
-const batch=prior?monitor.batch:undefined;
-const body=JSON.stringify({fn,a,snapshot,measure:monitor?true:undefined,timing:prior,batch,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
+if(monitor)monitor.begin();
+const body=JSON.stringify({fn,a,snapshot,measure:monitor?true:undefined,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
 const upload=body.length>100000||fn==='createRequest'||fn==='uploadPart';
 const ms=upload?Math.min(2700000,90000+Math.ceil(body.length/(fn==='uploadPart'?6250:12500))*1000)
 :/^(ownerFiles?|getFile)$/.test(fn)?600000:35000;
@@ -648,13 +603,12 @@ fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redire
 .then(j=>{
 if(j?.e)return bad(new Error(j.e));
 serverMs=j?.serverMs;
-recorded=j?.recorded;
 const result=snapshot&&j?.v?.unchanged===snapshot?window.PUB0:j?.v;
 success=!monitor||validCatalogue(result);
 ok(result);
 })
 .catch(e=>bad(new Error(fn==='createRequest'?'UNCERTAIN':controller.signal.aborted?'TIMEOUT':'NET')))
-.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs,recorded,batch);});
+.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs);});
 }
 else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
 else setTimeout(()=>{try{ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a)??null)));}catch(e){bad(e);}},150);
@@ -840,7 +794,7 @@ if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}
 observer.observe(footerLogo);
 }else load();
 }
-let headerState='';
+let headerState='',navState='';
 function top(){
 const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
@@ -851,6 +805,7 @@ if(signature!==headerState){
 headerState=signature;
 const logo=ownName(s)&&$('#top .brandlogo');
 if(logo){
+logo.closest('.brand').dataset.act='home';
 for(const child of[...$('#top').children])if(!child.contains(logo))child.remove();
 const small=logo.parentNode.querySelector('small')||document.createElement('small');
 small.textContent=s.sub||'';
@@ -875,7 +830,7 @@ const items=cust?[['home','home','Home','होम',ui.view==='home'],['toSvc','
 const unreadChats=owner?(O.chats||[]).filter(c=>c.unread).length:0;
 const todayVisits=owner?(O.visits||[]).filter(v=>v.status==='booked'&&v.date===istToday()).length:0;
 const bottom=items.map(([a,i,e,h,on])=>{const[act,arg]=a.split(':');const n=arg==='chats'?unreadChats:arg==='visits'?todayVisits:0;return`<button class="${on?'on':''}" data-act="${act}" data-arg="${arg||''}">${ic(i)}<span>${L(e,h)}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;}).join('');
-if($('#bnav').innerHTML!==bottom)$('#bnav').innerHTML=bottom;
+if(navState!==bottom){$('#bnav').innerHTML=bottom;navState=bottom;}
 $('#oside').innerHTML=owner?items.map(([a,i,e,h,on])=>{const[act,arg]=a.split(':');const n=arg==='reqs'?O.list.filter(r=>GROUPS.open.includes(grp(r))).length:arg==='chats'?unreadChats:arg==='visits'?todayVisits:0;return`<button class="${on?'on':''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e,h)}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;}).join('')+`<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out','लॉग आउट')}</span></button>`:'';
 }
 const heroArt=`<svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="282" rx="170" ry="12" fill="#000" opacity=".18"/>
@@ -921,7 +876,10 @@ return`<section class="hero band"><div class="wrap"><div>
   <div class="row4 tl"><div><label for="tid">${L('Request ID','आवेदन संख्या')}</label><input id="tid" placeholder="${L('e.g. MC-1001','जैसे MC-1001')}" autocomplete="off"></div><div><label for="tmob">${L('Mobile number','मोबाइल नंबर')}</label><input id="tmob" inputmode="tel" maxlength="16" autocomplete="tel"></div><div><label for="tkey">${L('6-digit code','6 अंकों का कोड')}</label><input id="tkey" inputmode="numeric" maxlength="9" autocomplete="off"></div><button class="pri big" data-act="track">${L('Find','खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)','इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO?`<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.','डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>`:''}</div></div></section>`;
 }
-const chips=()=>CATS.filter(([c])=>c==='all'||P.services.some(s=>catOf(s)===c)).map(([c,e,h])=>`<button class="${(ui.cat||'all')===c?'on':''}" data-act="cat" data-arg="${c}">${L(e,h)}</button>`).join('');
+const chips=()=>{
+if(ui.cat&&ui.cat!=='all'&&!P.services.some(s=>catOf(s)===ui.cat))ui.cat='all';
+return CATS.filter(([c])=>c==='all'||P.services.some(s=>catOf(s)===c)).map(([c,e,h])=>`<button class="${(ui.cat||'all')===c?'on':''}" data-act="cat" data-arg="${c}">${L(e,h)}</button>`).join('');
+};
 const ALIAS={aadhaar:'aadhar adhar adhaar aadharcard uid uidai biometric mobile link address update aadhar update आधार अधार',pan:'pan pancard pan card income tax nsdl utiitsl पैन पेन',janaadhaar:'jan aadhar janaadhar jan adhar bhamashah family card ration जन आधार जनआधार भामाशाह',caste:'jati caste cast certificate obc sc st jaati जाति प्रमाण',income:'aay income certificate aay praman आय प्रमाण',domicile:'mool niwas mulniwas domicile residence niwas praman मूल निवास',scholarship:'chhatravriti scholarship scholar छात्रवृत्ति स्कॉलरशिप',exam:'exam pariksha bharti recruitment job form naukri rpsc rsmssb sso परीक्षा भर्ती नौकरी',college:'college admission pravesh university form कॉलेज प्रवेश एडमिशन',bill:'bijli bijali electricity light water jal bill payment बिजली पानी बिल'};
 const fold=t=>String(t||'').toLowerCase().normalize('NFC').replace(/़/g,'').replace(/[ँं]/g,'n')
 .replace(/[^a-z0-9ऀ-ॿ]+/g,' ').replace(/([a-z])\1+/g,'$1').replace(/ee/g,'i').replace(/oo/g,'u').replace(/w/g,'v').replace(/ph/g,'f').replace(/sh/g,'s').replace(/(\S)h/g,'$1').trim();
@@ -1365,7 +1323,93 @@ return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px
 const FAQ=[['How long does it take?','कितना समय लगता है?','Most forms are prepared the same or next working day. Government processing time is separate.','ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'],['Are my documents safe?','क्या मेरे दस्तावेज़ सुरक्षित हैं?','They are used only for your form, kept privately, and deleted 30 days after the work is completed.','ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'],['I lost my request ID','आवेदन संख्या खो गई','Call or WhatsApp us with your mobile number and we will find it.','अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'],['Can I pay in cash?','क्या नकद दे सकते हैं?','Yes, you can pay at the shop.','हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
 return`<style>details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}</style><div class="card"><h3>${L('Common questions','आम सवाल')}</h3>${FAQ.map(([q,qh,a,ah])=>`<details class="faq"><summary>${L(q,qh)}</summary><p>${L(a,ah)}</p></details>`).join('')}</div>`;
 }
-,timing:function timing({language,queue,initial}){
+,timing:function timing({language,API}){
+const key='ss-timing-v1',prefix='ss-pending-speed-';
+function read(k=key){
+let previous;
+try{previous=JSON.parse(localStorage.getItem(k));}catch(e){}
+const report={};
+for(const k of['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']){
+const n=previous?.[k];
+if(Number.isInteger(n)&&n>=0&&n<=60000)report[k]=n;
+}
+if(Array.isArray(previous?.paintBins)&&previous.paintBins.length===24&&
+previous.paintBins.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.paintBins=previous.paintBins;
+if(Array.isArray(previous?.slow)&&previous.slow.length===3&&
+previous.slow.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.slow=previous.slow;
+return report;
+}
+const pending=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&/^\d{1,16}$/.test(k.slice(prefix.length)));
+const ack=id=>{try{localStorage.removeItem(prefix+id);}catch(e){}};
+function seal(data){
+const id=Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
+const keys=pending();
+if(keys.length>=12||localStorage.getItem(prefix+id))return;
+localStorage.setItem(prefix+id,JSON.stringify(data));
+return id;
+}
+let prior,begun;
+const deliver=(batch,data,retry=false)=>{
+try{
+fetch(API,{method:'POST',credentials:'omit',keepalive:true,
+body:JSON.stringify({fn:'reportSpeed',batch,timing:data,retry})})
+.then(r=>r.json()).then(r=>{if(r.recorded)ack(batch);}).catch(()=>{});
+}catch(e){}
+};
+const queue={
+changed(last){
+try{return(localStorage.getItem(key)||null)!==(last||null);}catch(e){return false;}
+},
+save(data,last){
+try{
+const value=JSON.stringify(data);
+if(last!==undefined&&(localStorage.getItem(key)||null)===(last||null)){
+localStorage.setItem(key,value);
+return value;
+}
+if(last!==undefined&&seal(data)!=null)return true;
+return undefined;
+}catch(e){}
+return last;
+},
+send(data,last){
+try{
+if(typeof fetch!=='function')return false;
+const batch=seal(data);
+if(batch==null)return false;
+if(last&&localStorage.getItem(key)===last)localStorage.removeItem(key);
+deliver(batch,data);
+return true;
+}catch(e){return false;}
+}
+};
+let draft;
+try{draft=localStorage.getItem(key);}catch(e){}
+const initial=()=>({base:queue.changed(draft)?{}:read(),last:draft});
+function begin(){
+if(begun)return;
+begun=true;
+try{
+let normal;
+for(const k of pending().slice(0,12)){
+const id=Number(k.slice(prefix.length)),data=read(k);
+if(!('ttfb'in data)||!(data.catalogueCount||data.paintBins)){ack(id);continue;}
+if(data.catalogueFailures||data.catalogueMax>=2000){
+prior=[id,data];return;
+}
+normal||=[id,data];
+}
+if(normal){prior=normal;return;}
+if(base||!draft||queue.changed(draft))return;
+const data=read();
+if(!('ttfb'in data)||!(data.catalogueCount||data.paintBins))return;
+const id=seal(data);
+if(id==null)return;
+prior=[id,data];
+if(!queue.changed(draft))localStorage.removeItem(key);
+draft=null;
+}catch(e){}
+}
 const sample={};
 let cached=false,active=true;
 let base,last;
@@ -1385,7 +1429,7 @@ out.navigationCount=count+Number(!painted);
 if(!painted&&'fcp'in sample){
 const bins=prior.paintBins?prior.paintBins.slice():Array(24).fill(0);
 const bucket=[150,300,1000,3000,6000].filter(n=>sample.fcp>=n).length;
-const index=language*12+Number(cached)*6+bucket;
+const index=language(sample.fcp)*12+Number(cached)*6+bucket;
 bins[index]=Math.min(999,bins[index]+1);
 out.paintBins=bins;
 }
@@ -1413,6 +1457,7 @@ record('connect',nav.connectEnd-nav.connectStart);
 record('wait',nav.responseStart-nav.requestStart);
 record('ttfb',nav.responseStart);
 record('worker',nav.workerStart?1:0);
+record('fcp',performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime);
 for(const type of['paint','largest-contentful-paint'])try{
 new PerformanceObserver(list=>{
 if(!active)return;
@@ -1452,10 +1497,12 @@ tailMax=0;
 }
 }
 return{
+begin,
 cacheHit(){cached=true;},
 hide(){active=false;persist(true);},
 checkpoint(){if(active)persist(false);},
 finish(ms,ok,serverMs){
+if(prior){deliver(...prior,true);prior=null;}
 tailMax=Math.max(tailMax,ms);
 calls++;sum+=ms;max=Math.max(max,ms);
 [2000,4000,6000].forEach((limit,i)=>{if(ms>=limit)slow[i]++;});
@@ -2136,7 +2183,10 @@ featurePaths[name]+='&retry=1';
 if(name==='faq')updateFaq();else if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='form'){if(ui.view==='service')render();}else if(name==='tracking')updateTracking();else updateBooking();
 },
 reloadPage:()=>location.reload(),
-lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else if(ui.view==='track')renderKeep();else render();},
+lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';
+if(timing&&!performance.getEntriesByName('first-contentful-paint').length)
+(window.paintLanguages||=[]).push([performance.now(),ui.lang]);
+langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else if(ui.view==='track')renderKeep();else render();},
 svc:a=>{pinService(a);go('service',{svc:a});},
 open:async a=>{if(!views.tracking)trackingBody();const[id,m,k]=a.split('|');const epoch=++trackingEpoch;try{const next=await call('getRequest',id,m,k||'');if(epoch!==trackingEpoch)return;R=next;RM=m;RK=k||'';if(ui.keepMine!==false)remember(R);keepCur();go('track');}catch(e){const k2=fail(e);const old=ui.mine.find(x=>x.id===id&&!x.key);if(k2==='NOTFOUND'&&old){ui.mine=ui.mine.filter(x=>x!==old);saveUi();render();toast(L('This old saved request could not be opened, so it was removed from this device.','यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।'));}}},
 refresh:async()=>{
@@ -3184,12 +3234,6 @@ render();
 }
 }
 }
-if(API&&!OWN&&!location.hash&&navigator.connection?.effectiveType==='4g'){
-setTimeout(()=>{
-if(ui.view==='home'&&!document.hidden)
-(window.requestIdleCallback||setTimeout)(()=>warmFeature('form'));
-},1800);
-}
 const ownFast=OWN&&API&&!!shown;
 if(ownFast)ownerResume();
 if(API&&shown)try{
@@ -3201,6 +3245,12 @@ timing?.cacheHit();
 return;
 }
 }catch(e){}
+if(API&&!OWN&&!location.hash&&navigator.connection?.effectiveType==='4g'){
+setTimeout(()=>{
+if(ui.view==='home'&&!document.hidden)
+(window.requestIdleCallback||setTimeout)(()=>{if(ui.view==='home'&&!document.hidden)warmFeature('form');});
+},1800);
+}
 try{
 const shared=API&&shown&&!OWN&&!pendingLink;
 if(shared&&!location.hash&&document.hidden){

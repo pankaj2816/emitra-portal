@@ -369,6 +369,10 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 @media(max-width:600px){.vact{justify-content:flex-start;margin-left:96px}}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--sh1:0 1px 2px rgba(0,0,0,.3);--sh2:0 8px 28px rgba(0,0,0,.45)}}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
+@supports (content-visibility:auto){
+#sgrid .svc{content-visibility:auto;contain-intrinsic-block-size:auto 90px}
+#track,footer{content-visibility:auto;contain-intrinsic-block-size:auto 260px}
+}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
@@ -494,102 +498,54 @@ return call('ownerDevice',token,'add').then(k=>{if(ui.pin!==token)return;if(k){s
 function pageTiming(){
 if(!API||window.OWNER_PAGE||location.hash||navigator.doNotTrack==='1'||
 navigator.globalPrivacyControl||!window.performance)return null;
-const key='ss-timing-v1',prefix='ss-pending-speed-';
-function read(k=key){
-let previous;
-try{previous=JSON.parse(localStorage.getItem(k));}catch(e){}
-const report={};
-for(const k of['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']){
-const n=previous?.[k];
-if(Number.isInteger(n)&&n>=0&&n<=60000)report[k]=n;
-}
-if(Array.isArray(previous?.paintBins)&&previous.paintBins.length===24&&
-previous.paintBins.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.paintBins=previous.paintBins;
-if(Array.isArray(previous?.slow)&&previous.slow.length===3&&
-previous.slow.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.slow=previous.slow;
-return report;
-}
-const pending=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&/^\d{1,16}$/.test(k.slice(prefix.length)));
-const ack=id=>{try{localStorage.removeItem(prefix+id);}catch(e){}};
-function seal(data){
-const id=Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
-const keys=pending();
-if(keys.length>=12||localStorage.getItem(prefix+id))return;
-localStorage.setItem(prefix+id,JSON.stringify(data));
-return id;
-}
-let ticket,sent;
-const queue={
-changed(last){
-try{return(localStorage.getItem(key)||null)!==(last||null);}catch(e){return false;}
-},
-save(data,last){
-try{
-const value=JSON.stringify(data);
-if(last!==undefined&&(localStorage.getItem(key)||null)===(last||null)){
-localStorage.setItem(key,value);
-return value;
-}
-if(last!==undefined&&seal(data)!=null)return true;
-return undefined;
-}catch(e){}
-return last;
-},
-send(data,last){
-try{
-if(typeof fetch!=='function')return false;
-const batch=seal(data);
-if(batch==null)return false;
-if(last&&localStorage.getItem(key)===last)localStorage.removeItem(key);
-fetch(API,{method:'POST',credentials:'omit',keepalive:true,
-body:JSON.stringify({fn:'reportSpeed',batch,timing:data})})
-.then(r=>r.json()).then(r=>{if(r.recorded)ack(batch);}).catch(()=>{});
-return true;
-}catch(e){return false;}
-}
+const firstLang=ui.lang;
+const language=paint=>{
+let lang=firstLang;
+for(const[at,next]of window.paintLanguages||[])if(at<=paint)lang=next;
+return Number(lang==='hi');
 };
-let draft;
-try{draft=localStorage.getItem(key);}catch(e){}
-const language=ui.lang==='hi'?1:0;
 const events=[];
-let worker;
+let worker,unavailable=false;
+function rescue([name,ms,ok]){
+if(name!=='finish'||(ok&&ms<4000))return;
+try{
+const prefix='ss-pending-speed-';
+if(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length>=12)return;
+const key=prefix+Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
+if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
+ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0)),
+catalogueCount:1,catalogue:ms,catalogueMax:ms,catalogueFailures:Number(!ok),
+slow:[2000,4000,6000].map(n=>Number(ms>=n))
+}));
+}catch(e){}
+}
 const notify=(...args)=>{
 if(worker)worker[args[0]](...args.slice(1));
-else if(events.length<32)events.push(args);
+else if(unavailable||events.length>=32)rescue(args);
+else events.push(args);
 };
-const init=()=>featureTask('timing',{language,queue,initial:()=>({base:queue.changed(draft)?{}:read(),last:draft})}).then(w=>{
-if(!w)return;
+function fallback(){
+if(worker)return;
+unavailable=true;
+events.splice(0).forEach(rescue);
+}
+const init=retry=>{
+if(unavailable)return;
+featureTask('timing',{language,API}).then(w=>{
+if(!w||unavailable)return fallback();
 worker=w;
 events.splice(0).forEach(args=>notify(...args));
-}).catch(()=>{});
-setTimeout(init,0);
-window.addEventListener('pagehide',()=>notify('hide'),{once:true});
+}).catch(()=>retry?fallback():setTimeout(()=>init(true),800));
+};
+if(typeof requestAnimationFrame==='function')afterPaint(()=>init(false));
+else setTimeout(()=>init(false),0);
+window.addEventListener('pagehide',()=>worker?notify('hide'):fallback(),{once:true});
 setTimeout(()=>notify('checkpoint'),5000);
+setTimeout(fallback,10000);
 return{
 cacheHit(){notify('cacheHit');},
-get report(){
-if(sent)return;
-sent=true;
-try{
-const queued=pending()[0];
-if(queued){
-ticket=Number(queued.slice(prefix.length));
-const data=read(queued);
-if('ttfb'in data)return data;
-ack(ticket);
-}
-const data=read();
-if(!('ttfb'in data))return;
-ticket=seal(data);
-if(ticket==null)return;
-localStorage.removeItem(key);
-draft=null;
-return data;
-}catch(e){}
-},
-get batch(){return ticket;},
-finish(start,ok,serverMs,recorded,batch){
-if(recorded&&batch!=null)ack(batch);
+begin(){notify('begin');},
+finish(start,ok,serverMs){
 notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
 }
 };
@@ -631,13 +587,12 @@ try{
 if(API){
 const controller=new AbortController();
 const monitor=fn==='getPublic'&&typeof timing!=='undefined'&&timing;
-let success=false,serverMs,recorded;
+let success=false,serverMs;
 const started=monitor&&performance.now();
 if(fn==='getPublic'&&typeof warmRedirect==='function')warmRedirect();
 const snapshot=fn==='getPublic'&&globalThis.PUB0?globalThis.PUB_VERSION:undefined;
-const prior=monitor?monitor.report:undefined;
-const batch=prior?monitor.batch:undefined;
-const body=JSON.stringify({fn,a,snapshot,measure:monitor?true:undefined,timing:prior,batch,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
+if(monitor)monitor.begin();
+const body=JSON.stringify({fn,a,snapshot,measure:monitor?true:undefined,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
 const upload=body.length>100000||fn==='createRequest'||fn==='uploadPart';
 const ms=upload?Math.min(2700000,90000+Math.ceil(body.length/(fn==='uploadPart'?6250:12500))*1000)
 :/^(ownerFiles?|getFile)$/.test(fn)?600000:35000;
@@ -647,13 +602,12 @@ fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redire
 .then(j=>{
 if(j?.e)return bad(new Error(j.e));
 serverMs=j?.serverMs;
-recorded=j?.recorded;
 const result=snapshot&&j?.v?.unchanged===snapshot?window.PUB0:j?.v;
 success=!monitor||validCatalogue(result);
 ok(result);
 })
 .catch(e=>bad(new Error(fn==='createRequest'?'UNCERTAIN':controller.signal.aborted?'TIMEOUT':'NET')))
-.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs,recorded,batch);});
+.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started,success,serverMs);});
 }
 else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
 else setTimeout(()=>{try{ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a)??null)));}catch(e){bad(e);}},150);
@@ -839,7 +793,7 @@ if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}
 observer.observe(footerLogo);
 }else load();
 }
-let headerState='';
+let headerState='',navState='';
 function top(){
 const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
@@ -850,6 +804,7 @@ if(signature!==headerState){
 headerState=signature;
 const logo=ownName(s)&&$('#top .brandlogo');
 if(logo){
+logo.closest('.brand').dataset.act='home';
 for(const child of[...$('#top').children])if(!child.contains(logo))child.remove();
 const small=logo.parentNode.querySelector('small')||document.createElement('small');
 small.textContent=s.sub||'';
@@ -874,7 +829,7 @@ const items=cust?[['home','home','Home','होम',ui.view==='home'],['toSvc','
 const unreadChats=owner?(O.chats||[]).filter(c=>c.unread).length:0;
 const todayVisits=owner?(O.visits||[]).filter(v=>v.status==='booked'&&v.date===istToday()).length:0;
 const bottom=items.map(([a,i,e,h,on])=>{const[act,arg]=a.split(':');const n=arg==='chats'?unreadChats:arg==='visits'?todayVisits:0;return`<button class="${on?'on':''}" data-act="${act}" data-arg="${arg||''}">${ic(i)}<span>${L(e,h)}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;}).join('');
-if($('#bnav').innerHTML!==bottom)$('#bnav').innerHTML=bottom;
+if(navState!==bottom){$('#bnav').innerHTML=bottom;navState=bottom;}
 $('#oside').innerHTML=owner?items.map(([a,i,e,h,on])=>{const[act,arg]=a.split(':');const n=arg==='reqs'?O.list.filter(r=>GROUPS.open.includes(grp(r))).length:arg==='chats'?unreadChats:arg==='visits'?todayVisits:0;return`<button class="${on?'on':''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e,h)}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;}).join('')+`<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out','लॉग आउट')}</span></button>`:'';
 }
 const heroArt=`<svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="282" rx="170" ry="12" fill="#000" opacity=".18"/>
@@ -920,7 +875,10 @@ return`<section class="hero band"><div class="wrap"><div>
   <div class="row4 tl"><div><label for="tid">${L('Request ID','आवेदन संख्या')}</label><input id="tid" placeholder="${L('e.g. MC-1001','जैसे MC-1001')}" autocomplete="off"></div><div><label for="tmob">${L('Mobile number','मोबाइल नंबर')}</label><input id="tmob" inputmode="tel" maxlength="16" autocomplete="tel"></div><div><label for="tkey">${L('6-digit code','6 अंकों का कोड')}</label><input id="tkey" inputmode="numeric" maxlength="9" autocomplete="off"></div><button class="pri big" data-act="track">${L('Find','खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)','इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO?`<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.','डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>`:''}</div></div></section>`;
 }
-const chips=()=>CATS.filter(([c])=>c==='all'||P.services.some(s=>catOf(s)===c)).map(([c,e,h])=>`<button class="${(ui.cat||'all')===c?'on':''}" data-act="cat" data-arg="${c}">${L(e,h)}</button>`).join('');
+const chips=()=>{
+if(ui.cat&&ui.cat!=='all'&&!P.services.some(s=>catOf(s)===ui.cat))ui.cat='all';
+return CATS.filter(([c])=>c==='all'||P.services.some(s=>catOf(s)===c)).map(([c,e,h])=>`<button class="${(ui.cat||'all')===c?'on':''}" data-act="cat" data-arg="${c}">${L(e,h)}</button>`).join('');
+};
 const ALIAS={aadhaar:'aadhar adhar adhaar aadharcard uid uidai biometric mobile link address update aadhar update आधार अधार',pan:'pan pancard pan card income tax nsdl utiitsl पैन पेन',janaadhaar:'jan aadhar janaadhar jan adhar bhamashah family card ration जन आधार जनआधार भामाशाह',caste:'jati caste cast certificate obc sc st jaati जाति प्रमाण',income:'aay income certificate aay praman आय प्रमाण',domicile:'mool niwas mulniwas domicile residence niwas praman मूल निवास',scholarship:'chhatravriti scholarship scholar छात्रवृत्ति स्कॉलरशिप',exam:'exam pariksha bharti recruitment job form naukri rpsc rsmssb sso परीक्षा भर्ती नौकरी',college:'college admission pravesh university form कॉलेज प्रवेश एडमिशन',bill:'bijli bijali electricity light water jal bill payment बिजली पानी बिल'};
 const fold=t=>String(t||'').toLowerCase().normalize('NFC').replace(/़/g,'').replace(/[ँं]/g,'n')
 .replace(/[^a-z0-9ऀ-ॿ]+/g,' ').replace(/([a-z])\1+/g,'$1').replace(/ee/g,'i').replace(/oo/g,'u').replace(/w/g,'v').replace(/ph/g,'f').replace(/sh/g,'s').replace(/(\S)h/g,'$1').trim();
@@ -1000,7 +958,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/7517917d73e6/booking.js?v=7517917d73e6","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/99b98c304030/tracking.js?v=99b98c304030","form":"./src/features/714b7da26c5a/form.js?v=714b7da26c5a","files":"./src/features/02947f842193/files.js?v=02947f842193","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/fc20e3c18f63/faq.js?v=fc20e3c18f63","timing":"./src/features/0f92051cceaa/timing.js?v=0f92051cceaa"};
+const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/190faaf4d776/tracking.js?v=190faaf4d776","form":"./src/features/e4f9207e187c/form.js?v=e4f9207e187c","files":"./src/features/02947f842193/files.js?v=02947f842193","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/fc20e3c18f63/faq.js?v=fc20e3c18f63","timing":"./src/features/4a5738a7c9d6/timing.js?v=4a5738a7c9d6"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -1628,12 +1586,12 @@ if(!current())return;
 if(latest?.id===open.id&&latest.status&&latest.rev>open.rev&&!filingOnly(open,latest)){
 R=latest;
 render();
-toast(L('Request updated. Check the latest status.','आवेदन अपडेट हुआ। नई स्थिति देखें।'));
+toast(L(...ERR.tracking9));
 return;
 }
 toast(open.status==='signed'
-?L('Payment details unconfirmed. Refresh the status. Do not pay twice.','भुगतान की जानकारी की पुष्टि नहीं मिली। स्थिति जाँचें। दोबारा भुगतान न करें।')
-:L('Save unconfirmed. Refresh the status before sending again.','पुष्टि नहीं मिली। दोबारा भेजने से पहले स्थिति जाँचें।'));
+?L(...ERR.tracking10)
+:L(...ERR.tracking11));
 }
 async function customerChange(fn,...args){
 const scope=corrections;
@@ -1654,7 +1612,7 @@ await checkChange(scope);
 }
 function customerError(e){
 if(fail(e)==='STATE'){
-A.refresh().then(ok=>ok&&toast(L('Request changed. Review the latest details before trying again.','आवेदन बदला है। फिर कोशिश करने से पहले जानकारी जाँचें।')));
+A.refresh().then(ok=>ok&&toast(L(...ERR.tracking12)));
 }
 }
 const A={
@@ -1668,7 +1626,10 @@ featurePaths[name]+='&retry=1';
 if(name==='faq')updateFaq();else if(name==='chat')paintChat();else if(name==='payment')updatePayment();else if(name==='form'){if(ui.view==='service')render();}else if(name==='tracking')updateTracking();else updateBooking();
 },
 reloadPage:()=>location.reload(),
-lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else if(ui.view==='track')renderKeep();else render();},
+lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';
+if(timing&&!performance.getEntriesByName('first-contentful-paint').length)
+(window.paintLanguages||=[]).push([performance.now(),ui.lang]);
+langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else if(ui.view==='track')renderKeep();else render();},
 svc:a=>{pinService(a);go('service',{svc:a});},
 open:async a=>{if(!views.tracking)trackingBody();const[id,m,k]=a.split('|');const epoch=++trackingEpoch;try{const next=await call('getRequest',id,m,k||'');if(epoch!==trackingEpoch)return;R=next;RM=m;RK=k||'';if(ui.keepMine!==false)remember(R);keepCur();go('track');}catch(e){const k2=fail(e);const old=ui.mine.find(x=>x.id===id&&!x.key);if(k2==='NOTFOUND'&&old){ui.mine=ui.mine.filter(x=>x!==old);saveUi();render();toast(L('This old saved request could not be opened, so it was removed from this device.','यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।'));}}},
 refresh:async()=>{
@@ -1700,13 +1661,13 @@ payProof=null;corrections.clear();proofRead++;
 }
 render();toast(L('Removed from this device','इस डिवाइस से हटा दिया'));},
 submitReq:async(a,b)=>{
-if(sending)return toast(L('Still sending the previous application.','पिछला आवेदन भेज रहे हैं।'));
+if(sending)return toast(L(...ERR.form0));
 if(filesBusy())return;
 if(!pinnedService||!P.services.some(x=>x.id===pinnedService.id))return toast(L(...ERR.SERVICE));
 const current=draftId;
 const s=pinnedService,n=val('cn'),m=mob(val('cm'));
 if(!n||!/^[6-9]\d{9}$/.test(m))return toast(L(...ERR.DETAILS));
-if(s.docs.length>20)return toast(L('Maximum 20 documents.','अधिकतम 20 दस्तावेज़।'));
+if(s.docs.length>20)return toast(L(...ERR.form1));
 if(s.docs.some((d,i)=>!d.opt&&!pending[i]))return toast(L(...ERR.DOCS));
 if(!$('#cok').checked)return toast(L(...ERR.CONSENT));
 sending=true;
@@ -1725,7 +1686,7 @@ try{sessionStorage.removeItem(retryKey);}catch(e){}
 if(current!==draftId){
 const list=$('#savedRequests');
 if(list)list.innerHTML=savedRequests();
-toast(L('Earlier application saved. Check Your requests.','पिछला आवेदन सहेजा गया। आपके आवेदन देखें।'));
+toast(L(...ERR.form2));
 return;
 }
 RM=m;RK=key;
@@ -1734,7 +1695,7 @@ if(request){R=request;keepCur();go('track',{},true);}
 else go('home',{},true);
 views.form({receipt:{id,key,openModal},L,esc});
 }catch(e){
-if(current!==draftId)return toast(L('Earlier submission unconfirmed. Check before resending.','पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
+if(current!==draftId)return toast(L(...ERR.form3));
 if(fail(e)==='SCHEMA'){
 try{
 const updated=e.catalogue||await call('getPublic');
@@ -1762,26 +1723,26 @@ resend:async()=>{
 if(filesBusy())return;
 if(!attachmentScope||attachmentScope!==requestScope())return;
 const docs=Array.from(corrections,([label,file])=>({...file,label}));
-if(!docs.length)return toast(L('Upload the corrected document first.','पहले सही दस्तावेज़ अपलोड करें।'));
-try{const result=await customerChange('custResend',docs,R.rev);if(!result)return;R=result;render();toast(L('Sent again','फिर से भेज दिया'));}catch(e){customerError(e);}
+if(!docs.length)return toast(L(...ERR.tracking0));
+try{const result=await customerChange('custResend',docs,R.rev);if(!result)return;R=result;render();toast(L(...ERR.tracking1));}catch(e){customerError(e);}
 },
 clearSig:()=>sigPad&&sigPad.clear(),
 issue:()=>{const b=$('#issueBox');b.hidden=!b.hidden;},
-sendIssue:async()=>{const t=val('itext');if(!t)return;try{const result=await customerChange('custIssue',t,R.rev);if(!result)return;R=result;render();toast(L('Sent to shop. They will update the form.','दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।'));}catch(e){customerError(e);}},
+sendIssue:async()=>{const t=val('itext');if(!t)return;try{const result=await customerChange('custIssue',t,R.rev);if(!result)return;R=result;render();toast(L(...ERR.tracking2));}catch(e){customerError(e);}},
 sign:async(a,b)=>{
 const n=val('sname');
-if(!sigPad||!sigPad.has()||!n||!$('#sok').checked)return toast(L('Please sign, type your name and tick the box.','कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
+if(!sigPad||!sigPad.has()||!n||!$('#sok').checked)return toast(L(...ERR.tracking3));
 b.disabled=true;
-try{const result=await customerChange('custSign',{rev:R.rev,name:n,ok:true,img:sigPad.img(),consentText:L(...CONSENT_SIGN)});if(!result)return;R=result;render();window.scrollTo(0,0);A.viewAck();toast(L('Signed. Your approval copy is ready.','साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।'));}
+try{const result=await customerChange('custSign',{rev:R.rev,name:n,ok:true,img:sigPad.img(),consentText:L(...CONSENT_SIGN)});if(!result)return;R=result;render();window.scrollTo(0,0);A.viewAck();toast(L(...ERR.tracking4));}
 catch(e){customerError(e);}finally{b.disabled=false;}
 },
 paid:async(a,b)=>{if(filesBusy()||!attachmentScope||attachmentScope!==requestScope())return;const u=val('utr').replace(/\s/g,'');
-if(u&&!/^\d{12}$/.test(u))return toast(L('The UTR number has 12 digits.','UTR नंबर 12 अंकों का होता है।'));
-if(!u&&!payProof)return toast(L('Attach the payment screenshot or enter the 12-digit UTR number.','भुगतान का स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।'));
+if(u&&!/^\d{12}$/.test(u))return toast(L(...ERR.tracking5));
+if(!u&&!payProof)return toast(L(...ERR.tracking6));
 if(b)b.disabled=true;
-try{const result=await customerChange('custPaid',u,payProof?{name:payProof.name,data:payProof.data}:null,R.rev);if(!result)return;R=result;payProof=null;render();toast(L('Sent. The shop will check your payment.','भेज दिया। दुकान आपका भुगतान जाँचेगी।'));}
+try{const result=await customerChange('custPaid',u,payProof?{name:payProof.name,data:payProof.data}:null,R.rev);if(!result)return;R=result;payProof=null;render();toast(L(...ERR.tracking7));}
 catch(e){customerError(e);}finally{if(b)b.disabled=false;}},
-viewProof:()=>{if(payProof)showFile(payProof,L('Payment screenshot','भुगतान का स्क्रीनशॉट'));},
+viewProof:()=>{if(payProof)showFile(payProof,L(...ERR.tracking8));},
 custFile:async w=>{try{const f=await call('getFile',R.id,RM,RK,w,R.rev);showFile(f);}catch(e){customerError(e);}},
 drawDoc:a=>{mPad=views[ui.view==='service'?'form':'tracking']({draw:{a,openModal,$},L,esc});},
 viewDoc:(a,t)=>views[ui.view==='service'?'form':'tracking']({view:{a,t,openModal,showFile,$},selectedDoc,L,esc}),
@@ -2575,10 +2536,10 @@ vtime:a=>{ui.vtime=a;renderKeep();},
 retrySlots:()=>refreshSlots(),
 visitBook:async(a,b)=>{
 if(bookingBusy)return;
-if(checkingReceipt)return toast(L('Checking your last booking…','पिछली बुकिंग जाँच रहे हैं…'));
+if(checkingReceipt)return toast(L(...ERR.booking0));
 const name=val('vname'),mobile=mob(val('vmob'));
-if(!ui.vtime)return toast(L('Please choose a time.','कृपया समय चुनें।'));
-if(!name||!/^[6-9]\d{9}$/.test(mobile))return toast(L('Please enter your name and a 10-digit mobile number.','कृपया नाम और 10 अंकों का मोबाइल नंबर लिखें।'));
+if(!ui.vtime)return toast(L(...ERR.booking1));
+if(!name||!/^[6-9]\d{9}$/.test(mobile))return toast(L(...ERR.booking2));
 const day=ui.vday,time=ui.vtime;
 if(!VS?.days.find(d=>d.date===day)?.slots.some(t=>t.t===time&&t.free>0))
 return toast(L(...ERR.SLOTFULL));
@@ -2716,12 +2677,6 @@ render();
 }
 }
 }
-if(API&&!OWN&&!location.hash&&navigator.connection?.effectiveType==='4g'){
-setTimeout(()=>{
-if(ui.view==='home'&&!document.hidden)
-(window.requestIdleCallback||setTimeout)(()=>warmFeature('form'));
-},1800);
-}
 const ownFast=OWN&&API&&!!shown;
 if(ownFast)ownerResume();
 if(API&&shown)try{
@@ -2733,6 +2688,12 @@ timing?.cacheHit();
 return;
 }
 }catch(e){}
+if(API&&!OWN&&!location.hash&&navigator.connection?.effectiveType==='4g'){
+setTimeout(()=>{
+if(ui.view==='home'&&!document.hidden)
+(window.requestIdleCallback||setTimeout)(()=>{if(ui.view==='home'&&!document.hidden)warmFeature('form');});
+},1800);
+}
 try{
 const shared=API&&shown&&!OWN&&!pendingLink;
 if(shared&&!location.hash&&document.hidden){

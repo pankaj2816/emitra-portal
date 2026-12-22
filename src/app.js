@@ -122,106 +122,55 @@ const rememberPhone = force => { if (!API || !ui.pin || (DEV && !force) || (!for
 function pageTiming() {
   if (!API || window.OWNER_PAGE || location.hash || navigator.doNotTrack === '1' ||
       navigator.globalPrivacyControl || !window.performance) return null;
-  const key = 'ss-timing-v1', prefix = 'ss-pending-speed-';
-  function read(k = key) {
-    let previous;
-    try { previous = JSON.parse(localStorage.getItem(k)); } catch (e) {}
-    // Do not forward arbitrary stored fields, even if the storage entry was modified.
-    const report = {};
-    for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside','pairCount']) {
-      const n = previous?.[k];
-      if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
-    }
-    if (Array.isArray(previous?.paintBins) && previous.paintBins.length === 24 &&
-        previous.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.paintBins = previous.paintBins;
-    if (Array.isArray(previous?.slow) && previous.slow.length === 3 &&
-        previous.slow.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.slow = previous.slow;
-    return report;
-  }
-  // One random number per batch, never a visitor or account identifier.
-  const pending = () => Object.keys(localStorage).filter(k => k.startsWith(prefix) && /^\d{1,16}$/.test(k.slice(prefix.length)));
-  const ack = id => { try { localStorage.removeItem(prefix + id); } catch (e) {} };
-  function seal(data) {
-    const id = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
-    const keys = pending();
-    if (keys.length >= 12 || localStorage.getItem(prefix + id)) return;
-    localStorage.setItem(prefix + id, JSON.stringify(data));
-    return id;
-  }
-  let ticket, sent;
-  const queue = {
-    changed(last) {
-      try { return (localStorage.getItem(key) || null) !== (last || null); } catch (e) { return false; }
-    },
-    save(data,last) {
-      try {
-        const value = JSON.stringify(data);
-        if (last !== undefined && (localStorage.getItem(key) || null) === (last || null)) {
-          localStorage.setItem(key,value);
-          return value;
-        }
-        // Another tab owns the shared draft. Keep its data intact.
-        if (last !== undefined && seal(data) != null) return true;
-        return undefined;
-      } catch (e) {}
-      return last;
-    },
-    send(data,last) {
-      try {
-        if (typeof fetch !== 'function') return false;
-        const batch = seal(data);
-        if (batch == null) return false;
-        if (last && localStorage.getItem(key) === last) localStorage.removeItem(key);
-        fetch(API,{method:'POST',credentials:'omit',keepalive:true,
-          body:JSON.stringify({fn:'reportSpeed',batch,timing:data})})
-          .then(r=>r.json()).then(r=>{ if (r.recorded) ack(batch); }).catch(()=>{});
-        return true;
-      } catch (e) { return false; }
-    }
+  const firstLang = ui.lang;
+  const language = paint => {
+    let lang = firstLang;
+    for (const [at,next] of window.paintLanguages || []) if (at <= paint) lang = next;
+    return Number(lang === 'hi');
   };
-  let draft;
-  try { draft = localStorage.getItem(key); } catch (e) {}
-  const language = ui.lang === 'hi' ? 1 : 0;
   const events = [];
-  let worker;
+  let worker, unavailable = false;
+  // Preserve slow or failed calls even when diagnostics cannot be downloaded.
+  function rescue([name,ms,ok]) {
+    if (name !== 'finish' || (ok && ms < 4000)) return;
+    try {
+      const prefix = 'ss-pending-speed-';
+      if (Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length >= 12) return;
+      const key = prefix + Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
+      if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({
+        ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart || 0)),
+        catalogueCount:1,catalogue:ms,catalogueMax:ms,catalogueFailures:Number(!ok),
+        slow:[2000,4000,6000].map(n=>Number(ms>=n))
+      }));
+    } catch (e) {}
+  }
   const notify = (...args) => {
     if (worker) worker[args[0]](...args.slice(1));
-    else if (events.length < 32) events.push(args);
+    else if (unavailable || events.length >= 32) rescue(args);
+    else events.push(args);
   };
-  // Download diagnostics independently of the first render and Google request.
-  const init = () => featureTask('timing',{language, queue, initial:()=>({base:queue.changed(draft) ? {} : read(),last:draft})}).then(w => {
-    if (!w) return;
-    worker = w;
-    events.splice(0).forEach(args => notify(...args));
-  }).catch(()=>{});
-  setTimeout(init,0);
-  window.addEventListener('pagehide',()=>notify('hide'),{once:true});
+  function fallback() {
+    if (worker) return;
+    unavailable = true;
+    events.splice(0).forEach(rescue);
+  }
+  const init = retry => {
+    if (unavailable) return;
+    featureTask('timing',{language,API}).then(w => {
+      if (!w || unavailable) return fallback();
+      worker = w;
+      events.splice(0).forEach(args => notify(...args));
+    }).catch(()=> retry ? fallback() : setTimeout(()=>init(true),800));
+  };
+  if (typeof requestAnimationFrame === 'function') afterPaint(()=>init(false));
+  else setTimeout(()=>init(false),0);
+  window.addEventListener('pagehide',()=>worker ? notify('hide') : fallback(),{once:true});
   setTimeout(()=>notify('checkpoint'),5000);
+  setTimeout(fallback,10000);
   return {
     cacheHit() { notify('cacheHit'); },
-    get report() {
-      if (sent) return;
-      sent = true;
-      try {
-        const queued = pending()[0];
-        if (queued) {
-          ticket = Number(queued.slice(prefix.length));
-          const data = read(queued);
-          if ('ttfb' in data) return data;
-          ack(ticket);
-        }
-        const data = read();
-        if (!('ttfb' in data)) return;
-        ticket = seal(data);
-        if (ticket == null) return;
-        localStorage.removeItem(key);
-        draft = null;
-        return data;
-      } catch (e) {}
-    },
-    get batch() { return ticket; },
-    finish(start,ok,serverMs,recorded,batch) {
-      if (recorded && batch != null) ack(batch);
+    begin() { notify('begin'); },
+    finish(start,ok,serverMs) {
       notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
     }
   };
@@ -266,13 +215,12 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   if (API) {
     const controller = new AbortController();
     const monitor = fn === 'getPublic' && typeof timing !== 'undefined' && timing;
-    let success = false, serverMs, recorded;
+    let success = false, serverMs;
     const started = monitor && performance.now();
     if (fn === 'getPublic' && typeof warmRedirect === 'function') warmRedirect();
     const snapshot = fn === 'getPublic' && globalThis.PUB0 ? globalThis.PUB_VERSION : undefined;
-    const prior = monitor ? monitor.report : undefined;
-    const batch = prior ? monitor.batch : undefined;
-    const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, timing: prior, batch, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
+    if (monitor) monitor.begin();
+    const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
     // Every acknowledged part starts its own deadline, so a stalled part cannot hang forever.
     const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart';
@@ -284,13 +232,12 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     .then(j => {
       if (j?.e) return bad(new Error(j.e));
       serverMs = j?.serverMs;
-      recorded = j?.recorded;
       const result = snapshot && j?.v?.unchanged === snapshot ? window.PUB0 : j?.v;
       success = !monitor || validCatalogue(result);
       ok(result);
     })
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs, recorded, batch); });
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -495,7 +442,7 @@ if (footerLogo?.dataset.src) {
     observer.observe(footerLogo);
   } else load();
 }
-let headerState = '';
+let headerState = '', navState = '';
 function top() {
   const s = (P && P.shop) || { name: 'Sugam Seva', sub: 'eMitra Kendra' };
   const cust = ui.role === 'customer';
@@ -506,6 +453,7 @@ function top() {
     headerState = signature;
     const logo = ownName(s) && $('#top .brandlogo');
     if (logo) {
+      logo.closest('.brand').dataset.act = 'home';
       for (const child of [...$('#top').children]) if (!child.contains(logo)) child.remove();
       const small = logo.parentNode.querySelector('small') || document.createElement('small');
       small.textContent = s.sub || '';
@@ -531,7 +479,7 @@ function top() {
   const unreadChats = owner ? (O.chats || []).filter(c => c.unread).length : 0;
   const todayVisits = owner ? (O.visits || []).filter(v => v.status === 'booked' && v.date === istToday()).length : 0;
   const bottom = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
-  if ($('#bnav').innerHTML !== bottom) $('#bnav').innerHTML = bottom;
+  if (navState !== bottom) { $('#bnav').innerHTML = bottom; navState = bottom; }
 // @owner-begin
   $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
 // @owner-end
@@ -582,7 +530,10 @@ function vHome() {
   <div class="row4 tl"><div><label for="tid">${L('Request ID', 'आवेदन संख्या')}</label><input id="tid" placeholder="${L('e.g. MC-1001', 'जैसे MC-1001')}" autocomplete="off"></div><div><label for="tmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="tmob" inputmode="tel" maxlength="16" autocomplete="tel"></div><div><label for="tkey">${L('6-digit code', '6 अंकों का कोड')}</label><input id="tkey" inputmode="numeric" maxlength="9" autocomplete="off"></div><button class="pri big" data-act="track">${L('Find', 'खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)', 'इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO ? `<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.', 'डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>` : ''}</div></div></section>`;
 }
-const chips = () => CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
+const chips = () => {
+  if (ui.cat && ui.cat !== 'all' && !P.services.some(s=>catOf(s)===ui.cat)) ui.cat = 'all';
+  return CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
+};
 /* search: English, Hindi, common spellings and partial words */
 const ALIAS = { aadhaar: 'aadhar adhar adhaar aadharcard uid uidai biometric mobile link address update aadhar update आधार अधार', pan: 'pan pancard pan card income tax nsdl utiitsl पैन पेन', janaadhaar: 'jan aadhar janaadhar jan adhar bhamashah family card ration जन आधार जनआधार भामाशाह', caste: 'jati caste cast certificate obc sc st jaati जाति प्रमाण', income: 'aay income certificate aay praman आय प्रमाण', domicile: 'mool niwas mulniwas domicile residence niwas praman मूल निवास', scholarship: 'chhatravriti scholarship scholar छात्रवृत्ति स्कॉलरशिप', exam: 'exam pariksha bharti recruitment job form naukri rpsc rsmssb sso परीक्षा भर्ती नौकरी', college: 'college admission pravesh university form कॉलेज प्रवेश एडमिशन', bill: 'bijli bijali electricity light water jal bill payment बिजली पानी बिल' };
 const fold = t => String(t || '').toLowerCase().normalize('NFC').replace(/़/g, '').replace(/[ँं]/g, 'n')
@@ -1382,7 +1333,10 @@ const A = {
     if (name === 'faq') updateFaq(); else if (name === 'chat') paintChat(); else if (name === 'payment') updatePayment(); else if (name === 'form') { if (ui.view === 'service') render(); } else if (name === 'tracking') updateTracking(); else updateBooking();
   },
   reloadPage: () => location.reload(),
-  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else if (ui.view === 'track') renderKeep(); else render(); },
+  lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi';
+    if (timing && !performance.getEntriesByName('first-contentful-paint').length)
+      (window.paintLanguages ||= []).push([performance.now(),ui.lang]);
+    langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else if (ui.view === 'track') renderKeep(); else render(); },
   svc: a => { pinService(a); go('service', { svc: a }); },
   open: async a => { if (!views.tracking) trackingBody(); const [id, m, k] = a.split('|'); const epoch = ++trackingEpoch; try { const next = await call('getRequest', id, m, k || ''); if (epoch !== trackingEpoch) return; R = next; RM = m; RK = k || ''; if (ui.keepMine !== false) remember(R); keepCur(); go('track'); } catch (e) { const k2 = fail(e); const old = ui.mine.find(x => x.id === id && !x.key); if (k2 === 'NOTFOUND' && old) { ui.mine = ui.mine.filter(x => x !== old); saveUi(); render(); toast(L('This old saved request could not be opened, so it was removed from this device.', 'यह पुराना सेव आवेदन खुल नहीं सका, इसलिए इस डिवाइस से हटा दिया गया।')); } } },
   refresh: async () => {
@@ -2515,12 +2469,6 @@ Object.assign(A, {
       }
     }
   }
-  if (API && !OWN && !location.hash && navigator.connection?.effectiveType === '4g') {
-    setTimeout(() => {
-      if (ui.view === 'home' && !document.hidden)
-        (window.requestIdleCallback || setTimeout)(() => warmFeature('form'));
-    }, 1800);
-  }
   // Speed: the owner page does not wait for the customer information; it opens at once (and reopens a login kept in this tab)
   const ownFast = OWN && API && !!shown;
   if (ownFast) ownerResume();
@@ -2534,6 +2482,12 @@ Object.assign(A, {
       return;
     }
   } catch (e) {}
+  if (API && !OWN && !location.hash && navigator.connection?.effectiveType === '4g') {
+    setTimeout(() => {
+      if (ui.view === 'home' && !document.hidden)
+        (window.requestIdleCallback || setTimeout)(() => { if (ui.view === 'home' && !document.hidden) warmFeature('form'); });
+    }, 1800);
+  }
   try {
     const shared = API && shown && !OWN && !pendingLink;
     // A background homepage can reuse a foreground tab's refresh when shown.
