@@ -86,6 +86,20 @@ Please do these once:
 - **Phone app icon:** customers see **Add to phone** on the home page with simple steps for Android and iPhone, so the website opens from their home screen in one tap. On the browser demo it installs like an app with its own icon. On the Google Apps Script site it adds a home-screen shortcut to the website link.
 - **Google review request:** paste your Google review link in **Owner → Settings → Google reviews** (Google Maps or Google Business Profile → "Ask for reviews" or "Share review form"). When a job is marked completed, the customer sees a **Rate us on Google** button, the WhatsApp message to the customer includes the link, and it is added to your chat quick replies. Leave it empty to hide all of these.
 
+## Online payment with Razorpay (optional)
+
+Customers pay by UPI, card, net banking or wallet, and the payment is confirmed by itself. The UPI QR and cash keep working.
+
+1. Publish the current `Code.gs`, `Core.gs` and `Index.html` to both deployments first (new version of each; keep the owner link on "Only myself").
+2. In the Razorpay dashboard, create API keys (Key ID and Key Secret). Test keys start with `rzp_test_`, real ones with `rzp_live_`.
+3. Open the owner app > Settings > Online payment (Razorpay), enter both, tick "Let customers pay online" and press Save online payment. The keys are checked with Razorpay before they are saved.
+
+Never put the Key Secret in this repository, a chat or an email. It is kept in the Apps Script project's Script Properties and never shown again. If it leaks, make a new key in the Razorpay dashboard and save it here.
+
+- With test keys, customers see a "Test mode" note and a test payment never counts as received. Switch to live keys, or untick online payment, as soon as the trial ends.
+- The server asks Razorpay for the result, so a browser cannot fake a payment. If the customer closes the page too early, a check every 15 minutes (`razorpayCheck` trigger, made when the keys are saved) still finds the payment. No Razorpay webhook is needed.
+- If a request is paid twice (for example cash and online), the owner gets an alert. Refunds are made in the Razorpay dashboard; the portal does not record them.
+
 ## Later
 
 - **When I send you an updated file:** paste it over the old one, then **Deploy → Manage deployments → pencil icon → Version: New version → Deploy**. The link stays the same.

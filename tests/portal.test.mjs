@@ -1460,3 +1460,160 @@ test('sampled catalogue metrics stay private, skip busy locks and cannot be forg
   busy=false;ctx.PropertiesService.getScriptProperties=()=>{throw Error('unavailable')};
   send();
 });
+
+// ---- online payment (Razorpay) ----
+function onlineFlow(fee = 100) {
+  const env = workflow(); env.act('preview', { fee }); env.sign();
+  const { api, db, id, mobile, key } = env;
+  db.rzp.save('rzp_live_Example1', 's', true);
+  return { ...env, order: () => api.custOrder(id, mobile, key, env.read().rev), check: () => api.custPayCheck(id, mobile, key) };
+}
+
+test('online payment is recorded once, for exactly the signed fee, only when Razorpay says captured', () => {
+  const { db, order, check, owner, act } = onlineFlow(100.5);
+  const o = order();
+  assert.equal(o.amount, 10050);
+  assert.equal(o.request.payOpen, true);
+  assert.equal(check().status, 'signed');
+  db.rzp.fakePay(o.order, 10050, { status: 'failed' });
+  db.rzp.fakePay(o.order, 100);                       // wrong amount
+  db.rzp.fakePay(o.order, 10050, { currency: 'USD' });
+  assert.equal(check().status, 'signed');
+  db.rzp.fakePay(o.order, 10050, { status: 'authorized' });
+  assert.equal(check().payWait, true);
+  assert.throws(order, /PAYWAIT/);
+  db.rzp.fakePay(o.order, 10050, { id: 'pay_real' });
+  const paid = check();
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.pay.ok, true);
+  assert.equal(paid.pay.rid, 'pay_real');
+  assert.ok(paid.progress.paid);
+  assert.equal(check().rev, paid.rev);
+  assert.equal(owner().pay.entries.length, 1);
+  assert.equal(db.rzp.watched().length, 0);
+  assert.equal(act('submitted').status, 'submitted');
+});
+
+test('pressing Pay again reuses the order, or reports the payment already made', () => {
+  const { db, order } = onlineFlow();
+  const a = order(), b = order();
+  assert.equal(a.order, b.order);
+  db.rzp.fakePay(a.order, 10000);
+  const c = order();
+  assert.equal(c.order, '');
+  assert.equal(c.request.status, 'paid');
+});
+
+test('timed check records a payment after the customer closed the page, and drops old orders', () => {
+  const { api, db, order, read } = onlineFlow();
+  const o = order();
+  api.payCheckAll();
+  assert.equal(db.rzp.watched().length, 1);
+  db.rzp.fakePay(o.order, 10000);
+  api.payCheckAll();
+  assert.equal(read().status, 'paid');
+  const late = onlineFlow(); late.order();
+  const now = Date.now(); late.db.now = () => now + 7 * 864e5;
+  late.api.payCheckAll();
+  assert.equal(late.db.rzp.watched().length, 0);
+  assert.equal(late.read().payOpen, false);
+});
+
+test('money that arrives after cash, a reopen or a deletion is never lost or counted twice', () => {
+  const cash = onlineFlow(), o = cash.order();
+  cash.act('cash'); cash.db.rzp.fakePay(o.order, 10000, { id: 'pay_two' });
+  cash.api.payCheckAll();
+  assert.equal(cash.owner().pay.mode, 'cash');
+  assert.equal(cash.owner().pay.received, 100);
+  assert.equal(cash.owner().extraPay[0].rid, 'pay_two');
+  assert.equal(cash.read().extraPay, undefined);
+
+  const re = onlineFlow(), p = re.order();
+  re.act('reopen', { why: 'change' }); re.db.rzp.fakePay(p.order, 10000);
+  re.api.payCheckAll();
+  re.act('preview', { fee: 150 });
+  const signed = re.sign();
+  assert.equal(signed.status, 'paid');
+  assert.equal(signed.pay.received, 100);
+  assert.equal(signed.pay.adjustment, true);
+
+  const gone = onlineFlow(), g = gone.order(), mails = [];
+  gone.db.notify = subject => mails.push(subject);
+  gone.db.del(gone.id); gone.db.rzp.fakePay(g.order, 10000);
+  gone.api.payCheckAll(); gone.api.payCheckAll();
+  assert.equal(mails.filter(m => /refund check/.test(m)).length, 1);
+});
+
+test('a verified online payment replaces an unconfirmed UPI claim', () => {
+  const { api, db, order, id, mobile, key, read, owner } = onlineFlow();
+  const o = order();
+  api.custPaid(id, mobile, key, '', file('proof'), read().rev);
+  db.rzp.fakePay(o.order, 10000);
+  api.payCheckAll();
+  assert.equal(read().pay.ok, true);
+  assert.ok(owner().pay.proof.id);
+});
+
+test('test keys never count as money received', () => {
+  const { db, order, check, act } = onlineFlow();
+  db.rzp.save('rzp_test_Example1', 's', true);
+  const o = order();
+  assert.equal(o.request.payOnline, 'test');
+  db.rzp.fakePay(o.order, 10000);
+  const r = check();
+  assert.equal(r.pay.ok, false);
+  assert.equal(r.pay.test, true);
+  assert.throws(() => act('submitted'), /PAY/);
+  assert.equal(act('payBad').status, 'signed');
+});
+
+test('online payment is refused when off, unsigned, under one rupee, or with the wrong customer code', () => {
+  const { api, db, order, id, mobile, key, read } = onlineFlow();
+  assert.throws(() => api.custOrder(id, mobile, '000000x', read().rev), /NOTFOUND/);
+  assert.throws(() => api.custOrder(id, mobile, key, read().rev - 1), /STATE/);
+  db.rzp.save('rzp_live_Example1', '', false);
+  assert.equal(read().payOnline, '');
+  assert.throws(order, /NOPAY/);
+  assert.throws(onlineFlow(0.5).order, /NOPAY/);
+  const w = workflow();
+  assert.throws(() => w.api.custOrder(w.id, w.mobile, w.key, w.read().rev), /STATE/);
+});
+
+test('owner keys: login needed, format checked, secret never returned or logged', () => {
+  const { api, token, db } = workflow();
+  assert.throws(() => api.ownerSavePay('bad', { id: 'rzp_live_Example1', secret: 'TOPSECRET', on: true }), /SESSION/);
+  for (const p of [{ id: 'hello', secret: 'x' }, { id: 'rzp_live_Another1' }]) assert.throws(() => api.ownerSavePay(token, p), /PAYKEY/);
+  api.ownerSavePay(token, { id: 'rzp_live_Example1', secret: 'TOPSECRET', on: true });
+  assert.doesNotMatch(JSON.stringify([api.ownerCfg(token), api.getPublic(), db.auditList()]), /TOPSECRET/);
+  assert.equal(api.ownerCfg(token).shop.online.on, true);
+  assert.equal(api.ownerSavePay(token, { id: '' }).id, '');
+});
+
+test('Google side: keys checked before saving, basic auth, order body, errors carry no detail', () => {
+  const code = read('apps-script/Code.gs'), store = {}, sent = [], triggers = [];
+  let status = 200;
+  const props = { getProperty: k => store[k] ?? null, setProperty: (k, v) => { store[k] = v; }, deleteProperty: k => { delete store[k]; }, getProperties: () => ({ ...store }) };
+  const make = vm.runInNewContext(code.slice(code.indexOf('function rzpDb_('), code.indexOf('// Runs every 15 minutes')) + '\nrzpDb_', {
+    console: { warn() {} }, Utilities: { base64Encode: s => Buffer.from(s).toString('base64') },
+    UrlFetchApp: { fetch: (url, o) => { sent.push({ url, ...o }); return { getResponseCode: () => status, getContentText: () => '{"id":"order_1","items":[]}' }; } },
+    ScriptApp: { getProjectTriggers: () => triggers, newTrigger: n => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({ getHandlerFunction: () => n }) }) }) }) }
+  });
+  const rzp = make(props);
+  status = 401;
+  assert.throws(() => rzp.save('rzp_live_a', 'sec', true), /^Error: PAYKEY$/);
+  assert.equal(store.RZP, undefined);
+  status = 200;
+  rzp.save('rzp_live_a', 'sec', true); rzp.save('rzp_live_a', '', true);
+  assert.equal(triggers.length, 1);
+  assert.equal(JSON.parse(store.RZP).secret, 'sec');
+  assert.doesNotMatch(JSON.stringify(rzp.info()), /sec/);
+  assert.equal(rzp.order(10000, 'MC-1-x', 'MC-1'), 'order_1');
+  const last = sent.at(-1), body = JSON.parse(last.payload);
+  assert.equal(last.url, 'https://api.razorpay.com/v1/orders');
+  assert.equal(last.headers.Authorization, 'Basic ' + Buffer.from('rzp_live_a:sec').toString('base64'));
+  assert.deepEqual([body.amount, body.currency, body.payment.capture], [10000, 'INR', 'automatic']);
+  status = 500;
+  assert.throws(() => rzp.payments('order_1'), /^Error: PAYNET$/);
+  for (const fn of ['custOrder', 'custPayCheck', 'ownerSavePay', 'ownerPayCheck']) assert.match(code.slice(code.indexOf('const API_FNS_'), code.indexOf('let API_CTX_')), new RegExp("'" + fn + "'"));
+  assert.doesNotMatch(code.slice(code.indexOf('const API_FNS_'), code.indexOf('let API_CTX_')), /payCheckAll|razorpayCheck/);
+});

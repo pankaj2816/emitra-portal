@@ -92,12 +92,12 @@ function doGet() {
 //   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
-const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid', 'custOrder', 'custPayCheck',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
-  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
+  'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerSavePay', 'ownerPayCheck', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
 let API_CTX_ = false;   // true while answering a call from the shop's website
 let API_G_ = '';       // Google sign-in ID token sent by the website with owner calls
 let API_GU_ = null;    // its verified email (only CLIENT.googleAccount is accepted)
@@ -279,6 +279,7 @@ function gdb_(catalogueRevision, stats) {
       .map(([key, id]) => ({ id, file: key.slice('pendingApproval:'.length) })),
     clearApproval: file => props.deleteProperty('pendingApproval:' + file),
     speedReport: () => speedDays_(props, Date.now()),
+    get rzp() { return rzpDb_(props); },   // online payment (see below)
     push: pushDb_(),   // phone alerts (see below)
     setCfg: c => { cfgWrite(c); changed.add('publicRev'); },
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
@@ -497,6 +498,44 @@ function run_(fn, args, revision, stats) {
   return makeCore(gdb_(revision, stats))[fn].apply(null, args);
 }
 
+/* Online payment with Razorpay. The key ID and secret are entered in Owner > Settings and kept only in Script Properties
+   (never in this code, the Sheet or any page). Each unfinished order is also listed there so the timed check can find it. */
+function rzpDb_(props) {
+  const keys = () => { try { return JSON.parse(props.getProperty('RZP') || '{}'); } catch (e) { return {}; } };
+  const ask = (k, method, path, body) => {
+    let r;
+    try {
+      r = UrlFetchApp.fetch('https://api.razorpay.com/v1/' + path, Object.assign({ method: method, muteHttpExceptions: true,
+        headers: { Authorization: 'Basic ' + Utilities.base64Encode(k.id + ':' + k.secret) } },
+        body ? { contentType: 'application/json', payload: JSON.stringify(body) } : {}));
+    } catch (e) { throw new Error('PAYNET'); }
+    const c = r.getResponseCode();
+    if (c === 401) throw new Error('PAYKEY');
+    if (c < 200 || c > 299) { console.warn('Razorpay answered ' + c); throw new Error('PAYNET'); }
+    return JSON.parse(r.getContentText());
+  };
+  return {
+    info: () => { const k = keys(); return { id: k.id || '', on: !!(k.id && k.on), test: /^rzp_test_/.test(k.id || '') }; },
+    save: (id, secret, on) => {
+      if (!id) { props.deleteProperty('RZP'); return; }
+      const k = { id: id, secret: secret || keys().secret, on: on };
+      ask(k, 'get', 'orders?count=1');   // refuse keys that Razorpay does not accept
+      if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'razorpayCheck'))
+        ScriptApp.newTrigger('razorpayCheck').timeBased().everyMinutes(15).create();
+      props.setProperty('RZP', JSON.stringify(k));
+    },
+    // Captured automatically whatever the dashboard setting is; a payment confirmed too late is refunded by Razorpay.
+    order: (amt, receipt, id) => ask(keys(), 'post', 'orders', { amount: amt, currency: 'INR', receipt: receipt, notes: { request: id },
+      payment: { capture: 'automatic', capture_options: { automatic_expiry_period: 7200, manual_expiry_period: 7200, refund_speed: 'normal' } } }).id,
+    payments: order => ask(keys(), 'get', 'orders/' + encodeURIComponent(order) + '/payments').items || [],
+    watch: (o, id) => props.setProperty('rzpOrder:' + o.id, JSON.stringify({ id: id, o: o })),
+    unwatch: order => props.deleteProperty('rzpOrder:' + order),
+    watched: () => Object.entries(props.getProperties()).filter(([k]) => k.startsWith('rzpOrder:')).map(([, v]) => JSON.parse(v))
+  };
+}
+// Runs every 15 minutes once Razorpay keys are saved.
+function razorpayCheck() { return run_('payCheckAll', []); }
+
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).
    The owner's phone (Android Chrome, or iPhone with iOS 16.4+ after "Add to Home Screen" from Safari) gives the website
    a push address from Google, Apple or Mozilla. For each new request, payment or chat message this script sends an
@@ -700,6 +739,10 @@ function custResend(id, m, k, d, rev) { return run_('custResend', [id, m, k, d, 
 function custIssue(id, m, k, t, rev) { return run_('custIssue', [id, m, k, t, rev]); }
 function custSign(id, m, k, p) { return run_('custSign', [id, m, k, p]); }
 function custPaid(id, m, k, u, proof, rev) { return run_('custPaid', [id, m, k, u, proof, rev]); }
+function custOrder(id, m, k, rev) { return run_('custOrder', [id, m, k, rev]); }
+function custPayCheck(id, m, k) { return run_('custPayCheck', [id, m, k]); }
+function ownerSavePay(t, p) { return run_('ownerSavePay', [t, p]); }
+function ownerPayCheck(t, id) { return run_('ownerPayCheck', [t, id]); }
 function ownerStatus() { return run_('ownerStatus', []); }
 function ownerSetPin(pin) { return run_('ownerSetPin', [pin]); }
 function ownerLogin(pin) { return run_('ownerLogin', [pin]); }

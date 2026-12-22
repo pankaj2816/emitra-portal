@@ -133,6 +133,62 @@ function makeCore(db) {
   const amount = r => r.pay && r.pay.ok && !unknownAmount(r) ? (r.pay.amount == null ? r.fee : r.pay.amount) : 0;
   const payments = r => r.pay && r.pay.ok && !unknownAmount(r) ? r.pay.entries || [{ at: r.pay.at, amount: amount(r) }] : [];
   const settled = r => !!(r.pay && r.pay.ok && !unknownAmount(r) && amount(r) === r.fee);
+  /* Online payment (Razorpay). A browser saying "paid" is never trusted: the server asks Razorpay itself which payments were
+     captured for the order it created. Razorpay webhooks are not used, because Google Apps Script cannot read the signature
+     header and answers with a redirect, which Razorpay counts as a failed delivery. A timed check does that job instead.
+     Test keys move no real money, so a test payment is recorded but never counts as received. */
+  const ORDER_DAYS = 6;   // Razorpay can confirm a late payment for up to 5 days
+  const online = () => (db.rzp && db.rzp.info()) || { id: '', on: false, test: false };
+  const openOrders = r => (r.orders || []).filter(o => !o.pid && db.now() - o.at < ORDER_DAYS * 864e5);
+  const orderPayment = o => {
+    const mine = db.rzp.payments(o.id).filter(p => p.order_id === o.id && p.currency === 'INR' && p.amount === o.amt);
+    return { paid: mine.find(p => p.status === 'captured'), waiting: mine.some(p => p.status === 'authorized') };
+  };
+  const recordOnline = (id, o0, p) => {
+    let kind = '';
+    const amt = o0.amt / 100;
+    const r = tx(() => {
+      const r = db.get(id);
+      if (!r || r.cleanup) { kind = 'gone'; return r; }
+      const o = (r.orders || []).find(x => x.id === o0.id);
+      if (!o || o.pid) return r;   // already recorded by another check
+      const at = p.created_at ? p.created_at * 1000 : db.now();
+      o.pid = p.id;
+      if (r.pay && r.pay.ok) {
+        kind = 'extra';
+        (r.extraPay = r.extraPay || []).push({ rid: p.id, amount: amt, at, test: !!o.test });
+        r.log.push({ t: db.now(), s: r.status, by: 'razorpay', extra: amt });
+      } else {
+        kind = 'paid';
+        // keep the screenshot of an earlier unconfirmed UPI claim; the owner may still need it
+        r.pay = { amount: amt, utr: T(p.acquirer_data && p.acquirer_data.rrn, 40), at, mode: 'razorpay', rid: p.id, ok: !o.test, test: !!o.test, proof: r.pay && r.pay.proof || null };
+        r.payBad = null;
+        if (r.status === 'signed') mark(r, 'paid', 'razorpay'); else r.log.push({ t: db.now(), s: 'paid', by: 'razorpay' });
+      }
+      bump(r); r.updated = db.now(); delete r.reviewChoice; db.put(r);
+      return r;
+    });
+    db.rzp.unwatch(o0.id);
+    if (!kind) return;
+    const who = r ? one(r.name).slice(0, 40) : 'a deleted request', test = o0.test ? 'TEST ' : '';
+    const title = kind === 'paid' ? test + 'Online payment received from ' + who : test + 'Online payment needs a refund check: ' + who;
+    pushOwner('💰 ' + title, id + ' · Rs ' + amt + ' · ' + p.id, 'pay-' + id);
+    mailOwner(title + ' - ' + id + ' - Rs ' + amt, 'Request: ' + id + '\nAmount: Rs ' + amt + '\nRazorpay payment ID: ' + p.id + '\n\n' +
+      (o0.test ? 'This was a TEST payment. No real money was received.' : kind === 'paid' ? 'Razorpay has confirmed this payment. You can submit the form now.\n\nRazorpay ने इस भुगतान की पुष्टि कर दी है। अब आप फॉर्म जमा कर सकते हैं।' :
+        (kind === 'extra' ? 'This request was already paid.' : 'This request was deleted or is being deleted.') + ' If this money is not due, refund it from your Razorpay dashboard.\n\nयह राशि अतिरिक्त हो सकती है। ज़रूरत हो तो Razorpay डैशबोर्ड से वापस करें।'));
+  };
+  // Ask Razorpay about every unfinished order of a request. Returns true while a payment is still being processed.
+  const settleOrders = r => {
+    const list = openOrders(r), key = list.length ? online().id : '';
+    let waiting = false;
+    for (const o of list) {
+      let got;
+      // orders made with earlier keys may belong to another Razorpay account or to test mode
+      try { got = orderPayment(o); } catch (e) { if (o.key !== key) continue; throw e; }
+      if (got.paid) recordOnline(r.id, o, got.paid); else if (got.waiting) waiting = true;
+    }
+    return waiting;
+  };
   const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt])]);
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
@@ -148,7 +204,7 @@ function makeCore(db) {
     return { on: !!v.on, slot: n(v.slot, [15, 20, 30, 60], 30), per: Math.min(10, Math.max(1, Math.round(Number(v.per)) || 2)), ahead: n(v.ahead, [3, 7, 14, 30], 7) }; };
   const okLink = u => /^https:\/\/[^\s<>"'`]{4,300}$/.test(u || '');
   const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours), review: okLink(s.review) ? s.review : '', visits: visitsOf(s.visits) }; };
-  const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false });
+  const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false, online: online() });
   // Ready-made chat replies for the owner (editable in Chats > Edit quick replies)
   const QUICK0 = ['Namaste! Thank you for your message. I will reply shortly.',
     'Please choose your service on this website and upload the documents. I will prepare the form and send it to you to check and sign.',
@@ -178,19 +234,20 @@ function makeCore(db) {
       // A payment rejection also moves back to signed, without a new signature.
       if (event.s === 'signed' && event.by !== 'customer') continue;
       if (['preview','signed','submitted','done'].includes(event.s)) dates[event.s] = event.t;
-      if (event.s === 'paid' && event.by === 'owner') dates.paid = event.t;
+      if (event.s === 'paid' && ['owner', 'razorpay'].includes(event.by)) dates.paid = event.t;
     }
     if (r.receivedAt) dates.received = r.receivedAt;
     return dates;
   };
+  const onlineMode = r => { if (r.status !== 'signed' || !(r.fee >= 1)) return ''; const k = online(); return k.on ? k.test ? 'test' : 'live' : ''; };
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
+    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', payOnline: onlineMode(r), payOpen: openOrders(r).length > 0, rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
     progress: progressTimes(r), form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
     sigImg: !r.cleanup && r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
-    ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, ok: settled(r), received: amount(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
+    ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, rid: r.pay.rid || '', test: !!r.pay.test, ok: settled(r), received: amount(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
   const reviewInfo = r => ({
@@ -201,7 +258,7 @@ function makeCore(db) {
   const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
     cleanupFile: r.cleanup ? r.cleanupFile || '' : '',
     ...(r.draft || {}), draftSaved: !!r.draft,
-    note: r.note, log: r.log, consent: r.consent,
+    note: r.note, log: r.log, extraPay: r.extraPay || [], consent: r.consent,
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
     preview: ownerPreview(r.draft && r.draft.preview || r.preview),
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null,
@@ -596,6 +653,51 @@ function makeCore(db) {
       return forCustomer(out);
     },
 
+    // Online payment, step 1: the server makes a Razorpay order for exactly the signed fee.
+    // An unfinished order is used again, so one request cannot be paid twice through Razorpay by pressing Pay again.
+    custOrder(id, m, k, rev) {
+      let r = cust(id, m, k);
+      if (r.status !== 'signed') E('STATE');
+      check(r, rev);
+      const key = online(), amt = Math.round(r.fee * 100);
+      if (!key.on || !(amt >= 100)) E('NOPAY');
+      try {
+        if (openOrders(r).length) {
+          if (settleOrders(r)) E('PAYWAIT');
+          r = db.get(r.id) || E('NOTFOUND');
+          if (r.status !== 'signed') return { order: '', request: forCustomer(r) };
+        }
+        let o = openOrders(r).find(x => x.amt === amt && x.key === key.id);
+        if (!o) {
+          o = { id: db.rzp.order(amt, r.id + '-' + db.now().toString(36), r.id), amt, at: db.now(), key: key.id, test: key.test };
+          db.rzp.watch(o, r.id);
+          r = mut(r.id, revision(r), x => { if (x.status !== 'signed') E('STATE'); (x.orders = x.orders || []).push(o); return x; });
+        }
+        return { order: o.id, key: key.id, amount: amt, request: forCustomer(r) };
+      } catch (e) { if (e.message === 'PAYKEY') E('PAYNET'); throw e; }   // wrong keys are the owner's problem, not the customer's
+    },
+    // Step 2: after the payment window closes, or on returning to the page. Reads the result from Razorpay.
+    custPayCheck(id, m, k) {
+      const r = cust(id, m, k), c = 'rzp:' + r.id;
+      let waiting = false;
+      if (openOrders(r).length && !((db.tries ? db.tries(c) : 0) >= 90)) {
+        if (db.bump) db.bump(c);
+        try { waiting = settleOrders(r); } catch (e) { E('PAYNET'); }
+      }
+      return Object.assign(forCustomer(db.get(r.id) || E('NOTFOUND')), { payWait: waiting });
+    },
+    // Timed check (every 15 minutes): finds payments of customers who closed the page before the result came back.
+    payCheckAll() {
+      if (!db.rzp) return;
+      const key = online().id;
+      for (const { id, o } of db.rzp.watched()) {
+        try {
+          const got = orderPayment(o);
+          if (got.paid) { recordOnline(id, o, got.paid); continue; }
+        } catch (e) { if (o.key === key) console.warn('Online payment check failed'); }
+        if (db.now() - o.at >= ORDER_DAYS * 864e5) db.rzp.unwatch(o.id);
+      }
+    },
 
     // ---- chat: visitor side ----
     chatStart(p) {
@@ -801,7 +903,7 @@ function makeCore(db) {
             }
             case 'payBad': {   // UTR not found in the bank: back to "signed" so the customer can pay again
               can('paid'); if (!r.pay || r.pay.ok) E('STATE');
-              r.payBad = { utr: r.pay.utr, at: db.now(), why: T(p.msg, 300) };
+              r.payBad = { utr: r.pay.utr || r.pay.rid || '', at: db.now(), why: T(p.msg, 300) };
               if (r.pay.proof) replaced.push(r.pay.proof); r.pay = null; mark(r, 'signed', 'owner'); break;
             }
             case 'cash': can('signed'); r.pay = { amount: r.fee, utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
@@ -831,6 +933,18 @@ function makeCore(db) {
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
       const out = tx(() => { const c = db.cfg(); const i = c.services.findIndex(x => x.id === o.id); if (i >= 0) c.services[i] = o; else c.services.push(o); setCfg(c); return c.services; });
       au('Saved service: ' + o.en); return out;
+    },
+    ownerPayCheck(pin, id) { owner(pin); settleOrders(db.get(id) || E('NOTFOUND')); return forOwner(db.get(id) || E('NOTFOUND')); },
+    // Razorpay keys. The secret is stored outside the Sheet and is never sent back to any page.
+    ownerSavePay(pin, p) {
+      owner(pin); p = p || {};
+      const id = T(p.id, 60), secret = T(p.secret, 100);
+      if (id && !/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/.test(id)) E('PAYKEY');
+      if (id && !secret && id !== online().id) E('PAYKEY');
+      db.rzp.save(id, secret, !!id && !!p.on);
+      const now = online();
+      au('Online payment ' + (!now.id ? 'keys removed' : (now.on ? 'on' : 'off') + ' (' + (now.test ? 'test' : 'live') + ' keys)'));
+      return now;
     },
     ownerDelService(pin, sid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
     ownerSaveUpdate(pin, u) {

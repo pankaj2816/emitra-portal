@@ -13,7 +13,7 @@ compact_styles=lambda shell:re.sub(r'(<style>)([\s\S]*?)(</style>)',lambda m:m.g
 public_shell=compact_styles(pages.customer_shell(shell))
 shell=compact_styles(shell)
 import html as H
-init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
+init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);window.MOCKPAY=m.db.rzp.fakePay;if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
 qr=r('src/vendor/qrcode.min.js')
 shellq=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')   # demo and the Google owner link: QR maker inside the page
 public_shell=public_shell.replace('<!--QR-->','').replace('min-height:70vh" aria-busy="true"', 'min-height:100vh" aria-busy="true"')
