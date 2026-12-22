@@ -11,6 +11,8 @@ const requests = [], errors = [], reports = [];
 let replacement, lostToken, delayedReceipt;
 let failFaq = true, failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
+let lostChange, readOffline = false;
+const recovered = new Map();
 let rejected = '', receiptLookups = 0, historyCalls = 0, bookGate, slotFailure = false, bookingPosts = 0;
 let withdrawal, historyGate, bookingMode, storedBooking, bookingCalls = 0, sameSnapshot = false;
 async function tab(locale = 'en-US') {
@@ -95,6 +97,16 @@ async function tab(locale = 'en-US') {
       writes.push({fn,a});
       reply[fn] = {...reply.getRequest,id:a[0],status:fn==='custPaid'?'paid':'new',pay:{utr:a[3]}};
     }
+    if (fn === lostChange) {
+      lostChange = null;
+      const status = {custPaid:'paid',custSign:'signed',custResend:'new',custIssue:'review'}[fn];
+      recovered.set(a[0], {...reply.getRequest,...reply[fn],id:a[0],rev:2,status});
+      return route.abort();
+    }
+    if (fn === 'getRequest' && recovered.has(a[0])) {
+      if (readOffline) return route.abort();
+      reply.getRequest = recovered.get(a[0]);
+    }
     if (fn === 'visitSlots') {
       if (replacement) reply.visitSlots.days[0].slots.push({t:'13:00',free:1});
       if (slotFailure) return route.abort();
@@ -103,7 +115,7 @@ async function tab(locale = 'en-US') {
       if (closed) reply.visitSlots = {on:false,days:[]};
     }
     assert.ok(fn in reply, fn);
-    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:reply[fn]}});
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:reply[fn],serverMs:0}});
   });
   return page;
 }
@@ -117,7 +129,8 @@ try {
   await page.waitForFunction(() => localStorage.getItem('ss-pub-at'));
   assert.deepEqual(reports[0], { dns:11, ttfb:6133, worker:0 });
   assert.equal(requests.some(p => p.startsWith('/src/')),false);
-  assert.equal(await page.locator('link[rel=preconnect][crossorigin=anonymous]').count(),2);
+  await page.waitForSelector('link[rel=preconnect]',{state:'attached'});
+  assert.deepEqual(await page.locator('link[rel=preconnect][crossorigin=anonymous]').evaluateAll(links=>links.map(l=>new URL(l.href).hostname)),['script.googleusercontent.com']);
   await page.evaluate(() => document.fonts.ready);
   assert.equal(requests.filter(path=>path.includes('mukta-latin')).length,1);
   await page.evaluate(() => document.fonts.load('400 16px Mukta','Service'));
@@ -155,6 +168,8 @@ try {
   });
   await blocked.goto(host);
   await blocked.waitForSelector('#sgrid button');
+  assert.match(await blocked.innerText('.hero h1'),/Government forms/);
+  await blocked.locator('[data-act=lang]:visible').first().click();
   assert.match(await blocked.innerText('.hero h1'),/सरकारी/);
   await blocked.evaluate(() => document.fonts.load('400 16px MuktaHindi','सरकारी'));
   assert.ok(requests.some(p => p.includes('mukta-devanagari-400')));
@@ -175,6 +190,17 @@ try {
   await faq.locator('[data-act=lang]:visible').first().click();
   assert.match(await faq.innerText('#faqPanel'),/आम सवाल/);
   console.log('PASS help contacts survive FAQ failure, retry and language change');
+  const indian = await tab('en-IN');
+  await indian.goto(host);
+  await indian.waitForSelector('#sgrid');
+  assert.equal(await indian.getAttribute('html','lang'),'en');
+  await indian.locator('[data-act=lang]:visible').first().click();
+  await indian.reload();
+  await indian.waitForSelector('#sgrid');
+  assert.equal(await indian.getAttribute('html','lang'),'hi');
+  assert.equal(await indian.locator('link[rel=preload][as=font]').count(),1);
+  await indian.close();
+  console.log('PASS default English and explicit Hindi preference on reload');
   const lite = await tab('hi-IN');
   const liteFonts = [];
   lite.on('request', req=>{if(req.url().includes('.woff2')) liteFonts.push(req.url())});
@@ -183,9 +209,9 @@ try {
   await lite.waitForSelector('#sgrid button');
   await lite.evaluate(()=>document.fonts.ready);
   assert.equal(await lite.evaluate(()=>document.documentElement.scrollWidth),390);
-  assert.match(await lite.innerText('.hero h1'),/सरकारी/);
-  await lite.locator('[data-act="lang"]:visible').first().click();
   assert.match(await lite.innerText('.hero h1'),/Government forms/);
+  await lite.locator('[data-act="lang"]:visible').first().click();
+  assert.match(await lite.innerText('.hero h1'),/सरकारी/);
   await lite.evaluate(()=>document.fonts.ready);
   assert.ok(await lite.evaluate(()=>document.documentElement.classList.contains('lite-fonts')));
   assert.deepEqual(liteFonts,[]);
@@ -231,6 +257,8 @@ try {
   await test.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
   assert.ok(prior.catalogueCount === 1 && Number.isFinite(prior.catalogue));
   assert.equal(reports.at(-1).catalogue,prior.catalogue);
+  assert.equal(prior.processing,0);
+  assert.equal(prior.outside,prior.catalogue);
   assert.ok(reports.at(-1).navigationCount>=3);
   assert.equal(reports.at(-1).paintBins.length,24);
   assert.ok(reports.at(-1).paintBins.slice(6,12).some(n=>n>0));
@@ -302,13 +330,42 @@ try {
   await test.waitForSelector('#utr');
   await test.evaluate(()=>{finishRead();resetReader();});
   await test.fill('#utr','123456789012');
+  lostChange='custPaid';readOffline=true;
+  const payments=writes.length;
   await test.click('[data-act="paid"]');
+  await test.waitForFunction(()=>document.querySelector('#toast').textContent.includes('unconfirmed'));
+  assert.equal(await test.inputValue('#utr'),'123456789012');
+  readOffline=false;
+  await test.evaluate(()=>window.dispatchEvent(new Event('online')));
   await test.waitForSelector('#utr',{state:'detached'});
+  assert.equal(writes.length,payments+1);
+  assert.match(await test.innerText('#app'),/Payment sent/);
   assert.equal(writes.at(-1).a[0],'MC-1002');
   assert.equal(writes.at(-1).a[4],null);
   console.log('PASS delayed payment, chat focus, QR retry, UTR, attachment isolation and late reads');
 
   await test.goBack();
+  await track('1005');
+  await test.click('[data-act=issue]');
+  await test.fill('#itext','Please check the name');
+  lostChange='custIssue';
+  await test.click('[data-act=sendIssue]');
+  await test.waitForSelector('#itext',{state:'detached'});
+  assert.equal(lostChange,null);
+  await test.locator('#app [data-act=home]').first().click();
+  await track('1004');
+  await test.fill('#sname','Test');
+  await test.check('#sok');
+  await test.locator('#sig').scrollIntoViewIfNeeded();
+  const rect = await test.locator('#sig').boundingBox();
+  await test.mouse.move(rect.x+20,rect.y+20);
+  await test.mouse.down(); await test.mouse.move(rect.x+60,rect.y+40); await test.mouse.up();
+  lostChange='custSign';
+  await test.click('[data-act=sign]');
+  await test.waitForSelector('#sig',{state:'detached'});
+  assert.equal(lostChange,null);
+  assert.match(await test.innerText('#toast'),/latest status/);
+  await test.locator('#app [data-act=home]').first().click();
   await track('1003');
   await test.locator('#app [data-act="home"]').first().click();
   await test.locator('#sgrid [data-arg="aadhaar"]').first().click();
@@ -320,8 +377,14 @@ try {
   assert.equal(await test.locator('.docrow.done').count(),0);
   await test.locator('input[data-doc="1"]').last().setInputFiles(pdf('correct.pdf'));
   await test.waitForSelector('.docrow.done');
+  lostChange='custResend';
+  const resends=writes.length;
   await test.click('[data-act="resend"]');
   await test.waitForSelector('[data-act="resend"]',{state:'detached'});
+  assert.equal(writes.length,resends+1);
+  assert.equal(lostChange,null);
+  recovered.delete('MC-1003');
+  console.log('PASS lost signing, payment and resend replies with read-only recovery');
   assert.equal(writes.at(-1).a[3][0].label,'Passport photo');
   assert.equal(writes.at(-1).a[3][0].name,'correct.pdf');
   console.log('PASS browser Back keeps application documents out of corrections');

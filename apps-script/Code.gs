@@ -194,28 +194,39 @@ function restoreParts_(p) {
   finally { if (used.length) try { cache.removeAll(used); } catch (e) {} }
 }
 function doPost(e) {
-  let out;
+  const began = Date.now();
+  let out, operation, stats, browserTiming, measure;
   try {
     const q = JSON.parse(e.postData.contents);
     if (API_FNS_.indexOf(q.fn) < 0) throw new Error('ACTION');
+    operation = q.fn === 'getPublic' ? 'catalogue' :
+      /^(getRequest|getFile|custIssue)$/.test(q.fn) ? 'tracking' :
+      /^visit/.test(q.fn) ? 'booking' :
+      /^(createRequest|uploadPart|custResend)$/.test(q.fn) ? 'uploads' :
+      q.fn === 'custPaid' ? 'payment' : q.fn === 'custSign' ? 'signing' : null;
     API_CTX_ = true;
     API_G_ = typeof q.g === 'string' ? q.g : '';
     API_D_ = typeof q.d === 'string' ? q.d : '';
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
     if (q.fn === 'getPublic') {
-      const stats = {};
+      stats = {};
+      browserTiming = q.timing;
+      measure = q.measure === true;
       out = { v: publicCatalogue_(q.snapshot, stats) };
-      // Sample independently of outcome, including visitors with no previous timing.
-      if (Math.random() < 0.2) {
-        try { logWebTiming_(q.timing, stats); } catch (ignored) {}
-      }
     } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
     const m = String(err && err.message || err);
     out = { e: /^[A-Z]{2,12}$/.test(m) ? m : 'ERROR' };
   }
+  // Only fixed operation names and numeric durations. Never retain arguments.
+  const elapsed = Math.max(0, Date.now() - began);
+  if (operation && Math.random() < 0.2) try {
+    logWebTiming_(browserTiming, stats && !(out && out.e) ? stats : null,
+      {name:operation, ms:elapsed, failed:!!(out && out.e)});
+  } catch (ignored) {}
+  if (measure && out && !out.e) out.serverMs = Math.max(0, Date.now() - began);
   return ContentService.createTextOutput(JSON.stringify(out === undefined ? null : out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -634,12 +645,12 @@ function publicCatalogue_(snapshot, stats) {
   if (stats) { stats.hit = false; stats.ms = Date.now() - start; }
   return response(entry);
 }
-function logWebTiming_(sample, stats) {
+function logWebTiming_(sample, stats, op) {
   // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
   const started = Date.now();
   if (!sample || typeof sample !== 'object') sample = {};
   const timing = {};
-  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax']) {
+  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside']) {
     const n = sample[field];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) : Math.round(n / 100) * 100;
   }
@@ -649,23 +660,35 @@ function logWebTiming_(sample, stats) {
     console.log('public page timing ms', JSON.stringify(timing));
   }
   // Server counters are never taken from the client. Skip busy locks and failed writes.
-  if (stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
-    try { recordSpeed_('ttfb' in timing ? timing : {}, stats, started); } catch (ignored) {}
+  if (op || stats || ('ttfb' in timing && (timing.paintBins || timing.catalogueCount))) {
+    try { recordSpeed_('ttfb' in timing ? timing : {}, stats, started, op); } catch (ignored) {}
     if (stats) console.log('catalogue sample', JSON.stringify({hit:stats.hit, sheet:!!stats.sheet,
       ms:stats.ms, reportingMs:Date.now() - started}));
   }
 }
-function speedDays_(props, now) {
+// Cache a complete snapshot rather than deltas, so a failed checkpoint cannot double count.
+function speedBuffer_(props, now) {
+  let buffer;
+  try {
+    const cached = CacheService.getScriptCache().get('speedBuffer1');
+    if (cached) buffer = JSON.parse(cached);
+  } catch (ignored) {}
+  if (!buffer || !Array.isArray(buffer.rows)) {
+    buffer = {rows: JSON.parse(props.getProperty('speedWeek1') || '[]'), pending:0, saved:now};
+  }
   const today = Math.floor((now + 19800000) / 86400000);
-  const rows = JSON.parse(props.getProperty('speedWeek1') || '[]');
-  return rows.filter(row => row.day <= today && row.day > today - 7);
+  buffer.rows = buffer.rows.filter(row => row.day <= today && row.day > today - 7);
+  return buffer;
 }
-function recordSpeed_(sample, stats, started) {
+function speedDays_(props, now) { return speedBuffer_(props, now).rows; }
+function recordSpeed_(sample, stats, started, op) {
   const lock = LockService.getUserLock();
   if (!lock.tryLock(1)) return;
   try {
     const now = Date.now(), day = Math.floor((now + 19800000) / 86400000);
-    const props = PropertiesService.getScriptProperties(), rows = speedDays_(props, now);
+    const props = PropertiesService.getScriptProperties(), buffer = speedBuffer_(props, now);
+    const rows = buffer.rows;
+    const newDay = !rows.some(item => item.day === day);
     let row = rows.find(item => item.day === day);
     if (!row) {
       row = { day, bins: Array(24).fill(0), calls: 0, failures: 0, total: 0, max: 0, ttfb: 0 };
@@ -689,7 +712,28 @@ function recordSpeed_(sample, stats, started) {
       [2000,4000,6000].forEach((limit,i) => { if (stats.ms >= limit) s.slow[i]++; });
       s.prep += Date.now() - started;
     }
-    props.setProperty('speedWeek1', JSON.stringify(rows));
+    if (op) {
+      const ops = row.ops || (row.ops = {});
+      const item = ops[op.name] || (ops[op.name] = [0,0,0,0,0]);
+      item[0]++; item[1] += op.ms; item[2] = Math.max(item[2], op.ms);
+      if (op.failed) item[3]++;
+      if (op.ms >= 6000) item[4]++;
+    }
+    if (Number.isFinite(sample.processing) && Number.isFinite(sample.outside)) {
+      const pair = row.pair || (row.pair = [0,0,0]);
+      pair[0]++; pair[1] += sample.processing; pair[2] += sample.outside;
+    }
+    buffer.pending++;
+    // Checkpoint on the first sample of each day, every eight samples or on
+    // the next sample after ten minutes. Eviction can lose unflushed samples.
+    let persist = newDay || buffer.pending >= 8 || now - buffer.saved >= 600000;
+    if (persist) { buffer.pending = 0; buffer.saved = now; }
+    try { CacheService.getScriptCache().put('speedBuffer1', JSON.stringify(buffer), 21600); }
+    catch (ignored) {
+      persist = true;
+      try { CacheService.getScriptCache().remove('speedBuffer1'); } catch (unavailable) {}
+    }
+    if (persist) props.setProperty('speedWeek1', JSON.stringify(rows));
   } finally { lock.releaseLock(); }
 }
 function getPublic() { return publicCatalogue_(); }

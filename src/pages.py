@@ -86,7 +86,7 @@ def landing(shell, source):
 html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family:system-ui,'Noto Sans Devanagari',sans-serif!important}</style>
 <script>
 (() => {
-  let lang = /^en(?!-IN)/i.test(navigator.languages?.[0] || navigator.language) ? 'en' : 'hi';
+  let lang = 'en';
   try { const prefs = JSON.parse(localStorage.getItem('mcc-emitra-ui2')); if (prefs?.lc && ['en','hi'].includes(prefs.lang)) lang = prefs.lang; } catch {}
   document.documentElement.lang = lang;
   if (location.hash) document.documentElement.classList.add('deep');
@@ -94,19 +94,11 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType))
     document.documentElement.classList.add('lite-fonts');
-  // A recent local catalogue normally skips both hosts.
-  if (!location.hash && !document.documentElement.classList.contains('lite-fonts')) {
-    let fresh = false;
-    try {
-      const at = Number(localStorage.getItem('ss-pub-at')), now = Date.now();
-      const day = t => Math.floor((t + 19800000) / 86400000);
-      fresh = at <= now && now - at < 300000 && day(at) === day(now) && !!localStorage.getItem('ss-pub');
-    } catch {}
-    if (!fresh) for (const host of ['script.google.com','script.googleusercontent.com']) {
-      const link = document.createElement('link');
-      link.rel = 'preconnect'; link.crossOrigin = 'anonymous'; link.href = 'https://' + host;
-      document.head.append(link);
-    }
+  else if (lang === 'hi' && !location.hash) {
+    const font = document.createElement('link');
+    font.rel = 'preload'; font.as = 'font'; font.type = 'font/woff2';
+    font.crossOrigin = 'anonymous'; font.href = './fonts/mukta-devanagari-400-hi.woff2';
+    document.head.append(font);
   }
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();

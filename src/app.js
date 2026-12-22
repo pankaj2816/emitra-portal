@@ -10,12 +10,15 @@ const BRAND = { gcid: (window.BRAND && window.BRAND.gcid) || '', gacct: (window.
 const KP = DEMO ? 'demo-' : '';
 const UKEY = KP + 'mcc-emitra-ui2';
 // One-time clean-up: before 18 Dec 2026 the demo saved its sample request, chats and visits under the real-site keys.
-if (!DEMO) try { if (!localStorage.getItem('ss-clean1')) { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); localStorage.setItem(UKEY, JSON.stringify({ lang: u.lang, mine: [] })); ['mcc-chat', 'mcc-visits', 'mcc-odraft'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('ss-clean1', '1'); } } catch (e) {}
+if (!DEMO) try { if (!localStorage.getItem('ss-clean1')) { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); localStorage.setItem(UKEY, JSON.stringify({ lang: u.lang, lc: u.lc, mine: [] })); ['mcc-chat', 'mcc-visits', 'mcc-odraft'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('ss-clean1', '1'); } } catch (e) {}
 const ui = { lang: 'en', role: 'customer', view: 'home', q: '', svc: null, pin: '', filter: 'open', mine: [], oq: '' };
-// Language: Hindi first. English only when the visitor chose it, or the phone is set to English outside India.
-ui.lang = /^en(?!-IN)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'en' : 'hi';
-try { const u = JSON.parse(localStorage.getItem(UKEY) || '{}'); if (u.lc && u.lang) ui.lang = u.lang; if (Array.isArray(u.mine)) ui.mine = u.mine; } catch (e) {}
-let langChosen = false; try { langChosen = !!JSON.parse(localStorage.getItem(UKEY) || '{}').lc; } catch (e) {}
+// Match the static hero even on Hindi and Indian English browsers.
+let langChosen = false;
+try {
+  const u = JSON.parse(localStorage.getItem(UKEY) || '{}');
+  if (u.lc && ['en','hi'].includes(u.lang)) { ui.lang = u.lang; langChosen = true; }
+  if (Array.isArray(u.mine)) ui.mine = u.mine;
+} catch (e) {}
 const saveUi = () => { try { localStorage.setItem(UKEY, JSON.stringify({ lang: ui.lang, lc: langChosen ? 1 : undefined, mine: ui.mine.slice(0, 10) })); } catch (e) {} };
 const L = (en, hi) => ui.lang === 'hi' && hi ? hi : en;
 const nm = o => o ? (ui.lang === 'hi' && o.hi ? o.hi : o.en) : '';
@@ -38,6 +41,7 @@ const ERR = {
   SCHEMA: ['Requirements or fees changed. Review the service again before sending.', 'दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
   CLEANUP: ['Deletion incomplete. Open the request to retry cleanup.', 'हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
   INTERRUPTED: ['Upload interrupted. Your files are still selected. Check your connection and try again.', 'अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
+  NET: ['Connection interrupted. Check your internet connection.', 'कनेक्शन टूट गया। इंटरनेट जाँचें।'],
   TIMEOUT: ['The server took too long. Check the status before repeating a change.', 'सर्वर से जवाब नहीं मिला। दोबारा भेजने से पहले स्थिति जाँचें।'],
   UNCERTAIN: ['No receipt received. Retry with the same details and files in this tab.', 'रसीद नहीं मिली। इसी टैब में वही जानकारी और दस्तावेज़ फिर से भेजें।'],
   PIN: ['Wrong PIN', 'गलत PIN'], SESSION: ['Logged out for safety after 15 minutes without use. Please log in again.', 'सुरक्षा के लिए 15 मिनट तक इस्तेमाल न होने पर लॉग आउट हो गया। फिर से लॉगिन करें।'], NOTOWNER: API ? ['Please sign in with the shop\'s Google account again.', 'कृपया दुकान के Google खाते से फिर से साइन इन करें।'] : ['Owner tools work only from the owner link, signed in to the shop Google account.', 'संचालक टूल केवल संचालक लिंक से, दुकान के Google खाते में लॉगिन होकर चलते हैं।'], LOCKED: ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।'],
@@ -152,7 +156,7 @@ function pageTiming() {
   try { previous = JSON.parse(localStorage.getItem(key)); } catch (e) {}
   // Do not forward arbitrary stored fields, even if the storage entry was modified.
   const report = {};
-  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax']) {
+  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker','catalogueCount','catalogueFailures','catalogueMax','navigationCount','ttfbMax','processing','outside']) {
     const n = previous?.[k];
     if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
   }
@@ -173,13 +177,36 @@ function pageTiming() {
   return {
     cacheHit() { cached = true; },
     get report() { return !acknowledged && 'ttfb' in report ? report : undefined; },
-    finish(start, ok) {
+    finish(start, ok, serverMs) {
       if (ok) acknowledged = true;
       record('catalogue', performance.now() - start);
+      if (ok && Number.isInteger(serverMs) && serverMs >= 0 && serverMs <= sample.catalogue) {
+        record('processing', serverMs);
+        record('outside', sample.catalogue - serverMs);
+      }
       sample.catalogueFailures = ok ? 0 : 1;
       save();
     }
   };
+}
+// Defer optional work only. Background tabs can still make real requests.
+function afterPaint(work) {
+  if (document.hidden || typeof requestAnimationFrame !== 'function') return setTimeout(work, 150);
+  requestAnimationFrame(() => requestAnimationFrame(work));
+}
+let warmedRedirect = false;
+function warmRedirect() {
+  if (warmedRedirect || location.hash || window.OWNER_PAGE || document.hidden ||
+      document.documentElement.classList.contains('lite-fonts')) return;
+  warmedRedirect = true;
+  afterPaint(() => {
+    if (document.hidden) return;
+    // The POST already opens script.google.com. Only warm the subsequent redirect.
+    const link = document.createElement('link');
+    link.rel = 'preconnect'; link.crossOrigin = 'anonymous';
+    link.href = 'https://script.googleusercontent.com';
+    document.head.append(link);
+  });
 }
 let timing;
 try { timing = pageTiming(); } catch (e) {}
@@ -202,10 +229,11 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   if (API) {
     const controller = new AbortController();
     const monitor = fn === 'getPublic' && typeof timing !== 'undefined' && timing;
-    let success = false;
+    let success = false, serverMs;
     const started = monitor && performance.now();
+    if (fn === 'getPublic' && typeof warmRedirect === 'function') warmRedirect();
     const snapshot = fn === 'getPublic' && globalThis.PUB0 ? globalThis.PUB_VERSION : undefined;
-    const body = JSON.stringify({ fn, a, snapshot, timing: monitor ? monitor.report : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
+    const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, timing: monitor ? monitor.report : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
     // Every acknowledged part starts its own deadline, so a stalled part cannot hang forever.
     const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart';
@@ -216,12 +244,13 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
     .then(j => {
       if (j?.e) return bad(new Error(j.e));
+      serverMs = j?.serverMs;
       const result = snapshot && j?.v?.unchanged === snapshot ? window.PUB0 : j?.v;
       success = !monitor || validCatalogue(result);
       ok(result);
     })
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success); });
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started, success, serverMs); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -423,7 +452,8 @@ function top() {
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
-  shopLd(s);
+  if (API && !window.OWNER_PAGE && !location.hash) afterPaint(() => { if (P?.shop === s) shopLd(s); });
+  else shopLd(s);
   $('#footnote').textContent = DEMO ? L('Demo: data stays in this browser only.', 'डेमो: डेटा केवल इसी ब्राउज़र में रहता है।') : L('Documents are kept privately and deleted 30 days after completion.', 'दस्तावेज़ निजी रखे जाते हैं और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।');
   document.documentElement.lang = ui.lang === 'hi' ? 'hi' : 'en';
   const db = $('#demobar'); if (DEMO) { db.hidden = false; db.textContent = L('Preview only: documents uploaded here are NOT sent to the shop. For real work, please visit the shop.', 'केवल प्रीव्यू: यहाँ अपलोड किए दस्तावेज़ दुकान तक नहीं पहुँचते। असली काम के लिए कृपया दुकान पर आएँ।'); }
@@ -833,6 +863,7 @@ function vSettings() {
 /* ---------- render ---------- */
 let sigPad = null, mPad = null;
 // Keep correction files independent of the pinned new application.
+let uncertainChange = null, savingChange = null;
 let attachmentScope = '', corrections = new Map(), proofRead = 0;
 const requestScope = () => ui.role === 'customer' && ui.view === 'track' && R
   ? JSON.stringify([R.id, R.rev, R.status]) : '';
@@ -840,6 +871,7 @@ function bindAttachments() {
   const scope = requestScope();
   if (scope === attachmentScope) return;
   attachmentScope = scope;
+  uncertainChange = savingChange = null;
   reading.clear();
   corrections = new Map();
   payProof = null;
@@ -977,30 +1009,49 @@ function validCatalogue(c) {
     list(c.dates, d => named(d) && str(d.date) && /^\d{4}-\d{2}-\d{2}$/.test(d.date));
 }
 const PKEY = 'ss-pub', PTIME = 'ss-pub-at';
-async function sharedCatalogue() {
-  // A second tab waiting for the same refresh can use the first tab's response.
-  const locks = navigator.locks;
-  if (!locks?.request) return qcall('getPublic');
-  const started = Date.now();
-  let entered = false;
+function recentCatalogue() {
   try {
-    return await locks.request('ss-public-refresh', async () => {
-      entered = true;
-      try {
-        const at = Number(localStorage.getItem(PTIME));
-        if (at >= started && at <= Date.now() &&
-            Math.floor((at + 19800000) / 86400000) === Math.floor((Date.now() + 19800000) / 86400000)) {
-          const cached = JSON.parse(localStorage.getItem(PKEY));
-          if (validCatalogue(cached)) { timing?.cacheHit(); return cached; }
-        }
-      } catch (e) {}
-      const result = await qcall('getPublic');
-      if (validCatalogue(result)) cachePublic(JSON.stringify(result));
-      return result;
-    });
+    const at = Number(localStorage.getItem(PTIME)), now = Date.now();
+    const day = t => Math.floor((t + 19800000) / 86400000);
+    if (at > 0 && at <= now && now - at < 300000 && day(at) === day(now)) {
+      const data = JSON.parse(localStorage.getItem(PKEY));
+      if (validCatalogue(data)) return data;
+    }
+  } catch (e) {}
+}
+async function sharedCatalogue() {
+  const refresh = async () => {
+    const result = await qcall('getPublic');
+    if (validCatalogue(result)) cachePublic(JSON.stringify(result));
+    return result;
+  };
+  const locks = navigator.locks;
+  if (!locks?.request) return refresh();
+  let entered = false;
+  const inside = async waited => {
+    entered = true;
+    let cached = recentCatalogue();
+    // A lock may transfer before another renderer sees the storage update.
+    if (!cached && waited) {
+      await new Promise(resolve => {
+        const finish = () => { clearTimeout(timer); window.removeEventListener('storage', changed); resolve(); };
+        const changed = e => { if (e.key === PTIME) finish(); };
+        const timer = setTimeout(finish, 80);
+        window.addEventListener('storage', changed);
+        if (recentCatalogue()) finish();
+      });
+      cached = recentCatalogue();
+    }
+    if (cached) { timing?.cacheHit(); return cached; }
+    return refresh();
+  };
+  try {
+    const name = 'ss-public-refresh';
+    return await locks.request(name, { ifAvailable:true }, lock =>
+      lock ? inside(false) : locks.request(name, () => inside(true)));
   } catch (e) {
     if (entered) throw e;
-    return qcall('getPublic');
+    return refresh();
   }
 }
 function cachePublic(json) {
@@ -1202,6 +1253,42 @@ async function writeRequest(action, params, button) {
   }
 }
 // @owner-end
+// A write can finish even if the browser never receives the reply. Only retry
+// the read. A newer revision could also be an owner edit, so show its real status.
+async function checkChange(scope) {
+  if (scope !== corrections || scope !== uncertainChange || !requestScope()) return;
+  const open = R;
+  const current = () => open === R && scope === corrections && scope === uncertainChange && requestScope();
+  let latest;
+  try { latest = await call('getRequest', open.id, RM, RK); } catch (e) {}
+  if (!current()) return;
+  if (latest?.id === open.id && latest.status && latest.rev > open.rev) {
+    R = latest;
+    render();
+    toast(L('Request updated. Check the latest status.', 'आवेदन अपडेट हुआ। नई स्थिति देखें।'));
+    return;
+  }
+  toast(open.status === 'signed'
+    ? L('Payment details unconfirmed. Refresh the status. Do not pay twice.', 'भुगतान की जानकारी की पुष्टि नहीं मिली। स्थिति जाँचें। दोबारा भुगतान न करें।')
+    : L('Save unconfirmed. Refresh the status before sending again.', 'पुष्टि नहीं मिली। दोबारा भेजने से पहले स्थिति जाँचें।'));
+}
+async function customerChange(fn, ...args) {
+  const scope = corrections;
+  if (!requestScope() || savingChange === scope) return;
+  savingChange = scope;
+  try {
+    const result = await call(fn, R.id, RM, RK, ...args);
+    if (scope !== corrections) return;
+    if (!result || result.id !== R.id || !result.status) throw Error('NET');
+    uncertainChange = null;
+    return result;
+  } catch (e) {
+    if (scope !== corrections) return;
+    if (!['NET','TIMEOUT','ERROR'].includes(e.message)) return customerError(e);
+    uncertainChange = scope;
+    await checkChange(scope);
+  } finally { if (savingChange === scope) savingChange = null; }
+}
 function customerError(e) {
   if (fail(e) === 'STATE') {
     payProof = null;
@@ -1229,6 +1316,10 @@ const A = {
     try {
       const latest = await call('getRequest', open.id, RM, RK);
       if (R !== open || ui.view !== 'track') return false;
+      if (uncertainChange === corrections && latest.rev === open.rev) {
+        toast(L('No change confirmed yet. Check again before resending.', 'अभी बदलाव की पुष्टि नहीं हुई। दोबारा भेजने से पहले फिर जाँचें।'));
+        return false;
+      }
       R = latest; render(); return true;
     } catch (e) { fail(e); return false; }
   },
@@ -1311,24 +1402,24 @@ const A = {
     if (!attachmentScope || attachmentScope !== requestScope()) return;
     const docs = Array.from(corrections, ([label, file]) => ({ ...file, label }));
     if (!docs.length) return toast(L('Upload the corrected document first.', 'पहले सही दस्तावेज़ अपलोड करें।'));
-    try { const scope = corrections, result = await call('custResend', R.id, RM, RK, docs, R.rev); if (scope !== corrections) return; R = result; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { customerError(e); }
+    try { const result = await customerChange('custResend', docs, R.rev); if (!result) return; R = result; render(); toast(L('Sent again', 'फिर से भेज दिया')); } catch (e) { customerError(e); }
   },
   clearSig: () => sigPad && sigPad.clear(),
   issue: () => { const b = $('#issueBox'); b.hidden = !b.hidden; },
-  sendIssue: async () => { const t = val('itext'); if (!t) return; try { const scope = corrections, result = await call('custIssue', R.id, RM, RK, t, R.rev); if (scope !== corrections) return; R = result; render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { customerError(e); } },
+  sendIssue: async () => { const t = val('itext'); if (!t) return; try { const result = await customerChange('custIssue', t, R.rev); if (!result) return; R = result; render(); toast(L('Sent to shop. They will update the form.', 'दुकान को भेज दिया। वे फॉर्म ठीक करेंगे।')); } catch (e) { customerError(e); } },
   sign: async (a, b) => {
     const n = val('sname');
     if (!sigPad || !sigPad.has() || !n || !$('#sok').checked) return toast(L('Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
     b.disabled = true;
-    try { const scope = corrections, result = await call('custSign', R.id, RM, RK, { rev: R.rev, name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); if (scope !== corrections) return; R = result; render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
-    catch (e) { customerError(e); b.disabled = false; }
+    try { const result = await customerChange('custSign', { rev: R.rev, name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); if (!result) return; R = result; render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
+    catch (e) { customerError(e); } finally { b.disabled = false; }
   },
   paid: async (a, b) => { if (filesBusy() || !attachmentScope || attachmentScope !== requestScope()) return; const u = val('utr').replace(/\s/g, '');
     if (u && !/^\d{12}$/.test(u)) return toast(L('The UTR number has 12 digits.', 'UTR नंबर 12 अंकों का होता है।'));
     if (!u && !payProof) return toast(L('Attach the payment screenshot or enter the 12-digit UTR number.', 'भुगतान का स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।'));
     if (b) b.disabled = true;
-    try { const scope = corrections, result = await call('custPaid', R.id, RM, RK, u, payProof ? { name: payProof.name, data: payProof.data } : null, R.rev); if (scope !== corrections) return; R = result; payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
-    catch (e) { if (b) b.disabled = false; customerError(e); } },
+    try { const result = await customerChange('custPaid', u, payProof ? { name: payProof.name, data: payProof.data } : null, R.rev); if (!result) return; R = result; payProof = null; render(); toast(L('Sent. The shop will check your payment.', 'भेज दिया। दुकान आपका भुगतान जाँचेगी।')); }
+    catch (e) { customerError(e); } finally { if (b) b.disabled = false; } },
   viewProof: () => { if (payProof) showFile(payProof, L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')); },
   custFile: async w => { try { const f = await call('getFile', R.id, RM, RK, w, R.rev); showFile(f); } catch (e) { customerError(e); } },
   drawDoc: a => { openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`); mPad = pad($('#dsig')); },
@@ -1379,19 +1470,32 @@ const A = {
           ${L('Processing mean / max','औसत / अधिकतम समय')} ${Math.round(s.total/s.count)} / ${s.max} ms<br>
           ≥2s ${s.slow[0]} · ≥4s ${s.slow[1]} · ≥6s ${s.slow[2]}<br>
           ${L('Mean report preparation before save','सहेजने से पहले रिपोर्ट बनाने का औसत समय')} ${Math.round(s.prep/s.count)} ms</p>` : '';
+        const labels = {catalogue:L('Catalogue','सेवा सूची'),tracking:L('Tracking','स्थिति'),booking:L('Booking','बुकिंग'),
+          uploads:L('Uploads','अपलोड'),payment:L('Payment proof','भुगतान प्रमाण'),signing:L('Signing','हस्ताक्षर')};
+        const operations = Object.entries(labels).map(([key,label]) => {
+          const item = day.ops?.[key];
+          if (!item?.[0]) return '';
+          const [count,total,max,errors,slow] = item;
+          return `<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
+            ${L('Mean / max','औसत / अधिकतम')} ${Math.round(total/count)} / ${max} ms · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
+        }).join('');
+        const pair = day.pair;
+        const breakdown = pair?.[0] ? `<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
+          ${L('Mean server time','औसत सर्वर समय')} ${Math.round(pair[1]/pair[0])} ms ·
+          ${L('Startup, redirects and network combined','शुरुआत, रीडायरेक्ट और नेटवर्क मिलाकर')} ${Math.round(pair[2]/pair[0])} ms</p>` : '';
         const group = (i, label) => {
           const bins = day.bins.slice(i * 6, i * 6 + 6);
           const total = bins.reduce((n, x) => n + x, 0);
           return total ? `<tr><td>${label}</td><td>${total}</td><td>${bins[4]+bins[5]}</td><td>${bins[5]}</td></tr>` : '';
         };
         return `<h3>${esc(new Date(day.day * 86400000).toISOString().slice(0,10))} IST</h3>
-          <table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
-          ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>
-          ${day.ttfb || day.calls || day.bins.some(Boolean) ? `<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>` : ''}
-          ${server}
+          ${day.bins.some(Boolean) ? `<table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
+          ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>` : L('No browser paint samples yet.','ब्राउज़र की पहली झलक के नमूने अभी नहीं मिले हैं।')}
+          ${day.ttfb > 0 ? `<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>` : ''}
+          ${server}${operations}${breakdown}
           ${day.calls ? `<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total / day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>` : ''}`;
       }).join('<hr>');
-      openModal(L('Website speed','वेबसाइट की गति'), cards ? `<p>${L('About 1 in 5 catalogue checks is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.', 'लगभग हर पाँच में से एक जाँच का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>` + cards : L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+      openModal(L('Website speed','वेबसाइट की गति'), cards ? `<p>${L('About 1 in 5 supported calls is sampled. Server time excludes network and startup. Browser timings arrive on later checks, grouped by report day. Cached means the browser reused the catalogue.', 'लगभग हर पाँच में से एक अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>` + cards : L('No samples yet.','अभी आँकड़े नहीं हैं।'));
     } catch (e) { if (ui.pin === token) ownerErr(e); }
     finally { button.disabled = false; }
   },
@@ -1794,12 +1898,16 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 });
 let trackAt = Date.now(), trackBusy = false;
 const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
+window.addEventListener('online', () => {
+  if (uncertainChange && !savingChange) checkChange(uncertainChange);
+});
 async function pollTrack() {
-  if (trackBusy || sending || !R) return; trackBusy = true; trackAt = Date.now();
+  if (trackBusy || sending || savingChange || !R) return; trackBusy = true; trackAt = Date.now();
   try {
     const open = R, id = R.id, n = await qcall('getRequest', id, RM, RK);
-    if (R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
-    if ((sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup
+    if (savingChange || R !== open || ui.view !== 'track' || trackSig(n) === trackSig(R)) return;
+    const signedAfterDisconnect = uncertainChange === corrections && n.rev > open.rev && n.sign && n.status !== 'preview';
+    if ((!signedAfterDisconnect && sigPad && sigPad.has()) || $('#modal').classList.contains('on')) return;   // never wipe a signature being drawn or an open popup
     const moved = n.status !== R.status; R = n; if (moved || n.status === 'preview') render(); else renderKeep();
     if (moved) toast(L('Your request has been updated.', 'आपका आवेदन अपडेट हो गया है।'));
   } catch (e) {} finally { trackBusy = false; }
@@ -2274,9 +2382,10 @@ Object.assign(A, {
     }
   } catch (e) {}
   try {
-    const fresh = API && shown && !OWN && !pendingLink ? await sharedCatalogue() : await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
+    const shared = API && shown && !OWN && !pendingLink;
+    const fresh = shared ? await sharedCatalogue() : await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);
     if (!validCatalogue(fresh)) throw Error('CATALOGUE');
-    cachePublic(s);
+    if (!shared) cachePublic(s);
     catalogueLoading = false;
     if (pendingLink && location.hash === pendingLink && ui.view === 'home') {
       P = fresh;

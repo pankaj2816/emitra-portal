@@ -1460,3 +1460,100 @@ test('sampled catalogue metrics stay private, skip busy locks and cannot be forg
   busy=false;ctx.PropertiesService.getScriptProperties=()=>{throw Error('unavailable')};
   send();
 });
+
+test('a lost reply cannot replace another request or report success for unchanged data', async()=>{
+  const messages=[], calls=[];
+  let resolveRead;
+  const ctx={R:{id:'first',rev:1,status:'signed'},RM:'mobile',RK:'key',
+    uncertainChange:null,savingChange:null,corrections:new Map(),requestScope:()=>true,
+    L:en=>en,toast:m=>messages.push(m),render:()=>assert.fail('unexpected render'),
+    call:async fn=>{
+      calls.push(fn);
+      if(fn==='getRequest') return new Promise(resolve=>{resolveRead=resolve});
+      throw Error('TIMEOUT');
+    }};
+  const save=vm.runInNewContext(section('async function checkChange(', 'function customerError(')+'\ncustomerChange',ctx);
+  const first=save('custPaid');
+  await new Promise(resolve=>setImmediate(resolve));
+  await save('custPaid');
+  assert.deepEqual(calls,['custPaid','getRequest']);
+  resolveRead({...ctx.R});
+  await first;
+  assert.match(messages[0],/unconfirmed/);
+  assert.equal(ctx.R.rev,1);
+  const again=save('custPaid');
+  await new Promise(resolve=>setImmediate(resolve));
+  ctx.corrections=new Map();
+  ctx.R={id:'other',rev:1,status:'signed'};
+  resolveRead({id:'first',rev:2,status:'paid'});
+  await again;
+  assert.equal(ctx.R.id,'other');
+  assert.equal(messages.length,1);
+});
+
+test('static homepage and app use English by default and respect explicit Hindi',()=>{
+  const head=read('index.html').split('</head>')[0];
+  assert.match(head,/let lang = 'en'/);
+  assert.match(head,/prefs\?\.lc/);
+  assert.doesNotMatch(head,/navigator\.languages?/);
+  assert.match(app,/const ui = \{ lang: 'en'/);
+  assert.match(app,/u\.lc && \['en','hi'\]\.includes\(u.lang\)/);
+});
+
+test('sample buffer reduces property writes, separates operations and exposes no private values',()=>{
+  const code=read('apps-script/Code.gs');
+  let now=1000000, cached, persisted, writes=0, reads=0;
+  const store={getProperty(){reads++;return persisted},setProperty(k,v){writes++;persisted=v}};
+  const cache={get:()=>cached,put:(k,v)=>{cached=v},remove(){cached=null}};
+  const ctx={API_FNS_:['getPublic','custPaid','getRequest','visitBook','uploadPart','custSign','createRequest'],
+    API_CTX_:false,API_G_:'',API_D_:'',Date:{now:()=>now},
+    Math:Object.create(Math,{random:{value:()=>0.1}}),console:{log(){}},
+    CacheService:{getScriptCache:()=>cache},LockService:{getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},
+    PropertiesService:{getScriptProperties:()=>store},
+    ContentService:{MimeType:{JSON:'json'},createTextOutput:body=>({setMimeType:()=>JSON.parse(body)})},
+    publicCatalogue_:(v,stats)=>{stats.hit=true;stats.ms=25;now+=25;return {unchanged:v}},
+    uploadPart_:()=>1,run_:fn=>{now+=6500;if(fn==='custPaid')throw Error('STATE');return 'ok'}};
+  const {post,readDays}=vm.runInNewContext(code.slice(code.indexOf('function doPost('),code.indexOf('function gdb_('))+
+    code.slice(code.indexOf('function logWebTiming_'),code.indexOf('function getPublic()'))+
+    '\n({post:doPost,readDays:speedDays_})',ctx);
+  const send=fn=>post({postData:{contents:JSON.stringify({fn,measure:true,snapshot:'snapshotValue',
+    a:['privateMobile'],timing:{ttfb:51,processing:110,outside:1480,ops:{fake:100}}})}});
+  assert.equal(send('getPublic').serverMs,25);
+  assert.equal(send('custPaid').e,'STATE');
+  for(const fn of ['getRequest','visitBook','uploadPart','custSign','createRequest'])send(fn);
+  assert.equal(writes,1);assert.equal(reads,1);
+  const row=JSON.parse(JSON.stringify(readDays(store,now)[0]));
+  assert.deepEqual(row.pair,[1,100,1500]);
+  assert.deepEqual(row.ops.payment,[1,6500,6500,1,1]);
+  assert.equal(row.ops.uploads[0],2);
+  for(const key of ['catalogue','tracking','signing','booking'])assert.equal(row.ops[key][0],1);
+  assert.doesNotMatch(cached,/privateMobile|snapshotValue|fake/);
+  send('custSign');send('visitBook');
+  assert.equal(writes,2);
+  cached=null;
+  assert.equal(readDays(store,now)[0].ops.booking[0],2);
+  send('custSign');now+=600001;send('custPaid');
+  assert.equal(writes,3);
+  cache.put=()=>{throw Error('cache')};
+  send('custPaid');
+  assert.equal(writes,4);assert.equal(readDays(store,now)[0].ops.payment[0],3);
+});
+
+test('queued tab waits for delayed catalogue visibility and never extends another tab’s timestamp',async()=>{
+  const values=new Map(), handlers=new Map();
+  let calls=0,hits=0;
+  const context={PTIME:'ts',PKEY:'data',localStorage:{getItem:k=>values.get(k)},
+    navigator:{locks:{request:async(name,opt,callback)=>callback?callback(null):opt({name})}},
+    validCatalogue:c=>!!c?.shop,timing:{cacheHit(){hits++}},cachePublic(){throw Error('duplicate write')},
+    qcall:()=>{calls++;return null},window:{addEventListener:(k,cb)=>handlers.set(k,cb),removeEventListener:k=>handlers.delete(k)},
+    setTimeout,clearTimeout};
+  const get=vm.runInNewContext(section('function recentCatalogue()', 'function cachePublic(')+'\nsharedCatalogue',context);
+  const pending=get();
+  await new Promise(resolve=>setImmediate(resolve));
+  const at=Date.now()-1000;
+  values.set('ts',String(at));values.set('data','{"shop":"valid"}');
+  handlers.get('storage')({key:'ts'});
+  assert.equal((await pending).shop,'valid');assert.equal(hits,1);assert.equal(calls,0);
+  assert.equal(handlers.size,0);assert.equal(values.get('ts'),String(at));
+  values.set('ts',String(Date.now()-310000));await get();assert.equal(calls,1);
+});
