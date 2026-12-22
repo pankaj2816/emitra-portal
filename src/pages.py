@@ -6,7 +6,7 @@ import re
 
 def views(read, source, embedded=False):
     modules = {}
-    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history'):
+    for name in ('booking', 'payment', 'chat', 'tracking', 'files', 'history', 'approval'):
         path = 'src/features/' + name + '.js'
         body = read(path)
         assert body.startswith('export default function ')
@@ -21,9 +21,25 @@ def views(read, source, embedded=False):
 
 def customer(source):
     result = re.sub(r'^// @owner-begin\n.*?^// @owner-end\n', '', source, flags=re.M | re.S)
+    result = re.sub(r'const heroArt = .<svg.*?</svg>.;',
+                    """const heroArt = document.querySelector('#initial .hero .wrap > svg').outerHTML;""", result, count=1, flags=re.S)
+    # Keep customer errors, including FEE for old previews. Remove dashboard-only strings.
+    result = re.sub(r'^  (?:CLEANUP|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
+    result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
+    result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result
     # Preserve the old owner bookmark without loading login and dashboard code on public visits.
     return result.replace('const DEMO =', "const ownerResume = () => location.replace('./owner/#owner');\nconst DEMO =")
+
+def customer_shell(shell):
+    # Preserve shared chat badges, empty states and the hidden sidebar.
+    for first, stop in [('@media(min-width:900px){\n body.owner', '.badge{'),
+                        ('.qrep{', '.cin textarea{'), ('.chatwrap{', '@media(prefers-reduced-motion:reduce)'),
+                        ('.kpis{', '.empty{'), ('.odet{', '/* chat */'),
+                        ('/* owner settings */', '/* last dates */')]:
+        start = shell.index(first)
+        shell = shell[:start] + shell[shell.index(stop, start):]
+    return re.sub(r'^(?:\.steps\{|\.stepl\{|details\.ofields|\.logincard\{|\.log\{).*$', '', shell, flags=re.M)
 
 def fonts(shell, root, localized=False):
     css = []
@@ -32,6 +48,9 @@ def fonts(shell, root, localized=False):
         family = 'MuktaHindi' if localized and lang == 'devanagari' else 'Mukta'
         for weight in ((400,) if lang == 'devanagari' else (400,600,800)):
             url = f'{root}fonts/mukta-{lang}-{weight}-normal.woff2'
+            if lang == 'devanagari':
+                url = f'{root}fonts/mukta-devanagari-400-hi.woff2'
+                chars = 'U+0900-097F,U+200C-200D,U+20B9,U+25CC'
             css.append(f"@font-face{{font-family:{family};font-weight:{weight};font-display:optional;src:url('{url}') format('woff2');unicode-range:{chars}}}")
     if localized:
         # A rupee sign or the language switch alone should not fetch the full Hindi font.
@@ -46,11 +65,14 @@ def landing(shell, source):
     def icon(match):
         return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + icons[match[1]] + '</svg>'
     hero = re.sub(r"\$\{ic\('(\w+)'\)\}", icon, hero)
-    hero = hero.replace('${heroArt}', art)
+    # Share one illustration between languages and reuse it after app startup.
+    prefix, suffix = '<section class="hero band"><div class="wrap">', '${heroArt}</div></section>'
+    assert hero.startswith(prefix) and hero.endswith(suffix)
+    hero = hero[len(prefix):-len(suffix)]
     def localized(lang, group):
         markup = re.sub(r"\$\{L\('([^']*)', '([^']*)'\)\}", lambda m: html.escape(m[group]), hero)
         assert '${' not in markup
-        return markup.replace('class="hero band"', f'class="hero band initial-{lang}" lang="{lang}"')
+        return markup.replace('<div>', f'<div class="initial-{lang}" lang="{lang}">', 1)
     # Keep early navigation usable while the inline application is downloading.
     items = [('home','Home','होम'), ('toSvc','Services','सेवाएँ'),
              ('toTrack','Track','आवेदन देखें'), ('help','Help','मदद')]
@@ -76,7 +98,7 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
 })();
 </script>"""
     # Preserve a tap before the rest of the inline application has arrived.
-    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + localized('en',1) + localized('hi',2) + '</div>'
+    markup = '<div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest(\'[data-act]\')?.dataset.act">' + prefix + localized('en',1) + localized('hi',2) + art + '</div></section></div>'
     slot = '<div class="band" style="min-height:100vh" aria-busy="true"></div>'
     assert slot in shell
     return shell.replace('<title>',head+'<title>',1).replace(slot,markup)

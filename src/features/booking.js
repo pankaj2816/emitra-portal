@@ -1,4 +1,28 @@
-export default function booking({ mineOnly, checkingReceipt, P, VS, MV, DAYN, ui, L, esc, nm, fdate, hm, vchip, ic, hoursText, istToday }) {
+export default function booking({ submit, receipt, mineOnly, checkingReceipt, P, VS, MV, DAYN, ui, L, esc, nm, fdate, hm, vchip, ic, hoursText, istToday }) {
+  if (submit) return sendVisit(submit);
+  if (receipt) return showReceipt(receipt);
+
+  async function sendVisit({ name, mobile, val, bookingToken, clearVisitAttempt, call }) {
+    const details = { name, mobile, date: ui.vday, time: ui.vtime, svc: val('vsvc'), note: val('vnote'), website: val('vweb') };
+    const token = await bookingToken(details);
+    let r;
+    try { r = await call('visitBook', { ...details, attempt: token }); }
+    catch (e) {
+      // Only explicit pre-write rejections are final. A lost reply can still have a receipt.
+      const reason = String(e.message || e).replace(/^Error:\s*/, '');
+      if (['SLOT', 'SLOTFULL', 'VISITMAX', 'NOVISIT', 'SERVICE', 'DETAILS', 'BUSY'].includes(reason))
+        clearVisitAttempt(token);
+      throw e;
+    }
+    return { r, token };
+  }
+  function showReceipt({ v, openModal }) {
+    if (v.status !== 'booked') {
+      openModal(L('Booking status','बुकिंग की स्थिति'), `<p>${esc(v.id)} · ${vchip(v.status)}</p>`);
+      return;
+    }
+    openModal(L('Visit booked', 'विज़िट बुक हो गई'), `<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date, true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr ? '<br><span class="muted small">' + esc(P.shop.addr) + '</span>' : ''}</p><p class="muted small" style="text-align:center">${L('Booking ID', 'बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.', 'इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
+  }
   const h = P.shop.hours || {}, s = VS || { days: [] }, d = s.days.find(x => x.date === ui.vday) || s.days[0];
   if (d && ui.vday !== d.date) { ui.vday = d.date; ui.vtime = ''; }
   const saved = MV.length ? `<div class="card"><h3>${L('Your visits', 'आपकी विज़िट')}</h3>${MV.map(v => `<div class="vrow"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b>${v.svcName ? `<small>${esc(nm(v.svcName))}</small>` : ''}<small>${L('Booking ID', 'बुकिंग ID')}: ${esc(v.id)}</small></div><div class="vact">${vchip(v.status)}${v.status === 'booked' ? `<button class="sm bad" data-act="visitCancel" data-arg="${esc(v.id)}">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>`).join('')}<p class="small muted" style="margin:10px 0 0">${L('Saved on this device only.', 'केवल इसी डिवाइस पर सेव है।')}</p></div>` : '';

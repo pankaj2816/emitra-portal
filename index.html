@@ -36,7 +36,7 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script><title>Sugam Seva · eMitra Kendra</title>
-<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('./fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
+<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('./fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-hi.woff2') format('woff2');unicode-range:U+0900-097F,U+200C-200D,U+20B9,U+25CC}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffaf4,#160a0f);--ink:light-dark(#24121a,#f7ece7);--mut:light-dark(#6c5560,#c0a9b2);--card:light-dark(#fff,#22121a);--line:light-dark(#eedcd2,#3b2430);--rani:#7a1636;--rani2:light-dark(#7a1636,#e06a8e);--gold:#ffb02e;--soft:light-dark(#fbeee6,#2b1620);--bad:#d9412a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -88,8 +88,6 @@ header button.on{background:#fff;color:var(--rani);border-color:#fff}
 .opt{color:var(--mut);font-size:14px}
 .chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--soft);color:var(--ink);white-space:nowrap}
 .chip.preview,.chip.signed{background:var(--gold);color:#2a1300}.chip.correction{background:var(--bad);color:#fff}.chip.done{background:var(--rani);color:#fff}
-.steps{display:flex;gap:4px;margin:14px 0 6px}.steps i{flex:1;height:8px;border-radius:9px;background:var(--line)}.steps i.on{background:var(--rani2)}
-.stepl{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);gap:4px}.stepl span{flex:1;text-align:center}.stepl span:first-child{text-align:start}.stepl span:last-child{text-align:end}
 table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600;font-size:14px}
 tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 .kv td:first-child{color:var(--mut);width:40%}.kv td{overflow-wrap:anywhere;word-break:break-word}.card,.muted,.big,#app h1,#app h2,#app h3{overflow-wrap:anywhere}
@@ -107,8 +105,6 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .odocn b{display:block}.odocn small{display:block;color:var(--mut);overflow-wrap:anywhere}
 .odext{flex:none;width:46px;height:46px;border-radius:10px;background:var(--soft);color:var(--rani2);display:grid;place-items:center;font-weight:800;font-size:12px}
 .odlall{margin:0 0 6px}.odoc .row{flex:none;gap:6px}
-details.ofields{border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0}
-details.ofields summary{cursor:pointer;font-weight:700}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .thumb{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--soft);cursor:pointer;padding:0;display:block;min-height:0;text-align:start;color:var(--ink)}
 .thumb img{width:100%;height:110px;object-fit:cover;display:block;background:#fff}.thumb .pdf{height:110px;display:grid;place-items:center;font-weight:800;font-size:22px;color:var(--rani2)}
@@ -120,7 +116,6 @@ details.ofields summary{cursor:pointer;font-weight:700}
 .note.bad{background:color-mix(in srgb,var(--bad) 15%,transparent)}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .stat{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;text-align:start;color:var(--ink);display:block;min-height:0;font:inherit}.stat.on{border-color:var(--rani2);background:var(--soft)}.stat b{display:block;font-size:32px;line-height:1.1;color:var(--rani2)}
-.log{font-size:14px;color:var(--mut);margin:0;padding-left:18px}
 #modal{position:fixed;inset:0;background:rgba(10,4,8,.8);display:none;place-items:center;z-index:20;padding:16px}#modal.on{display:grid}
 #modal .box{background:var(--card);border-radius:14px;padding:14px;max-width:min(900px,100%);max-height:100%;overflow:auto}#modal img{max-width:100%;display:block;margin:10px auto;background:#fff}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:90vw}#toast.on{opacity:1}
@@ -209,7 +204,7 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl li{display:flex;gap:12px;align-items:flex-start;position:relative;padding-bottom:18px}
 .tl li:last-child{padding-bottom:0}
 .tl li:not(:last-child)::after{content:'';position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--line)}
-.tl li.done::after{background:var(--rani2)}
+.tl li.done:not([aria-current])::after{background:var(--rani2)}
 .tl .dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none;position:relative;z-index:1}
 .tl li.done .dot{background:var(--rani2);border-color:var(--rani2);color:#fff}
 .tl li.cur .dot{border-color:var(--gold);background:var(--gold)}
@@ -218,41 +213,10 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl b{display:block;line-height:1.3}.tl small{color:var(--mut)}
 ul.plain{list-style:none;padding:0;margin:0}ul.plain li{display:flex;gap:8px;align-items:center;padding:6px 0}ul.plain .ic{color:var(--mut)}
 details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}
-.logincard{text-align:center}.logincard .sico{margin:0 auto 10px}.logincard label,.logincard input{text-align:start}.pinin{font-size:24px;letter-spacing:.3em;text-align:center}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 #oside{display:none}
-@media(min-width:900px){
-body.owner #oside{display:flex;flex-direction:column;gap:4px;position:fixed;left:0;top:0;bottom:0;width:230px;padding:124px 12px 16px;background:var(--card);border-right:1px solid var(--line);z-index:4}
-body.owner header{z-index:6}
-#demobar{position:relative;z-index:7}
-body.owner main,body.owner footer{margin-left:230px}
-#oside button{justify-content:flex-start;border:0;color:var(--ink);width:100%;gap:12px}
-#oside button.on{background:var(--soft);color:var(--rani2)}
-#oside .sp2{flex:1}
-}
 .badge{background:var(--gold);color:#2a1300;border-radius:99px;padding:0 9px;font-size:13px;font-weight:800;margin-left:auto}
-.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 22px}
-@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.kpi{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;text-align:start;color:var(--ink);display:block;min-height:0;font:inherit;cursor:pointer}
-.kpi b{display:block;font-size:34px;line-height:1.1;color:var(--ink)}
-.kpi.hot b{color:var(--rani2)}
-.kpi.on{border-color:var(--rani2);box-shadow:inset 0 0 0 1px var(--rani2)}
-.kpi.money{background:var(--rani);color:#fff;border-color:var(--rani);cursor:default}.kpi.money b{color:var(--gold)}
-@media(max-width:700px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px}.kpi{padding:10px 10px 9px;border-radius:12px;font-size:13px;line-height:1.25}.kpi b{font-size:24px}}
-.rlist{display:flex;flex-direction:column;gap:10px}
-.rcard{display:flex;gap:14px;align-items:center;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px;text-align:start;color:var(--ink);font:inherit;min-height:0;flex-wrap:wrap;justify-content:flex-start}
-.rcard:hover{border-color:var(--rani2)}
-.rcard .rl{flex:1 1 200px;display:flex;flex-direction:column;gap:2px}
-.rcard .rr{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-left:auto}
-.next{font-size:14px;color:var(--mut)}
-.rcard.todo .next{color:var(--rani2);font-weight:700}
-.rcard.todo .sico{background:var(--gold);color:#2a1300}
 .empty{text-align:center;color:var(--mut)}.empty .ic{width:40px;height:40px}
-.odet{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
-.odet .oaside{position:sticky;top:90px}
-.actcard{border-color:var(--rani2);border-width:2px}
-@media(max-width:1000px){.odet{grid-template-columns:minmax(0,1fr)}.odet .oaside{position:static;order:-1}}
-@media(max-width:600px){.rcard .rr{align-items:flex-start;margin-left:62px}}
 #chatfab{position:fixed;right:18px;bottom:18px;z-index:16;background:var(--rani);border-color:var(--rani);color:#fff;border-radius:99px;min-height:52px;padding:0 20px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
 #chatfab .badge{margin-left:2px}
 @media(max-width:760px){#chatfab{bottom:76px;right:12px}body.hasbar #chatfab{bottom:140px}}
@@ -269,29 +233,12 @@ body.owner main,body.owner footer{margin-left:230px}
 .bub small{display:block;font-size:12px;opacity:.7;margin-top:2px}
 .cin{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
 .cclosed{background:color-mix(in srgb,var(--gold) 28%,transparent);padding:10px 14px;font-size:15px;line-height:1.4}
-.qrep{display:flex;gap:6px;overflow-x:auto;padding:8px 10px 0;border-top:1px solid var(--line);scrollbar-width:thin}
-.qrep button{flex:none;border-radius:99px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qrep button.qedit{background:transparent;border-style:dashed}
-.qrep+.cin{border-top:0}
-.hdays{gap:4px 14px;flex-wrap:wrap}.hdays .chk{margin:0}
 .cin textarea{min-height:44px;height:44px;max-height:120px;resize:none;padding:10px 12px}
 .cin button{flex:none}
 .cfoot{padding:0 14px 10px;font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
 .cfoot button{min-height:30px;padding:0 8px;font-size:13px;border-color:transparent;color:var(--mut)}
 #bnav button{position:relative}#bnav .badge{position:absolute;top:6px;left:calc(50% + 4px);margin:0}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-.chatwrap{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;align-items:start}
-.chatwrap .card{margin:0}
-.clist{padding:8px}
-.crow{display:flex;gap:10px;align-items:center;width:100%;border:0;border-radius:12px;padding:10px;text-align:start;color:var(--ink);min-height:0;justify-content:flex-start}
-.crow:hover,.crow.on{background:var(--soft)}
-.crow .cl{flex:1;display:flex;flex-direction:column;min-width:0}
-.crow .cl small{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.crow.new b{color:var(--rani2)}
-.cthread{display:flex;flex-direction:column;padding:0;overflow:hidden}
-.cthread .othead{padding:14px 16px;border-bottom:1px solid var(--line)}
-.cthread .cbody{height:min(56vh,520px)}
-@media(max-width:760px){.chatwrap{grid-template-columns:minmax(0,1fr)}.chatwrap.open .clist,.chatwrap:not(.open) .cthread{display:none}.cthread .cbody{height:calc(100vh - 360px);min-height:240px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 :root{
 --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
@@ -355,17 +302,6 @@ header nav.links button{border-radius:var(--r1)}
 #toast{border-radius:var(--r2);box-shadow:var(--sh2)}
 .okbig{display:grid;place-items:center;margin:var(--s3) auto}.okbig .ic{width:56px;height:56px;color:var(--ok);stroke-width:2.4}
 ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2)}
-.set .sethead{display:flex;gap:var(--s3);align-items:flex-start;margin-bottom:var(--s2)}
-.set .sethead>.ic{width:40px;height:40px;padding:9px;border-radius:var(--r2);background:var(--soft);color:var(--rani2);flex:none}
-.set .sethead h3{margin:0 0 2px}.set .sethead p{margin:0}
-.daypick{display:flex;flex-wrap:wrap;gap:var(--s2)}
-.daypick label{margin:0;position:relative}.daypick input{position:absolute;opacity:0;width:1px;height:1px}
-.daypick span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line2);font-weight:600;cursor:pointer;background:var(--card)}
-.daypick input:checked+span{background:var(--rani);border-color:var(--rani);color:#fff}
-.daypick input:focus-visible+span{outline:3px solid var(--gold);outline-offset:2px}
-.savebar{position:sticky;bottom:var(--s3);z-index:3;display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r3);padding:var(--s3);box-shadow:var(--sh2);margin-top:var(--s2)}
-.savebar .pri{flex:1 1 220px}
-@media(max-width:760px){.savebar{bottom:76px}}
 .datesband{padding-bottom:0}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:var(--s3)}
 .dcard{display:flex;gap:var(--s3);align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r3);padding:var(--s3) var(--s4);box-shadow:var(--sh1)}
@@ -400,15 +336,12 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
 <header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div><nav class="links"><button data-act="home" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Home</span><span class="initial-hi">होम</span></button><button data-act="toSvc" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Services</span><span class="initial-hi">सेवाएँ</span></button><button data-act="toTrack" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Track</span><span class="initial-hi">आवेदन देखें</span></button><button data-act="help" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Help</span><span class="initial-hi">मदद</span></button></nav><div class="tabs"><button data-act="lang" onclick="window.initialAction=this.dataset.act"><span class="initial-en">हिंदी</span><span class="initial-hi">English</span></button></div></header>
-<main id="app"><div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest('[data-act]')?.dataset.act"><section class="hero band initial-en" lang="en"><div class="wrap"><div>
+<main id="app"><div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest('[data-act]')?.dataset.act"><section class="hero band"><div class="wrap"><div class="initial-en" lang="en">
   <h1>Government forms, without the queue</h1>
   <p>Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.</p>
   <button class="hsearch" data-act="findSvc" aria-label="Search a service"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search a service, e.g. PAN or Aadhaar</span></button>
   <div class="row heroBtns"><button class="gold big" data-act="toSvc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Choose a service</button><button class="ghostw big" data-act="toTrack"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Track my request</button></div>
-  </div><svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="282" rx="170" ry="12" fill="#000" opacity=".18"/>
-<g transform="rotate(-6 160 150)"><rect x="60" y="30" width="190" height="240" rx="12" fill="#fff"/><path d="M60 42a12 12 0 0 1 12-12h166a12 12 0 0 1 12 12v18H60z" fill="#ffb02e"/><g fill="#ead7dd"><rect x="80" y="80" width="120" height="10" rx="5"/><rect x="80" y="104" width="150" height="10" rx="5"/><rect x="80" y="128" width="100" height="10" rx="5"/><rect x="80" y="152" width="140" height="10" rx="5"/><rect x="80" y="176" width="90" height="10" rx="5"/></g>
-<path d="M84 228c14-22 24-4 34-12s12-18 22-6 14 10 26-2" fill="none" stroke="#2a1660" stroke-width="3.5" stroke-linecap="round"/><circle cx="214" cy="222" r="22" fill="none" stroke="#7a1636" stroke-width="3"/><path d="M204 222l7 7 13-14" fill="none" stroke="#7a1636" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
-<g transform="translate(232 96)"><rect width="120" height="190" rx="18" fill="#2b0a17"/><rect x="8" y="14" width="104" height="160" rx="10" fill="#fff"/><g fill="#7a1636"><rect x="24" y="36" width="20" height="20"/><rect x="76" y="36" width="20" height="20"/><rect x="24" y="88" width="20" height="20"/><rect x="52" y="62" width="10" height="10"/><rect x="66" y="76" width="10" height="10"/><rect x="80" y="92" width="14" height="14"/><rect x="52" y="40" width="10" height="10"/><rect x="38" y="66" width="10" height="10"/></g><rect x="24" y="128" width="72" height="26" rx="8" fill="#ffb02e"/><text x="60" y="146" text-anchor="middle" font-family="Mukta,sans-serif" font-weight="800" font-size="14" fill="#2a1300">UPI</text></g></svg></div></section><section class="hero band initial-hi" lang="hi"><div class="wrap"><div>
+  </div><div class="initial-hi" lang="hi">
   <h1>सरकारी फॉर्म, बिना लाइन के</h1>
   <p>फ़ोन से दस्तावेज़ भेजें। हम फॉर्म भरेंगे, आप जाँचकर साइन करें, और हम उसे जमा कर देंगे।</p>
   <button class="hsearch" data-act="findSvc" aria-label="सेवा खोजें"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>सेवा खोजें, जैसे पैन या आधार</span></button>
@@ -451,15 +384,9 @@ const fdate=(d,long)=>new Date(d+'T00:00:00Z').toLocaleDateString(ui.lang==='hi'
 const daysLeft=d=>Math.round((Date.parse(d+'T00:00:00Z')-Date.parse(istToday()+'T00:00:00Z'))/864e5);
 const rupee=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3500);};
-const validFee=value=>{
-const raw=String(value).trim();
-return/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(raw)&&
-Number(raw.replace(/,/g,''))<1e13;
-};
 const ERR={
 FEE:['Enter a non-negative amount with at most two decimal places.','शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
 SCHEMA:['Requirements or fees changed. Review the service again before sending.','दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
-CLEANUP:['Deletion incomplete. Open the request to retry cleanup.','हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
 INTERRUPTED:['Upload interrupted. Your files are still selected. Check your connection and try again.','अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
 TIMEOUT:['The server took too long. Check the status before repeating a change.','सर्वर से जवाब नहीं मिला। दोबारा भेजने से पहले स्थिति जाँचें।'],
 UNCERTAIN:['No receipt received. Retry with the same details and files in this tab.','रसीद नहीं मिली। इसी टैब में वही जानकारी और दस्तावेज़ फिर से भेजें।'],
@@ -469,9 +396,6 @@ DETAILS:['Please fill your name and a 10-digit mobile number.','कृपया 
 CONSENT:['Please tick the consent box.','कृपया सहमति बॉक्स पर टिक करें।'],DOCS:['Please upload all required documents.','कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
 BIG:['File too large. Each file can be up to 5 MB.','फ़ाइल बहुत बड़ी है। हर फ़ाइल 5 MB तक हो सकती है।'],STATE:['This request has changed. Refreshing.','आवेदन बदल गया है। फिर से लोड हो रहा है।'],
 FULL:['Demo storage is full in this browser. Use Owner > Settings > Reset demo.','इस ब्राउज़र में डेमो स्टोरेज भर गया।'],
-GWRONG:['This is not the shop\'s Google account. Please sign in with the shop\'s Google account.','यह दुकान का Google खाता नहीं है। कृपया दुकान के Google खाते से साइन इन करें।'],
-CODE:['Wrong setup code. Ask your website developer for the code.','सेटअप कोड गलत है। वेबसाइट बनाने वाले से कोड लें।'],
-PINFMT:['PIN must be 8 to 32 characters (letters, numbers or symbols, no spaces).','PIN 8 से 32 अक्षरों का होना चाहिए (अक्षर, अंक या चिह्न, बिना स्पेस)।'],CURPIN:['Current PIN is wrong. PIN not changed.','मौजूदा PIN गलत है। PIN नहीं बदला।'],
 TRIES:['Too many wrong tries for this request. Please wait an hour or contact the shop.','इस आवेदन के लिए बहुत बार गलत जानकारी डाली गई। एक घंटे बाद कोशिश करें या दुकान से संपर्क करें।'],
 FILE:['Only photos (JPG, PNG) or PDF files can be uploaded.','केवल फोटो (JPG, PNG) या PDF फ़ाइल ही अपलोड हो सकती है।'],
 SIGN:['Please sign, type your name and tick the box.','कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
@@ -481,16 +405,11 @@ CHAT:['This chat was ended or removed. You can start a new chat.','यह चै
 CHATDETAILS:['Please write your name. The mobile number is optional, but must be 10 digits.','कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
 SLOW:['You are sending messages too fast. Please wait a minute.','आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
 BUSY:['Chat is busy right now. Please try again later, or call the shop.','चैट अभी व्यस्त है। थोड़ी देर बाद कोशिश करें या दुकान पर कॉल करें।'],
-HOURS:['Check the shop hours: closing time must be after opening time, and tick at least one day.','दुकान का समय जाँचें: बंद होने का समय खुलने के बाद का हो, और कम से कम एक दिन चुनें।'],
-MAIL:['The test email could not be sent. In Apps Script, run testEmail once and allow the email permission.','जाँच ईमेल नहीं गया। Apps Script में testEmail एक बार चलाएँ और ईमेल की अनुमति दें।'],
 VISIT:['This visit booking was not found. You can book a new visit.','यह विज़िट बुकिंग नहीं मिली। आप नई विज़िट बुक कर सकते हैं।'],
 NOVISIT:['Visit booking is turned off right now. Please call or chat with the shop.','विज़िट बुकिंग अभी बंद है। दुकान पर कॉल या चैट करें।'],
 SLOTFULL:['Sorry, that time just got full. Please pick another time.','माफ़ करें, यह समय अभी भर गया। दूसरा समय चुनें।'],
 SLOT:['Please pick a day and time from the list.','कृपया सूची से दिन और समय चुनें।'],
 VISITMAX:['This mobile number already has 2 upcoming visits. Cancel one to book another.','इस मोबाइल नंबर पर पहले से 2 विज़िट बुक हैं। नई बुक करने के लिए एक रद्द करें।'],
-DATEMAX:['You can keep up to 30 last dates. Remove old ones first.','आप 30 तक आखिरी तारीखें रख सकते हैं। पहले पुरानी हटाएँ।'],
-DATE:['Please choose a valid date.','कृपया सही तारीख चुनें।'],
-LINK:['The review link must start with https://','रिव्यू लिंक https:// से शुरू होना चाहिए।'],
 NAME:['Please enter a name.','कृपया नाम लिखें।'],ACTION:['This action is not allowed.','यह काम नहीं हो सकता।'],SETUP:['The site is not set up yet. Run setup() in Apps Script.','साइट अभी सेटअप नहीं हुई है।']
 };
 let busy=0;
@@ -641,11 +560,17 @@ pendFor=id;
 }
 }
 let pending={},pendFor='',skipPop=false;
-const ST={new:['Received','प्राप्त हुआ'],review:['Being prepared','तैयार हो रहा है'],correction:['Needs correction','सुधार चाहिए'],preview:['Ready for your review','आपकी जाँच के लिए तैयार'],signed:['Signed, payment due','साइन हो गया, भुगतान बाकी'],paid:['Payment sent','भुगतान भेजा गया'],submitted:['Submitted on portal','पोर्टल पर जमा'],done:['Completed','पूरा हुआ']};
+const ST={new:['Sent to shop','दुकान को भेजा गया'],review:['Received by shop','दुकान को मिला'],correction:['Needs correction','सुधार चाहिए'],preview:['Ready for your review','आपकी जाँच के लिए तैयार'],signed:['Signed, payment due','साइन हो गया, भुगतान बाकी'],paid:['Payment sent','भुगतान भेजा गया'],submitted:['Submitted on portal','पोर्टल पर जमा'],done:['Completed','पूरा हुआ']};
 const stl=s=>L(...(ST[s]||[s]));
-const chip=s=>`<span class="chip ${esc(s)}">${esc(stl(s))}</span>`;
-const STEPS=[['Received','प्राप्त'],['Form ready','फॉर्म तैयार'],['Signed','साइन'],['Paid','भुगतान'],['Submitted','जमा'],['Done','पूरा']];
-const stepIdx=r=>({new:0,review:0,correction:0,preview:1,signed:2,paid:r.pay&&r.pay.ok?3:2,submitted:4,done:5})[r.status];
+const statusText=r=>{
+if(r.status!=='paid')return stl(r.status);
+if(r.pay?.ok||r.paid)return L('Payment confirmed','भुगतान की पुष्टि हो गई');
+if(r.pay?.adjustment||r.pay?.unknown)return L('Payment review needed','भुगतान की जाँच बाकी है');
+return stl(r.status);
+};
+const chip=r=>`<span class="chip ${esc(r.status)}">${esc(statusText(r))}</span>`;
+const STEPS=[['Sent to shop','दुकान को भेजा'],['Received by shop','दुकान को मिला'],['Form ready','फॉर्म तैयार'],['Signed','साइन'],['Paid','भुगतान'],['Submitted','जमा'],['Done','पूरा']];
+const stepIdx=r=>({new:0,review:1,correction:1,preview:2,signed:3,paid:r.pay?.ok?4:3,submitted:5,done:6})[r.status];
 const svcById=id=>(P?P.services:[]).concat(O?O.cfg.services:[]).find(s=>s.id===id);
 const isSig=d=>/signature/i.test(d.en);
 const trDoc=l=>{if(!l||ui.lang!=='hi')return l;const list=(typeof R!=='undefined'&&R&&(R.svcDocs||(svcById(R.svc)||{}).docs))||[];const x=list.find(y=>y.en===l);return(x&&x.hi)||l;};
@@ -687,11 +612,8 @@ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 pen:'<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
 wa:'<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 9c0 3 3 6 6 6l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/>',
 phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
-inbox:'<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
 list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
-gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
 mega:'<path d="M3 10v4h4l8 5V5L7 10z"/><path d="M18 9a4 4 0 0 1 0 6"/>',
-out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
 lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 file:'<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
 refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/>',
@@ -708,8 +630,6 @@ const SVC_IC={aadhaar:'id',pan:'card',janaadhaar:'users',college:'cap',scholarsh
 const SVC_CAT={aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'};
 const catOf=s=>s.cat||SVC_CAT[s.id]||'other';
 const icOf=s=>SVC_IC[s.id]||({id:'id',cert:'cert',edu:'cap',bill:'bolt'})[catOf(s)]||'file';
-const NEXT_C={new:['We received your documents. We will prepare your form soon.','दस्तावेज़ मिल गए। हम जल्द आपका फॉर्म तैयार करेंगे।'],review:['We are filling your form now.','हम आपका फॉर्म भर रहे हैं।'],correction:['Please fix the documents below and send them again.','नीचे दिए दस्तावेज़ ठीक करके फिर से भेजें।'],preview:['Your form is ready. Please check it and sign below.','आपका फॉर्म तैयार है। जाँचें और नीचे साइन करें।'],signed:['Thank you for signing. Please pay to continue.','साइन के लिए धन्यवाद। आगे बढ़ने के लिए भुगतान करें।'],paid:['Payment sent. The shop will confirm it and submit your form.','भुगतान भेजा गया। दुकान पुष्टि करके फॉर्म जमा करेगी।'],submitted:['Your form is submitted on the government portal.','आपका फॉर्म सरकारी पोर्टल पर जमा हो गया।'],done:['All done. Thank you!','काम पूरा हुआ। धन्यवाद!']};
-const nextTone=s=>({correction:'warn',preview:'gold',signed:'gold'})[s]||'';
 function top(){
 const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
@@ -730,10 +650,7 @@ const unreadChats=owner?(O.chats||[]).filter(c=>c.unread).length:0;
 const todayVisits=owner?(O.visits||[]).filter(v=>v.status==='booked'&&v.date===istToday()).length:0;
 $('#bnav').innerHTML=items.map(([a,i,e,h,on])=>{const[act,arg]=a.split(':');const n=arg==='chats'?unreadChats:arg==='visits'?todayVisits:0;return`<button class="${on?'on':''}" data-act="${act}" data-arg="${arg||''}">${ic(i)}<span>${L(e,h)}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;}).join('');
 }
-const heroArt=`<svg viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="282" rx="170" ry="12" fill="#000" opacity=".18"/>
-<g transform="rotate(-6 160 150)"><rect x="60" y="30" width="190" height="240" rx="12" fill="#fff"/><path d="M60 42a12 12 0 0 1 12-12h166a12 12 0 0 1 12 12v18H60z" fill="#ffb02e"/><g fill="#ead7dd"><rect x="80" y="80" width="120" height="10" rx="5"/><rect x="80" y="104" width="150" height="10" rx="5"/><rect x="80" y="128" width="100" height="10" rx="5"/><rect x="80" y="152" width="140" height="10" rx="5"/><rect x="80" y="176" width="90" height="10" rx="5"/></g>
-<path d="M84 228c14-22 24-4 34-12s12-18 22-6 14 10 26-2" fill="none" stroke="#2a1660" stroke-width="3.5" stroke-linecap="round"/><circle cx="214" cy="222" r="22" fill="none" stroke="#7a1636" stroke-width="3"/><path d="M204 222l7 7 13-14" fill="none" stroke="#7a1636" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
-<g transform="translate(232 96)"><rect width="120" height="190" rx="18" fill="#2b0a17"/><rect x="8" y="14" width="104" height="160" rx="10" fill="#fff"/><g fill="#7a1636"><rect x="24" y="36" width="20" height="20"/><rect x="76" y="36" width="20" height="20"/><rect x="24" y="88" width="20" height="20"/><rect x="52" y="62" width="10" height="10"/><rect x="66" y="76" width="10" height="10"/><rect x="80" y="92" width="14" height="14"/><rect x="52" y="40" width="10" height="10"/><rect x="38" y="66" width="10" height="10"/></g><rect x="24" y="128" width="72" height="26" rx="8" fill="#ffb02e"/><text x="60" y="146" text-anchor="middle" font-family="Mukta,sans-serif" font-weight="800" font-size="14" fill="#2a1300">UPI</text></g></svg>`;
+const heroArt=document.querySelector('#initial .hero .wrap > svg').outerHTML;
 const HOW=[['grid','Choose a service','सेवा चुनें','Aadhaar, PAN, certificates, forms and more.','आधार, पैन, प्रमाण पत्र, फॉर्म और बहुत कुछ।'],['cam','Upload documents','दस्तावेज़ भेजें','Take a photo with your phone. No visit needed.','फ़ोन से फोटो लें। दुकान आने की ज़रूरत नहीं।'],['pen','Check and sign','जाँचें और साइन करें','See your filled form and sign with your finger.','भरा फॉर्म देखें और उंगली से साइन करें।'],['check','Pay and relax','भुगतान करें','Pay by UPI. We submit and keep you updated.','UPI से भुगतान करें। बाकी हम करेंगे।']];
 function lastDates(){
 const list=(P.dates||[]).filter(d=>daysLeft(d.date)>=0);
@@ -817,10 +734,14 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
   <p></p><button ${withdrawn?'disabled':''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents','दस्तावेज़ भेजें')}</button></div></div></section>
   <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready','दस्तावेज़ तैयार')}</span><button ${withdrawn?'disabled':''} class="pri" data-act="submitReq">${L('Send','भेजें')}</button></div>`;
 }
-const STEP_S=['new','preview','signed','paid','submitted','done'];
+const STEP_S=['sent','received','preview','signed','paid','submitted','done'];
 function timeline(r){
 const k=stepIdx(r);
-return`<ol class="tl">${STEPS.map((x,i)=>{const hit=(r.log||[]).filter(l=>l.s===STEP_S[i]).pop();return`<li class="${i<k||(i===k&&i===5)?'done':i===k?'cur':''}"><span class="dot">${i<k||(i===5&&k===5)?ic('check'):''}</span><div><b>${esc(L(...x))}</b>${hit&&i<=k?`<small>${esc(fmt(hit.t))}</small>`:''}</div></li>`;}).join('')}</ol>`;
+return'<ol class="tl">'+STEPS.map((label,i)=>{
+const at=r.progress?.[STEP_S[i]]||(i===0&&r.created);
+const reached=i<=k;
+return`<li class="${reached?'done':''}"${i===k?' aria-current="step"':''}><span class="dot">${reached?ic('check'):''}</span><div><b>${esc(L(...label))}</b>${at&&reached?`<small>${esc(fmt(at))}</small>`:''}</div></li>`;
+}).join('')+'</ol>';
 }
 function vTrack(){
 if(!R)return vHome();
@@ -828,7 +749,7 @@ return`<div id="trackingPanel">${trackingBody()}</div>`;
 }
 function trackingBody(){
 return featureView("tracking",{R,RK,P,svcById,L,esc,docRows,formTable,fileTile,CONSENT_SIGN,
-ic,payCard,rupee,chip,nm,nextTone,NEXT_C,timeline,fmt,voidNote,trDoc});
+ic,payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc});
 }
 function updateTracking(){
 const panel=$('#trackingPanel');
@@ -859,7 +780,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=386edc9093c3","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=96b03cfea329","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -930,18 +851,6 @@ return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;
-function ackHtml(r){
-const a=r.ack,toNum=ui.role==='owner'?a.mobile:((P.shop.phone||'').replace(/\D/g,'').slice(-10));
-const wa=`https://wa.me/${toNum?'91'+encodeURIComponent(toNum):''}?text=${encodeURIComponent(ackText(a))}`;
-return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
-  <div class="row sp"><div><b style="font-size:20px">${esc(a.shop)}</b><div class="muted small">${L('Customer approval of filled form','भरे हुए फॉर्म की ग्राहक स्वीकृति')}</div></div><div class="big" style="font-size:28px">${esc(a.id)}</div></div>
-  <h3 style="margin-top:14px">${esc(nm(a.svcName))}</h3><table class="kv"><tbody><tr><td>${L('Customer','ग्राहक')}</td><td><b>${esc(a.name)}</b> · ${esc(a.mobile)}</td></tr>${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}<tr><td>${L('Amount','राशि')}</td><td><b>${rupee(a.fee)}</b></td></tr>${a.preview?`<tr><td>${L('Preview file','प्रीव्यू फ़ाइल')}</td><td>${esc(a.preview)}</td></tr>`:''}</tbody></table>
-  <p class="small" style="margin-top:12px">“${esc(a.consent)}”</p>
-  ${r.sigImg?`<img class="sigimg" src="${esc(r.sigImg)}" alt="">`:''}<p class="small"><b>${esc(a.signName)}</b> · ${esc(fmt(a.at))}</p>
-  <div class="note"><span class="muted small">${L('Verification code','सत्यापन कोड')}</span><div style="font-size:24px;font-weight:800;letter-spacing:.04em">${esc(a.code)}</div><div class="small">${r.ackOk?'✓ '+L('Matches the current record. Nothing changed after signing.','मौजूदा रिकॉर्ड से मेल खाता है। साइन के बाद कुछ नहीं बदला।'):'⚠ '+L('The record changed after signing.','साइन के बाद रिकॉर्ड बदला गया।')}</div></div>
-  <p class="muted small">${L('Both customer and shop keep this copy. If anything on the form is changed later, the code will not match and the customer must sign again.','यह कॉपी ग्राहक और दुकान दोनों के पास रहती है। फॉर्म में बाद में कुछ भी बदला गया तो कोड मेल नहीं खाएगा और ग्राहक को दोबारा साइन करना होगा।')}</p>
-  <div class="row"><a class="btn pri" href="${esc(wa)}" target="_blank" rel="noopener">${ui.role==='owner'?L('Send copy on WhatsApp','WhatsApp पर कॉपी भेजें'):L('Save copy on WhatsApp','WhatsApp पर कॉपी रखें')}</a><button data-act="copyAck">${L('Copy text','टेक्स्ट कॉपी करें')}</button></div></div>`;
-}
 let sigPad=null,mPad=null;
 let attachmentScope='',corrections=new Map(),proofRead=0;
 const requestScope=()=>ui.role==='customer'&&ui.view==='track'&&R
@@ -1105,7 +1014,7 @@ function savedVisitAttempt(){
 try{
 const item=JSON.parse(sessionStorage.getItem(visitRetryKey));
 const valid=x=>/^[a-f0-9]{32}$/.test(x?.token)&&/^[a-f0-9]{64}$/.test(x?.digest);
-if(valid(item))return{token:item.token,digest:item.digest,
+if(valid(item))return{token:item.token,digest:item.digest,quiet:item.quiet===true,
 older:Array.isArray(item.older)?item.older.filter(valid):[]};
 }catch(e){}
 return null;
@@ -1122,7 +1031,7 @@ const attempts=pendingVisits();
 const prior=attempts.find(x=>digest?x.digest===digest:x.text===text);
 if(prior)return prior.token;
 const token=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
-const older=attempts.map(({token,digest,text})=>({token,digest,text}));
+const older=attempts.map(({token,digest,text,quiet})=>({token,digest,text,quiet}));
 visitAttempt=digest?{digest,token,older}:{text,token,older};
 if(digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
 return token;
@@ -1265,7 +1174,15 @@ const tip=`<p class="note small">${L('Check that all text, photo and numbers are
 if(/^data:image\//.test(f.data))return openModal(title,`${tip}<img src="${esc(f.data)}" alt="">`);
 showFile(f,title);$('#mb').insertAdjacentHTML('afterbegin',tip);},
 saveDsig:a=>{if(!mPad||!mPad.has())return toast(L('Please sign first','पहले साइन करें'));selectDoc(a,{name:'signature-on-screen.jpg',type:'image/jpeg',data:mPad.jpg()});mPad=null;A.closeModal();renderKeep();},
-viewAck:()=>{const r=ui.role==='owner'?OR:R;if(r&&r.ack)openModal(L('Approval copy','स्वीकृति की कॉपी'),ackHtml(r));},
+viewAck:async()=>{
+const current=()=>ui.role==='owner'?OR:R;
+const r=current(),view=ui.view;
+if(!r?.ack)return;
+try{
+const html=await featureTask('approval',{r,P,ui,L,esc,ackText,nm,rupee,fmt});
+if(r===current()&&view===ui.view)openModal(L('Approval copy','स्वीकृति की कॉपी'),html);
+}catch(e){fail(e);}
+},
 copyAck:async()=>{const r=ui.role==='owner'?OR:R;try{await navigator.clipboard.writeText(ackText(r.ack));toast(L('Copied','कॉपी हो गया'));}catch(e){toast(L('Copy not allowed here','यहाँ कॉपी नहीं हो सका'));}},
 closeModal:()=>{const was=$('#modal').classList.contains('on');$('#modal').classList.remove('on');mPad=null;if(was&&HIST&&history.state&&history.state.m){skipPop=true;history.back();}},
 cat:a=>{ui.cat=a;$('#chips').innerHTML=chips();$('#sgrid').innerHTML=svcCards();},
@@ -1455,7 +1372,12 @@ else sessionStorage.removeItem(visitRetryKey);
 }
 function storeReceipt(r,token){
 const saved=saveVisitKeys([{id:r.id,key:r.key},...myVisitKeys().filter(x=>x.id!==r.id)]);
-if(saved)clearVisitAttempt(token);
+if(saved){
+if(r.visit.status==='booked'){
+for(const item of pendingVisits())if(item.token!==token)item.quiet=true;
+}
+clearVisitAttempt(token);
+}
 MV=[{...r.visit,key:r.key},...MV.filter(x=>x.id!==r.id)];
 }
 async function loadMyVisits(){
@@ -1463,8 +1385,8 @@ const version=++historyVersion;
 const keys=myVisitKeys().slice(0,6);
 if(!visitAttempt)visitAttempt=savedVisitAttempt();
 const tokens=bookingBusy?[]:pendingVisits().map(x=>x.token);
-checkingReceipt=!!tokens.length;
-if(!keys.length&&!checkingReceipt)return;
+checkingReceipt=!bookingBusy&&pendingVisits().some(item=>!item.quiet);
+if(!keys.length&&!tokens.length)return;
 const current=()=>version===historyVersion&&ui.view==='visit';
 const restored=[];
 const history=async()=>{
@@ -1485,11 +1407,18 @@ const r=await qcall('visitReceipt',token);
 if(!current())return;
 if(!pendingVisits().some(x=>x.token===token))continue;
 if(r){storeReceipt(r,token);restored.unshift(MV[0]);}
-else missing=true;
+else{
+const item=pendingVisits().find(x=>x.token===token);
+if(item&&!item.quiet){
+missing=true;
+item.quiet=true;
+if(item.digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
+}
+}
 }catch(e){failed=true;}
 }
 if(failed)throw Error('NET');
-if(current()&&missing)toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
+if(current()&&missing&&!restored.length&&!keys.length)toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
 }finally{
 if(current()){checkingReceipt=false;paintVisitHistory();}
 }
@@ -1559,27 +1488,14 @@ bookingBusy=true;
 $('#bookingPanel').disabled=true;
 const generation=++slotVersion;
 try{
-const details={name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')};
-const token=await bookingToken(details);
-let r;
-try{r=await call('visitBook',{...details,attempt:token});}
-catch(e){
-const reason=String(e.message||e).replace(/^Error:\s*/,'');
-if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(reason))
-clearVisitAttempt(token);
-throw e;
-}
+const{r,token}=await views.booking({ui,submit:{name,mobile,val,bookingToken,clearVisitAttempt,call}});
 historyVersion++;
 storeReceipt(r,token);
 const v=r.visit;
 if(ui.view!=='visit')return;
 ui.vtime='';
 render();refreshSlots();
-if(v.status!=='booked'){
-openModal(L('Booking status','बुकिंग की स्थिति'),`<p>${esc(v.id)} · ${vchip(v.status)}</p>`);
-return;
-}
-openModal(L('Visit booked','विज़िट बुक हो गई'),`<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date,true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr?'<br><span class="muted small">'+esc(P.shop.addr)+'</span>':''}</p><p class="muted small" style="text-align:center">${L('Booking ID','बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.','इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK','ठीक है')}</button>`);
+views.booking({receipt:{v,openModal},P,L,esc,ic,vchip,fdate,hm});
 }catch(e){
 const k=fail(e);
 if(ui.view==='visit'&&generation===slotVersion&&(k==='SLOT'||k==='SLOTFULL')){

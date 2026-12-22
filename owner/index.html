@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" href="../icon-192.png">
 <meta name="robots" content="noindex">
 <title>Sugam Seva Owner</title>
-<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('../fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('../fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('../fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('../fonts/mukta-devanagari-400-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
+<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('../fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('../fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('../fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:MuktaHindi;font-weight:400;font-display:optional;src:url('../fonts/mukta-devanagari-400-hi.woff2') format('woff2');unicode-range:U+0900-097F,U+200C-200D,U+20B9,U+25CC}html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffaf4,#160a0f);--ink:light-dark(#24121a,#f7ece7);--mut:light-dark(#6c5560,#c0a9b2);--card:light-dark(#fff,#22121a);--line:light-dark(#eedcd2,#3b2430);--rani:#7a1636;--rani2:light-dark(#7a1636,#e06a8e);--gold:#ffb02e;--soft:light-dark(#fbeee6,#2b1620);--bad:#d9412a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -183,7 +183,7 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl li{display:flex;gap:12px;align-items:flex-start;position:relative;padding-bottom:18px}
 .tl li:last-child{padding-bottom:0}
 .tl li:not(:last-child)::after{content:'';position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--line)}
-.tl li.done::after{background:var(--rani2)}
+.tl li.done:not([aria-current])::after{background:var(--rani2)}
 .tl .dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none;position:relative;z-index:1}
 .tl li.done .dot{background:var(--rani2);border-color:var(--rani2);color:#fff}
 .tl li.cur .dot{border-color:var(--gold);background:var(--gold)}
@@ -626,11 +626,17 @@ pendFor=id;
 }
 }
 let pending={},pendFor='',skipPop=false;
-const ST={new:['Received','प्राप्त हुआ'],review:['Being prepared','तैयार हो रहा है'],correction:['Needs correction','सुधार चाहिए'],preview:['Ready for your review','आपकी जाँच के लिए तैयार'],signed:['Signed, payment due','साइन हो गया, भुगतान बाकी'],paid:['Payment sent','भुगतान भेजा गया'],submitted:['Submitted on portal','पोर्टल पर जमा'],done:['Completed','पूरा हुआ']};
+const ST={new:['Sent to shop','दुकान को भेजा गया'],review:['Received by shop','दुकान को मिला'],correction:['Needs correction','सुधार चाहिए'],preview:['Ready for your review','आपकी जाँच के लिए तैयार'],signed:['Signed, payment due','साइन हो गया, भुगतान बाकी'],paid:['Payment sent','भुगतान भेजा गया'],submitted:['Submitted on portal','पोर्टल पर जमा'],done:['Completed','पूरा हुआ']};
 const stl=s=>L(...(ST[s]||[s]));
-const chip=s=>`<span class="chip ${esc(s)}">${esc(stl(s))}</span>`;
-const STEPS=[['Received','प्राप्त'],['Form ready','फॉर्म तैयार'],['Signed','साइन'],['Paid','भुगतान'],['Submitted','जमा'],['Done','पूरा']];
-const stepIdx=r=>({new:0,review:0,correction:0,preview:1,signed:2,paid:r.pay&&r.pay.ok?3:2,submitted:4,done:5})[r.status];
+const statusText=r=>{
+if(r.status!=='paid')return stl(r.status);
+if(r.pay?.ok||r.paid)return L('Payment confirmed','भुगतान की पुष्टि हो गई');
+if(r.pay?.adjustment||r.pay?.unknown)return L('Payment review needed','भुगतान की जाँच बाकी है');
+return stl(r.status);
+};
+const chip=r=>`<span class="chip ${esc(r.status)}">${esc(statusText(r))}</span>`;
+const STEPS=[['Sent to shop','दुकान को भेजा'],['Received by shop','दुकान को मिला'],['Form ready','फॉर्म तैयार'],['Signed','साइन'],['Paid','भुगतान'],['Submitted','जमा'],['Done','पूरा']];
+const stepIdx=r=>({new:0,review:1,correction:1,preview:2,signed:3,paid:r.pay?.ok?4:3,submitted:5,done:6})[r.status];
 const svcById=id=>(P?P.services:[]).concat(O?O.cfg.services:[]).find(s=>s.id===id);
 const isSig=d=>/signature/i.test(d.en);
 const trDoc=l=>{if(!l||ui.lang!=='hi')return l;const list=(typeof R!=='undefined'&&R&&(R.svcDocs||(svcById(R.svc)||{}).docs))||[];const x=list.find(y=>y.en===l);return(x&&x.hi)||l;};
@@ -757,8 +763,6 @@ const SVC_IC={aadhaar:'id',pan:'card',janaadhaar:'users',college:'cap',scholarsh
 const SVC_CAT={aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'};
 const catOf=s=>s.cat||SVC_CAT[s.id]||'other';
 const icOf=s=>SVC_IC[s.id]||({id:'id',cert:'cert',edu:'cap',bill:'bolt'})[catOf(s)]||'file';
-const NEXT_C={new:['We received your documents. We will prepare your form soon.','दस्तावेज़ मिल गए। हम जल्द आपका फॉर्म तैयार करेंगे।'],review:['We are filling your form now.','हम आपका फॉर्म भर रहे हैं।'],correction:['Please fix the documents below and send them again.','नीचे दिए दस्तावेज़ ठीक करके फिर से भेजें।'],preview:['Your form is ready. Please check it and sign below.','आपका फॉर्म तैयार है। जाँचें और नीचे साइन करें।'],signed:['Thank you for signing. Please pay to continue.','साइन के लिए धन्यवाद। आगे बढ़ने के लिए भुगतान करें।'],paid:['Payment sent. The shop will confirm it and submit your form.','भुगतान भेजा गया। दुकान पुष्टि करके फॉर्म जमा करेगी।'],submitted:['Your form is submitted on the government portal.','आपका फॉर्म सरकारी पोर्टल पर जमा हो गया।'],done:['All done. Thank you!','काम पूरा हुआ। धन्यवाद!']};
-const nextTone=s=>({correction:'warn',preview:'gold',signed:'gold'})[s]||'';
 function top(){
 const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
@@ -867,10 +871,14 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
   <p></p><button ${withdrawn?'disabled':''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents','दस्तावेज़ भेजें')}</button></div></div></section>
   <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready','दस्तावेज़ तैयार')}</span><button ${withdrawn?'disabled':''} class="pri" data-act="submitReq">${L('Send','भेजें')}</button></div>`;
 }
-const STEP_S=['new','preview','signed','paid','submitted','done'];
+const STEP_S=['sent','received','preview','signed','paid','submitted','done'];
 function timeline(r){
 const k=stepIdx(r);
-return`<ol class="tl">${STEPS.map((x,i)=>{const hit=(r.log||[]).filter(l=>l.s===STEP_S[i]).pop();return`<li class="${i<k||(i===k&&i===5)?'done':i===k?'cur':''}"><span class="dot">${i<k||(i===5&&k===5)?ic('check'):''}</span><div><b>${esc(L(...x))}</b>${hit&&i<=k?`<small>${esc(fmt(hit.t))}</small>`:''}</div></li>`;}).join('')}</ol>`;
+return'<ol class="tl">'+STEPS.map((label,i)=>{
+const at=r.progress?.[STEP_S[i]]||(i===0&&r.created);
+const reached=i<=k;
+return`<li class="${reached?'done':''}"${i===k?' aria-current="step"':''}><span class="dot">${reached?ic('check'):''}</span><div><b>${esc(L(...label))}</b>${at&&reached?`<small>${esc(fmt(at))}</small>`:''}</div></li>`;
+}).join('')+'</ol>';
 }
 function vTrack(){
 if(!R)return vHome();
@@ -878,7 +886,7 @@ return`<div id="trackingPanel">${trackingBody()}</div>`;
 }
 function trackingBody(){
 return featureView("tracking",{R,RK,P,svcById,L,esc,docRows,formTable,fileTile,CONSENT_SIGN,
-ic,payCard,rupee,chip,nm,nextTone,NEXT_C,timeline,fmt,voidNote,trDoc});
+ic,payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc});
 }
 function updateTracking(){
 const panel=$('#trackingPanel');
@@ -909,7 +917,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=386edc9093c3","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=96b03cfea329","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5"};
+const featurePaths={"booking":"./src/features/booking.js?v=65a6f570aa8f","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=4ad6a8cf06b2","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=0fcf4b4303c5","approval":"./src/features/approval.js?v=3a0dc9e357cd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -980,18 +988,6 @@ return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;
-function ackHtml(r){
-const a=r.ack,toNum=ui.role==='owner'?a.mobile:((P.shop.phone||'').replace(/\D/g,'').slice(-10));
-const wa=`https://wa.me/${toNum?'91'+encodeURIComponent(toNum):''}?text=${encodeURIComponent(ackText(a))}`;
-return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
-  <div class="row sp"><div><b style="font-size:20px">${esc(a.shop)}</b><div class="muted small">${L('Customer approval of filled form','भरे हुए फॉर्म की ग्राहक स्वीकृति')}</div></div><div class="big" style="font-size:28px">${esc(a.id)}</div></div>
-  <h3 style="margin-top:14px">${esc(nm(a.svcName))}</h3><table class="kv"><tbody><tr><td>${L('Customer','ग्राहक')}</td><td><b>${esc(a.name)}</b> · ${esc(a.mobile)}</td></tr>${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}<tr><td>${L('Amount','राशि')}</td><td><b>${rupee(a.fee)}</b></td></tr>${a.preview?`<tr><td>${L('Preview file','प्रीव्यू फ़ाइल')}</td><td>${esc(a.preview)}</td></tr>`:''}</tbody></table>
-  <p class="small" style="margin-top:12px">“${esc(a.consent)}”</p>
-  ${r.sigImg?`<img class="sigimg" src="${esc(r.sigImg)}" alt="">`:''}<p class="small"><b>${esc(a.signName)}</b> · ${esc(fmt(a.at))}</p>
-  <div class="note"><span class="muted small">${L('Verification code','सत्यापन कोड')}</span><div style="font-size:24px;font-weight:800;letter-spacing:.04em">${esc(a.code)}</div><div class="small">${r.ackOk?'✓ '+L('Matches the current record. Nothing changed after signing.','मौजूदा रिकॉर्ड से मेल खाता है। साइन के बाद कुछ नहीं बदला।'):'⚠ '+L('The record changed after signing.','साइन के बाद रिकॉर्ड बदला गया।')}</div></div>
-  <p class="muted small">${L('Both customer and shop keep this copy. If anything on the form is changed later, the code will not match and the customer must sign again.','यह कॉपी ग्राहक और दुकान दोनों के पास रहती है। फॉर्म में बाद में कुछ भी बदला गया तो कोड मेल नहीं खाएगा और ग्राहक को दोबारा साइन करना होगा।')}</p>
-  <div class="row"><a class="btn pri" href="${esc(wa)}" target="_blank" rel="noopener">${ui.role==='owner'?L('Send copy on WhatsApp','WhatsApp पर कॉपी भेजें'):L('Save copy on WhatsApp','WhatsApp पर कॉपी रखें')}</a><button data-act="copyAck">${L('Copy text','टेक्स्ट कॉपी करें')}</button></div></div>`;
-}
 function vLogin(){
 const st=ui.ost||{isOwner:true,hasPin:true};
 const box=inner=>`<section class="band"><div class="wrap" style="max-width:440px"><div class="card logincard"><span class="sico lg">${ic('lock')}</span>${inner}</div></div></section>`;
@@ -1014,7 +1010,7 @@ const box=$('#gbtn');if(box){box.innerHTML='';google.accounts.id.renderButton(bo
 const onav=()=>'';
 const grp=r=>r.status==='paid'&&!r.paid?'pay':r.status==='paid'&&r.paid?'work':({new:'work',review:'work',correction:'wait',preview:'wait',signed:'wait',submitted:'sub',done:'done'})[r.status];
 const GROUPS={open:['work','pay'],work:['work'],pay:['pay'],wait:['wait'],sub:['sub'],done:['done']};
-const NEXT_O=r=>({new:['Check documents and fill the form','दस्तावेज़ जाँचें और फॉर्म भरें'],review:['Finish the form and send preview','फॉर्म पूरा करें और प्रीव्यू भेजें'],correction:['Waiting for customer to fix documents','ग्राहक के सुधार की प्रतीक्षा'],preview:['Waiting for customer to sign','ग्राहक के साइन की प्रतीक्षा'],signed:['Waiting for payment','भुगतान की प्रतीक्षा'],paid:r.paid?['Submit on the portal','पोर्टल पर जमा करें']:['Confirm payment '+rupee(r.fee),'भुगतान की पुष्टि करें '+rupee(r.fee)],submitted:['Mark completed when done','पूरा होने पर मार्क करें'],done:['Done','पूरा']})[r.status]||['',''];
+const NEXT_O=r=>({new:['Confirm document receipt','दस्तावेज़ मिलने की पुष्टि करें'],review:['Finish the form and send preview','फॉर्म पूरा करें और प्रीव्यू भेजें'],correction:['Waiting for customer to fix documents','ग्राहक के सुधार की प्रतीक्षा'],preview:['Waiting for customer to sign','ग्राहक के साइन की प्रतीक्षा'],signed:['Waiting for payment','भुगतान की प्रतीक्षा'],paid:r.paid?['Submit on the portal','पोर्टल पर जमा करें']:['Confirm payment '+rupee(r.fee),'भुगतान की पुष्टि करें '+rupee(r.fee)],submitted:['Mark completed when done','पूरा होने पर मार्क करें'],done:['Done','पूरा']})[r.status]||['',''];
 const ledger=r=>r.payments||(r.paid?[{at:r.payAt,amount:r.fee}]:[]);
 const received=r=>r.received??(r.paid?r.fee:0);
 let rowLimit=50;
@@ -1048,7 +1044,7 @@ return`<section class="band"><div class="wrap">
   <div class="row sp" style="margin-bottom:10px"><h2 style="margin:0">${esc(L(...(({inactive:['Inactive requests','निष्क्रिय आवेदन'],archived:['Archived','संग्रहित'],kept:['Kept','रखे गए'],open:['Needs your work','आपका काम बाकी'],pay:['Payments to confirm','भुगतान पुष्टि'],wait:['Waiting for customer','ग्राहक की प्रतीक्षा'],sub:['Submitted','जमा हुए'],done:['Completed','पूरे हुए'],all:['All requests','सभी आवेदन']})[ui.filter||'open'])))}</h2>
   <div class="row"><input id="oq" type="search" placeholder="${L('Search name, ID, mobile','नाम, संख्या, मोबाइल खोजें')}" value="${esc(ui.oq)}" style="width:220px"><button class="sm ${ui.filter==='all'?'pri':''}" data-act="filter" data-arg="all">${L('All','सभी')}</button></div></div>
   ${list.length>rowLimit?`<p>${rowLimit} / ${list.length}</p>`:''}
-  ${list.length?`<div class="rlist">${list.slice(0,rowLimit).map(r=>{const g=grp(r);return`<button class="rcard ${g==='work'||g==='pay'?'todo':''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({id:r.svc}))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${reviewing?idle(r)+L(' days inactive',' दिन से निष्क्रिय'):esc(fmt(r.created))}</small></span><span class="rr">${chip(r.status)}<span class="next">${r.cleanup?L('Cleanup pending','हटाना बाकी है'):esc(L(...NEXT_O(r)))} ›</span></span></button>`;}).join('')}</div>`:`<div class="card empty">${ic('check')}<p>${L('Nothing here right now.','अभी यहाँ कुछ नहीं है।')}</p></div>`}
+  ${list.length?`<div class="rlist">${list.slice(0,rowLimit).map(r=>{const g=grp(r);return`<button class="rcard ${g==='work'||g==='pay'?'todo':''}" data-act="oreq" data-arg="${esc(r.id)}"><span class="sico">${ic(icOf({id:r.svc}))}</span><span class="rl"><b>${esc(r.name)} <span class="muted small">${esc(r.id)}</span></b><small class="muted">${esc(nm(r.svcName))} · ${reviewing?idle(r)+L(' days inactive',' दिन से निष्क्रिय'):esc(fmt(r.created))}</small></span><span class="rr">${chip(r)}<span class="next">${r.cleanup?L('Cleanup pending','हटाना बाकी है'):esc(L(...NEXT_O(r)))} ›</span></span></button>`;}).join('')}</div>`:`<div class="card empty">${ic('check')}<p>${L('Nothing here right now.','अभी यहाँ कुछ नहीं है।')}</p></div>`}
   ${list.length>rowLimit?`<button data-act="moreRows">${L('Show more','और देखें')}</button>`:''}
   </div></section>`;
 }
@@ -1058,25 +1054,25 @@ const review=missing?`<div class="note">
     <p>${L('Drive could not find a signature. Check the original file and Drive Trash. If access was lost, restore access and retry.','ड्राइव पर हस्ताक्षर नहीं मिला। मूल फ़ाइल और ट्रैश जाँचें। अनुमति की समस्या हो तो अनुमति बहाल कर फिर प्रयास करें।')}</p>
     <a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/${encodeURIComponent(missing)}/view">${L('Check signature in Drive','ड्राइव पर हस्ताक्षर जाँचें')}</a>
     <p class="small" style="overflow-wrap:anywhere">${esc(missing)}</p>
-    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Continue cleanup if it is still missing.','मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। न मिलने पर भी आवेदन हटाएँ।')}</span></label>
+    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Continue cleanup if it is still missing.','मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। दोबारा जाँचने पर भी हस्ताक्षर न मिले तो सफ़ाई जारी रखें।')}</span></label>
   </div>`:'';
 if(OR&&OR.cleanup)return`<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${review}${OR.cleanup==='delete'?`<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>`:`<p>${L('Keep the completed request and remove its documents.','पूरा आवेदन रखें और उसके दस्तावेज़ हटाएँ।')}</p><button data-act="retryPurge">${L('Retry 30-day cleanup','30 दिन की सफ़ाई फिर करें')}</button>`}</div></section>`;
 const r=OR;if(!r)return vReqs();
 const knownBytes=r.docs.reduce((n,d)=>n+(d.bytes||0),0);
 const fileSize=knownBytes?(knownBytes/1e6).toFixed(2)+' MB'+(r.docs.some(d=>!d.bytes)?'+':''):L('Size unknown','आकार अज्ञात');
 const s=svcById(r.svc)||{fields:[]};
-const wa=`https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${ST[r.status][0]}. ${L('Request ID','आवेदन संख्या')} ${r.id}${r.key?', '+L('code','कोड')+' '+r.key:''}${r.status==='done'&&P.shop.review?'. '+L('If you are happy with our service, please rate us on Google: ','हमारी सेवा पसंद आई हो तो Google पर रेटिंग दें: ')+P.shop.review:''}`)}`;
+const wa=`https://wa.me/91${encodeURIComponent(r.mobile)}?text=${encodeURIComponent(`${P.shop.name}: ${r.id} (${r.svcName.en}) - ${statusText(r)}. ${L('Request ID','आवेदन संख्या')} ${r.id}${r.key?', '+L('code','कोड')+' '+r.key:''}${r.status==='done'&&P.shop.review?'. '+L('If you are happy with our service, please rate us on Google: ','हमारी सेवा पसंद आई हो तो Google पर रेटिंग दें: ')+P.shop.review:''}`)}`;
 const editable=['new','review','correction','preview'].includes(r.status);
 const fields=[...new Set([...s.fields,...Object.keys(r.form||{})])];
 let act='';
 if(editable){
-act=`<div class="card actcard"><h3>${r.status==='preview'?L('Preview sent. Edit if needed','प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें'):L('Fill the form and send preview','फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then send the customer a screenshot or PDF of it to check and sign. Typing the details below is optional.','eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर उसका स्क्रीनशॉट या PDF ग्राहक को जाँचने और साइन करने के लिए भेजें। नीचे जानकारी लिखना वैकल्पिक है।')}</p>
+act=`<div class="card actcard">${r.status==='new'?`<p>${L('The customer is waiting for confirmation.','ग्राहक पुष्टि का इंतज़ार कर रहा है।')}</p><button class="pri wide" data-act="oact" data-arg="receive">${L('Mark documents received','दस्तावेज़ मिलने की पुष्टि करें')}</button><hr>`:''}<h3>${r.status==='preview'?L('Preview sent. Edit if needed','प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें'):L('Fill the form and send preview','फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then send the customer a screenshot or PDF of it to check and sign. Typing the details below is optional.','eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर उसका स्क्रीनशॉट या PDF ग्राहक को जाँचने और साइन करने के लिए भेजें। नीचे जानकारी लिखना वैकल्पिक है।')}</p>
     ${fields.length?`<details class="ofields"${Object.values(r.form||{}).some(v=>String(v||'').trim())?' open':''}><summary>${L('Form details for the customer to check','ग्राहक के जाँचने के लिए फॉर्म की जानकारी')} <span class="muted small">(${L('optional','वैकल्पिक')})</span></summary>${fields.map((f,i)=>`<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form||{})[f]||'')}">`).join('')}</details>`:''}
     ${r.status==='preview'?`<p class="note">${L('Saving a draft or changing the file pauses signing until you send the preview again.','ड्राफ्ट सहेजने या फ़ाइल बदलने पर फिर से प्रीव्यू भेजना होगा।')}</p>`:''}
     <label for="ffee">${L('Total to collect (₹)','कुल राशि (₹)')}</label><input id="ffee" inputmode="decimal" value="${esc(r.fee)}">
     <label>${L('Form screenshot or PDF (optional)','फॉर्म का स्क्रीनशॉट या PDF (वैकल्पिक)')}</label><div class="row"><label class="btn sm">${ic('upload')}${r.preview?L('Change file','फ़ाइल बदलें'):L('Choose file','फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview?`<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>`:''}</div>
     <label for="fmsg">${L('Message to customer (optional)','ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg" rows="2">${esc(r.status==='correction'&&!r.draftSaved?'':r.msg)}</textarea>
-    <p></p><button class="pri big" data-act="oact" data-arg="preview" style="width:100%">${r.status==='preview'?L('Update preview','प्रीव्यू अपडेट करें'):L('Send preview to customer','ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft','ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${L('Ask for correction','सुधार माँगें')}</button></div></div>`;
+    <p></p><button class="pri big" data-act="oact" data-arg="preview" style="width:100%">${r.status==='new'?L('Confirm receipt and send preview','प्राप्ति की पुष्टि करें और प्रीव्यू भेजें'):r.status==='preview'?L('Update preview','प्रीव्यू अपडेट करें'):L('Send preview to customer','ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft','ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${r.status==='new'?L('Confirm receipt and ask for correction','प्राप्ति की पुष्टि करें और सुधार माँगें'):L('Ask for correction','सुधार माँगें')}</button></div></div>`;
 }
 if(r.status==='signed'||r.status==='paid'){
 const ok=r.pay&&r.pay.ok,delta=r.fee-(r.pay?.received||0);
@@ -1091,7 +1087,7 @@ act=`<div class="card actcard"><h3>${r.status==='done'?L('Completed','पूर�
 }
 const waBtn=`<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp ${L('customer','ग्राहक')}</a>`;
 return`<section class="band"><div class="wrap"><button class="sm" data-act="ov" data-arg="reqs">← ${L('All requests','सभी आवेदन')}</button>
-  <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({id:r.svc}))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r.status)}</div>
+  <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({id:r.svc}))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r)}</div>
   <div class="nextbox ${grp(r)==='work'||grp(r)==='pay'?'gold':''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next','अगला काम'))}: ${esc(L(...NEXT_O({status:r.status,paid:r.pay&&r.pay.ok,fee:r.fee})))}</div></div>
   <div class="odet"><div class="omainc">
   <div class="card"><h3>${L('Customer','ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name','नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile','मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key?`<tr><td>${L('Customer code','ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>`:''}${r.note?`<tr><td>${L('Customer note','ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>`:''}${r.status==='correction'?`<tr><td>${L('Asked to fix','सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>`:''}${r.consent?`<tr><td>${L('Upload consent','अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>`:''}</tbody></table><p></p>${waBtn}</div>
@@ -1105,7 +1101,7 @@ return`<section class="band"><div class="wrap"><button class="sm" data-act="ov" 
     <p class="muted small">${L('Keeping or archiving removes this request from inactive review only. It stays in its normal work list. New activity resets this choice.','रखा या संग्रहित आवेदन केवल निष्क्रिय सूची से हटेगा। काम की सूची नहीं बदलेगी। नई गतिविधि पर यह विकल्प हट जाएगा।')}</p>
     <div class="row">${r.keep||r.archived?`<button data-act="reviewChoice" data-arg="restore">${L('Restore to review','समीक्षा में लौटाएँ')}</button>`:`<button data-act="reviewChoice" data-arg="keep">${L('Keep','रखें')}</button><button data-act="reviewChoice" data-arg="archive">${L('Archive','संग्रहित करें')}</button>`}</div>
   </div>`:''}
-  <div class="card"><h3>${L('History','इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log','पूरा लॉग')}</summary><ul class="log">${(r.log||[]).map(l=>`<li>${esc(fmt(l.t))}: ${l.by==='auto-delete'?L('Documents auto-deleted','दस्तावेज़ अपने आप हटे'):esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents','आवेदन और दस्तावेज़ हटाएँ')}</button></div>
+  <div class="card"><h3>${L('History','इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log','पूरा लॉग')}</summary><ul class="log">${(r.log||[]).map(l=>`<li>${esc(fmt(l.t))}: ${l.by==='auto-delete'?L('Documents auto-deleted','दस्तावेज़ अपने आप हटे'):l.receipt?L('Documents received','दस्तावेज़ मिले'):l.s==='review'?L('Under review','जाँच जारी है'):l.s==='paid'&&l.by==='owner'?L('Payment verified','भुगतान की जाँच हुई'):esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents','आवेदन और दस्तावेज़ हटाएँ')}</button></div>
   </div><div class="oaside">${act||`<div class="card actcard"><h3>${L('Waiting for customer','ग्राहक की प्रतीक्षा')}</h3><p class="muted">${L('Send them a WhatsApp reminder.','उन्हें WhatsApp पर याद दिलाएँ।')}</p>${waBtn}</div>`}</div></div>
   </div></section>`;
 }
@@ -1156,6 +1152,7 @@ return`<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h
   <label for="grev">${L('Your Google review link','आपका Google रिव्यू लिंक')}</label><input id="grev" value="${esc(sh.review||'')}" placeholder="https://g.page/r/..." inputmode="url" autocomplete="off">
   <p class="muted small">${L('To get it: open your shop on Google Maps or your Google Business Profile, choose "Ask for reviews" or "Share review form", and copy the link. Leave empty to hide the button.','लिंक पाने के लिए: Google Maps या Google Business Profile में अपनी दुकान खोलें, "Ask for reviews" या "Share review form" चुनें और लिंक कॉपी करें। खाली छोड़ें तो बटन नहीं दिखेगा।')}</p>`)}
   </div>
+  ${sec('track',L('Website speed','वेबसाइट की गति'),L('Anonymous homepage samples from the last seven reporting days, including slow visits.','पिछले सात दिनों के गुमनाम होमपेज आँकड़े और धीमी विज़िट।'),`<button data-act="speedReport">${L('View last 7 days','पिछले 7 दिन देखें')}</button>`)}
   ${sec('list',L('Owner activity','संचालक गतिविधि'),L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.','हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।'),(O.log||[]).length?`<ul class="log">${O.log.slice(0,20).map(l=>`<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>`:`<p class="muted">${L('Nothing yet.','अभी कुछ नहीं।')}</p>`)}
   <div class="savebar"><button class="pri big" data-act="saveSet">${L('Save settings','सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out','लॉग आउट')}</button>${DEMO?`<button class="bad" data-act="reset">${L('Reset demo data','डेमो डेटा रीसेट करें')}</button>`:''}</div></div></section>`;
 }
@@ -1356,7 +1353,7 @@ function savedVisitAttempt(){
 try{
 const item=JSON.parse(sessionStorage.getItem(visitRetryKey));
 const valid=x=>/^[a-f0-9]{32}$/.test(x?.token)&&/^[a-f0-9]{64}$/.test(x?.digest);
-if(valid(item))return{token:item.token,digest:item.digest,
+if(valid(item))return{token:item.token,digest:item.digest,quiet:item.quiet===true,
 older:Array.isArray(item.older)?item.older.filter(valid):[]};
 }catch(e){}
 return null;
@@ -1373,7 +1370,7 @@ const attempts=pendingVisits();
 const prior=attempts.find(x=>digest?x.digest===digest:x.text===text);
 if(prior)return prior.token;
 const token=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
-const older=attempts.map(({token,digest,text})=>({token,digest,text}));
+const older=attempts.map(({token,digest,text,quiet})=>({token,digest,text,quiet}));
 visitAttempt=digest?{digest,token,older}:{text,token,older};
 if(digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
 return token;
@@ -1628,7 +1625,15 @@ const tip=`<p class="note small">${L('Check that all text, photo and numbers are
 if(/^data:image\//.test(f.data))return openModal(title,`${tip}<img src="${esc(f.data)}" alt="">`);
 showFile(f,title);$('#mb').insertAdjacentHTML('afterbegin',tip);},
 saveDsig:a=>{if(!mPad||!mPad.has())return toast(L('Please sign first','पहले साइन करें'));selectDoc(a,{name:'signature-on-screen.jpg',type:'image/jpeg',data:mPad.jpg()});mPad=null;A.closeModal();renderKeep();},
-viewAck:()=>{const r=ui.role==='owner'?OR:R;if(r&&r.ack)openModal(L('Approval copy','स्वीकृति की कॉपी'),ackHtml(r));},
+viewAck:async()=>{
+const current=()=>ui.role==='owner'?OR:R;
+const r=current(),view=ui.view;
+if(!r?.ack)return;
+try{
+const html=await featureTask('approval',{r,P,ui,L,esc,ackText,nm,rupee,fmt});
+if(r===current()&&view===ui.view)openModal(L('Approval copy','स्वीकृति की कॉपी'),html);
+}catch(e){fail(e);}
+},
 copyAck:async()=>{const r=ui.role==='owner'?OR:R;try{await navigator.clipboard.writeText(ackText(r.ack));toast(L('Copied','कॉपी हो गया'));}catch(e){toast(L('Copy not allowed here','यहाँ कॉपी नहीं हो सका'));}},
 closeModal:()=>{const was=$('#modal').classList.contains('on');$('#modal').classList.remove('on');mPad=null;if(was&&HIST&&history.state&&history.state.m){skipPop=true;history.back();}},
 login:async()=>{const p=val('pin');if(!p)return;try{ui.pin=await call('ownerLogin',p);seen=Date.now();await loadOwner();go('reqs');rememberPhone();}catch(e){fail(e);}},
@@ -1644,6 +1649,28 @@ if(API)GID='';
 clearDocs();ui.pin='';saveOwn();O=null;OR=null;OC=null;ui.editUp=null;
 if(API&&BRAND.gcid&&!DEV)ui.ost={isOwner:false,hasPin:true};
 go('reqs');
+},
+speedReport:async(a,button)=>{
+const token=ui.pin;
+button.disabled=true;
+try{
+const days=await call('ownerSpeed',token);
+if(ui.pin!==token||ui.view!=='settings')return;
+const cards=days.map(day=>{
+const group=(i,label)=>{
+const bins=day.bins.slice(i*6,i*6+6);
+const total=bins.reduce((n,x)=>n+x,0);
+return total?`<tr><td>${label}</td><td>${total}</td><td>${bins[4]+bins[5]}</td><td>${bins[5]}</td></tr>`:'';
+};
+return`<h3>${esc(new Date(day.day*86400000).toISOString().slice(0,10))} IST</h3>
+          <table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
+          ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>
+          <p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>
+          ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
+}).join('<hr>');
+openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Grouped by day reported. Cached means the catalogue was reused. Samples arrive on a later catalogue check.','रिपोर्ट के दिन के अनुसार। कैश का मतलब सहेजी गई सेवा सूची का उपयोग है। आँकड़े अगली जाँच में आते हैं।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+}catch(e){if(ui.pin===token)ownerErr(e);}
+finally{button.disabled=false;}
 },
 reload:async()=>{try{await loadOwner();render();}catch(e){ownerErr(e);}},
 ov:async a=>{
@@ -1698,6 +1725,10 @@ if(a==='reopen'){p.why=val('rreason');if(!p.why)return toast(L('Write a reason',
 const before=draftInputs();
 const updated=await writeRequest(a,p,b);
 if(!updated)return;
+if(a==='receive'){
+renderRequestUpdate();
+return toast(L('Receipt confirmed.','प्राप्ति की पुष्टि हो गई।'));
+}
 if(['draft','preview','fix'].includes(a)){
 const newer=draftInputs().filter(([key,value])=>!before.some(([k,v])=>key===k&&v===value));
 dropDraft(updated.id);
@@ -2091,7 +2122,12 @@ else sessionStorage.removeItem(visitRetryKey);
 }
 function storeReceipt(r,token){
 const saved=saveVisitKeys([{id:r.id,key:r.key},...myVisitKeys().filter(x=>x.id!==r.id)]);
-if(saved)clearVisitAttempt(token);
+if(saved){
+if(r.visit.status==='booked'){
+for(const item of pendingVisits())if(item.token!==token)item.quiet=true;
+}
+clearVisitAttempt(token);
+}
 MV=[{...r.visit,key:r.key},...MV.filter(x=>x.id!==r.id)];
 }
 async function loadMyVisits(){
@@ -2099,8 +2135,8 @@ const version=++historyVersion;
 const keys=myVisitKeys().slice(0,6);
 if(!visitAttempt)visitAttempt=savedVisitAttempt();
 const tokens=bookingBusy?[]:pendingVisits().map(x=>x.token);
-checkingReceipt=!!tokens.length;
-if(!keys.length&&!checkingReceipt)return;
+checkingReceipt=!bookingBusy&&pendingVisits().some(item=>!item.quiet);
+if(!keys.length&&!tokens.length)return;
 const current=()=>version===historyVersion&&ui.view==='visit';
 const restored=[];
 const history=async()=>{
@@ -2121,11 +2157,18 @@ const r=await qcall('visitReceipt',token);
 if(!current())return;
 if(!pendingVisits().some(x=>x.token===token))continue;
 if(r){storeReceipt(r,token);restored.unshift(MV[0]);}
-else missing=true;
+else{
+const item=pendingVisits().find(x=>x.token===token);
+if(item&&!item.quiet){
+missing=true;
+item.quiet=true;
+if(item.digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
+}
+}
 }catch(e){failed=true;}
 }
 if(failed)throw Error('NET');
-if(current()&&missing)toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
+if(current()&&missing&&!restored.length&&!keys.length)toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
 }finally{
 if(current()){checkingReceipt=false;paintVisitHistory();}
 }
@@ -2252,7 +2295,7 @@ const sumOf=(from,to)=>{const l=(O.list||[]).filter(r=>r.created>=from&&r.create
 return{n:l.length,done:l.filter(r=>r.status==='done').length,paidN:paid.filter(e=>e.amount>=0).length,money:paid.reduce((a,e)=>a+e.amount,0),due:l.filter(r=>r.status!=='done').reduce((a,r)=>a+Math.max(0,r.fee-received(r)),0)};};
 const monthStart=(y,m)=>new Date(y,m,1).getTime();
 const csvCell=v=>{v=v==null?'':String(v);if(/^[=+\-@]/.test(v))v="'"+v;return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
-const STN={new:'New',review:'Being checked',correction:'Correction asked',preview:'Preview sent',signed:'Signed, waiting for payment',paid:'Payment sent',submitted:'Submitted',done:'Completed'};
+const STN={new:'Sent to shop',review:'Received by shop',correction:'Correction asked',preview:'Preview sent',signed:'Signed, waiting for payment',paid:'Payment sent',submitted:'Submitted',done:'Completed'};
 Object.assign(A,{
 summary:()=>{
 const now=new Date(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),m0=monthStart(now.getFullYear(),now.getMonth()),m1=monthStart(now.getFullYear(),now.getMonth()+1),p0=monthStart(now.getFullYear(),now.getMonth()-1);
@@ -2268,7 +2311,7 @@ sumXls:a=>{
 const[from,to]=a.split('|').map(Number),l=(O.list||[]).filter(r=>r.created>=from&&r.created<to).sort((x,y)=>x.created-y.created);
 const head=['Request ID','Date','Name','Mobile','Service','Status','Fee (Rs)','Paid','Paid on','Net received (Rs)'];
 const dt=t=>t?new Date(t).toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
-const rows=l.map(r=>[r.id,dt(r.created),r.name,r.mobile,(r.svcName&&(r.svcName.en||r.svcName.hi))||r.svc,STN[r.status]||r.status,Number(r.fee)||0,r.paid?'Yes':'No',received(r)?dt(r.payAt):'',received(r)]);
+const rows=l.map(r=>[r.id,dt(r.created),r.name,r.mobile,(r.svcName&&(r.svcName.en||r.svcName.hi))||r.svc,r.status==='paid'&&r.paid?'Payment confirmed':STN[r.status]||r.status,Number(r.fee)||0,r.paid?'Yes':'No',received(r)?dt(r.payAt):'',received(r)]);
 const tot=l.reduce((x,r)=>x+received(r),0);
 rows.push([],['Total collected','','','','','','','','',tot]);
 const csv='\ufeff'+[head].concat(rows).map(x=>x.map(csvCell).join(',')).join('\r\n');
@@ -2292,27 +2335,14 @@ bookingBusy=true;
 $('#bookingPanel').disabled=true;
 const generation=++slotVersion;
 try{
-const details={name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')};
-const token=await bookingToken(details);
-let r;
-try{r=await call('visitBook',{...details,attempt:token});}
-catch(e){
-const reason=String(e.message||e).replace(/^Error:\s*/,'');
-if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(reason))
-clearVisitAttempt(token);
-throw e;
-}
+const{r,token}=await views.booking({ui,submit:{name,mobile,val,bookingToken,clearVisitAttempt,call}});
 historyVersion++;
 storeReceipt(r,token);
 const v=r.visit;
 if(ui.view!=='visit')return;
 ui.vtime='';
 render();refreshSlots();
-if(v.status!=='booked'){
-openModal(L('Booking status','बुकिंग की स्थिति'),`<p>${esc(v.id)} · ${vchip(v.status)}</p>`);
-return;
-}
-openModal(L('Visit booked','विज़िट बुक हो गई'),`<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date,true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr?'<br><span class="muted small">'+esc(P.shop.addr)+'</span>':''}</p><p class="muted small" style="text-align:center">${L('Booking ID','बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.','इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK','ठीक है')}</button>`);
+views.booking({receipt:{v,openModal},P,L,esc,ic,vchip,fdate,hm});
 }catch(e){
 const k=fail(e);
 if(ui.view==='visit'&&generation===slotVersion&&(k==='SLOT'||k==='SLOTFULL')){

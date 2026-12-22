@@ -94,7 +94,7 @@ function doGet() {
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
-  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
+  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
@@ -273,6 +273,7 @@ function gdb_(catalogueRevision) {
       .filter(([key]) => key.startsWith('pendingApproval:'))
       .map(([key, id]) => ({ id, file: key.slice('pendingApproval:'.length) })),
     clearApproval: file => props.deleteProperty('pendingApproval:' + file),
+    speedReport: () => speedDays_(props, Date.now()),
     push: pushDb_(),   // phone alerts (see below)
     setCfg: c => { cfgWrite(c); changed.add('publicRev'); },
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
@@ -363,8 +364,8 @@ function gdb_(catalogueRevision) {
     del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); changed.add('rqv'); },
     // owner list summary (see listSum in Core.gs): valid only while no request changed since it was made
     sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
-    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum3'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
-    sumPut: (v, l) => { try { cache.put('lsum3', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum3'); } catch (e2) {} } },
+    sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum4'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
+    sumPut: (v, l) => { try { cache.put('lsum4', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum4'); } catch (e2) {} } },
     nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {
@@ -638,7 +639,38 @@ function logWebTiming_(sample) {
   }
   if (Array.isArray(sample.paintBins) && sample.paintBins.length === 24 &&
       sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
-  if ('ttfb' in timing) console.log('public page timing ms', JSON.stringify(timing));
+  if ('ttfb' in timing) {
+    console.log('public page timing ms', JSON.stringify(timing));
+    // Diagnostics are best effort. Avoid waiting for a lock or interrupting catalogue delivery.
+    if (timing.paintBins || timing.catalogueCount) try { recordSpeed_(timing); } catch (ignored) {}
+  }
+}
+function speedDays_(props, now) {
+  const today = Math.floor((now + 19800000) / 86400000);
+  const rows = JSON.parse(props.getProperty('speedWeek1') || '[]');
+  return rows.filter(row => row.day <= today && row.day > today - 7);
+}
+function recordSpeed_(sample) {
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(1)) return;
+  try {
+    const now = Date.now(), day = Math.floor((now + 19800000) / 86400000);
+    const props = PropertiesService.getScriptProperties(), rows = speedDays_(props, now);
+    let row = rows.find(item => item.day === day);
+    if (!row) {
+      row = { day, bins: Array(24).fill(0), calls: 0, failures: 0, total: 0, max: 0, ttfb: 0 };
+      rows.unshift(row);
+    }
+    if (sample.paintBins) sample.paintBins.forEach((n,i) => { row.bins[i] += n; });
+    if (sample.catalogueCount && Number.isFinite(sample.catalogue)) {
+      row.calls += sample.catalogueCount;
+      row.total += sample.catalogueCount * sample.catalogue;
+      row.failures += Math.min(sample.catalogueCount, sample.catalogueFailures || 0);
+      row.max = Math.max(row.max, sample.catalogueMax || sample.catalogue);
+    }
+    row.ttfb = Math.max(row.ttfb, sample.ttfbMax || sample.ttfb);
+    props.setProperty('speedWeek1', JSON.stringify(rows));
+  } finally { lock.releaseLock(); }
 }
 function getPublic() { return publicCatalogue_(); }
 function createRequest(p) { return run_('createRequest', [p]); }
@@ -655,6 +687,7 @@ function ownerLogout(t) { return run_('ownerLogout', [t]); }
 function ownerDevice(t, op) { return run_('ownerDevice', [t, op]); }
 function ownerDevLogin() { return run_('ownerDevLogin', []); }
 function ownerPing(t) { return run_('ownerPing', [t]); }
+function ownerSpeed(t) { return run_('ownerSpeed', [t]); }
 function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(t) { return run_('ownerList', [t]); }
 function ownerBoot(t) { return run_('ownerBoot', [t]); }

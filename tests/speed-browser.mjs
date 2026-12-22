@@ -8,6 +8,7 @@ const host = 'https://portal.test';
 const catalogue = JSON.parse(readFileSync('src/pub-snapshot.json', 'utf8'));
 catalogue.shop.visits.on = true;
 const requests = [], errors = [], reports = [];
+let replacement, lostToken, delayedReceipt;
 let failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
 let rejected = '', receiptLookups = 0, historyCalls = 0, bookGate, slotFailure = false, bookingPosts = 0;
@@ -25,7 +26,7 @@ async function tab(locale = 'en-US') {
       if (failQR && path.endsWith('/qrcode.min.js')) { failQR = false; return route.abort(); }
       if (path === '/src/features/chat.js' && failChat) { failChat = false; return route.abort(); }
       if (/^\/(?:owner\/)?$/.test(path)) return route.fulfill({ path: '.' + path + 'index.html', contentType: 'text/html; charset=utf-8' });
-      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history)|vendor\/qrcode.min)\.js$/.test(path))
+      if (/^\/src\/(features\/(chat|payment|booking|tracking|files|history|approval)|vendor\/qrcode.min)\.js$/.test(path))
         return route.fulfill({ path: '.' + path, contentType: 'text/javascript' });
       if (/^\/fonts\/mukta-[\w-]+\.woff2$/.test(path)) return route.fulfill({ path: '.' + path, contentType: 'font/woff2' });
       return route.abort();
@@ -54,6 +55,8 @@ async function tab(locale = 'en-US') {
     }
     if (fn === 'visitReceipt') {
       receiptLookups++;
+      if (lostToken && a[0]===lostToken)
+        return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:delayedReceipt||null}});
       if (rejected) return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:null}});
       assert.equal(a[0],storedBooking.visit.attempt);
       reply.visitReceipt = storedBooking;
@@ -61,6 +64,12 @@ async function tab(locale = 'en-US') {
     if (fn === 'visitBook') {
       bookingPosts++;
       if (bookGate) await bookGate;
+      if (replacement) {
+        if (!lostToken) { lostToken=a[0].attempt; return route.abort(); }
+        assert.notEqual(a[0].attempt,lostToken);
+        storedBooking={id:'V-2',key:'sample2',visit:{...a[0],id:'V-2',status:'booked'}};
+        return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:storedBooking}});
+      }
       if (rejected) return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:rejected}});
       bookingCalls++;
       if (!storedBooking) {
@@ -72,6 +81,11 @@ async function tab(locale = 'en-US') {
     }
     if (fn === 'getRequest') {
       reply.getRequest.id = a[0];
+      if (a[0]==='MC-1010') Object.assign(reply.getRequest,{status:'submitted',sign:{name:'Test',at:1},ackOk:true,
+        ack:{shop:'Sample shop',id:a[0],svcName:{en:'PAN'},name:'Test',mobile:'9000000001',form:{Name:'Test'},fee:100,signName:'Test',at:1,code:'SAMPLE-CODE'}});
+      if (a[0]==='MC-1006') Object.assign(reply.getRequest,{status:'new'});
+      if (a[0]==='MC-1007') Object.assign(reply.getRequest,{status:'review',progress:{sent:1,received:2}});
+      if (a[0]==='MC-1008'||a[0]==='MC-1009') Object.assign(reply.getRequest,{status:'paid',pay:{ok:a[0]==='MC-1009',utr:'123456789012'}});
       if (a[0]==='MC-1004' || a[0]==='MC-1005')
         Object.assign(reply.getRequest,{status:'preview',fee:a[0]==='MC-1004'?1847:0,form:{Name:'Test'}});
       if (a[0] === 'MC-1003') Object.assign(reply.getRequest,{status:'correction',svcDocs:[{en:'ID'},{en:'Passport photo'}]});
@@ -81,6 +95,7 @@ async function tab(locale = 'en-US') {
       reply[fn] = {...reply.getRequest,id:a[0],status:fn==='custPaid'?'paid':'new',pay:{utr:a[3]}};
     }
     if (fn === 'visitSlots') {
+      if (replacement) reply.visitSlots.days[0].slots.push({t:'13:00',free:1});
       if (slotFailure) return route.abort();
       if (slotsGate) await slotsGate;
       if (bookingMode === 'full') reply.visitSlots.days[0].slots[0].free = 0;
@@ -210,6 +225,23 @@ try {
     await test.click('[data-act="track"]');
     await test.waitForURL('**/#req=MC-'+id);
   };
+  for(const [id,count,caption] of [['1006',1,'Sent to shop'],['1007',2,'Received by shop'],['1008',4,'Payment sent'],['1009',5,'Payment confirmed']]){
+    await track(id);await test.waitForSelector('.tl');
+    assert.equal(await test.locator('.tl li.done').count(),count);
+    assert.equal(await test.locator('#app .chip').first().innerText(),caption);
+    if(id==='1009')assert.doesNotMatch(await test.innerText('#app'),/shop will check|submitting your form now/i);
+    await test.locator('#app [data-act=home]').first().click();
+  }
+  await track('1010');
+  await test.waitForSelector('[data-act=viewAck]');
+  assert.ok(!requests.some(p=>p.endsWith('/approval.js')));
+  await test.click('[data-act=viewAck]');
+  await test.waitForSelector('#modal.on');
+  assert.match(await test.innerText('#modal'),/SAMPLE-CODE/);
+  assert.ok(requests.some(p=>p.endsWith('/approval.js')));
+  await test.locator('#modal [data-act=closeModal]').first().click();
+  await test.locator('#app [data-act=home]').first().click();
+  console.log('PASS receipt and payment only show confirmed progress after owner action');
   for (const [id,fee] of [['1004','₹1,847'],['1005','₹0']]) {
     await track(id);
     await test.waitForSelector('#sig');
@@ -417,6 +449,26 @@ try {
   await overlap.waitForSelector('.vrow');
   assert.equal(await attempt(),undefined);
   console.log('PASS form lock, failed slot refresh, original receipt after second rejection and local timings');
+  replacement=true;
+  const swapped=await tab();
+  await book(swapped);
+  await swapped.locator('[data-act=vtime]').last().click();
+  await swapped.click('[data-act=visitBook]');
+  await swapped.waitForSelector('#modal.on');
+  for(let round=0;round<2;round++){
+    const lookups=receiptLookups;
+    await swapped.reload();
+    await swapped.waitForSelector('.vrow');
+    await swapped.waitForFunction(()=>performance.getEntriesByName('portal:visitReceipt:ok').length);
+    assert.equal(receiptLookups,lookups+1);
+    assert.doesNotMatch(await swapped.innerText('#toast'),/No receipt found/);
+    assert.match(await swapped.innerText('.vrow'),/V-2/);
+  }
+  delayedReceipt={id:'V-1',key:'late',visit:{...storedBooking.visit,id:'V-1',time:'12:00'}};
+  await swapped.reload();
+  await swapped.waitForFunction(()=>document.querySelectorAll('.vrow').length===2);
+  assert.equal(await swapped.evaluate(()=>sessionStorage.getItem('ss-visit-attempt')),null);
+  console.log('PASS replacement booking suppresses stale warning twice and recovers a late first receipt');
   assert.deepEqual(errors,[]);
   console.log('PASS invalid cache recovery, privacy opt-out and no page errors');
 } finally { await browser.close(); }

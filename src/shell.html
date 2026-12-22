@@ -183,7 +183,7 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .tl li{display:flex;gap:12px;align-items:flex-start;position:relative;padding-bottom:18px}
 .tl li:last-child{padding-bottom:0}
 .tl li:not(:last-child)::after{content:'';position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--line)}
-.tl li.done::after{background:var(--rani2)}
+.tl li.done:not([aria-current])::after{background:var(--rani2)}
 .tl .dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none;position:relative;z-index:1}
 .tl li.done .dot{background:var(--rani2);border-color:var(--rani2);color:#fff}
 .tl li.cur .dot{border-color:var(--gold);background:var(--gold)}

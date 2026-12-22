@@ -158,9 +158,34 @@ function makeCore(db) {
     'नमस्ते! संदेश के लिए धन्यवाद। जल्दी ही जवाब दिया जाएगा।',
     'कृपया इस वेबसाइट पर अपनी सेवा चुनें और दस्तावेज़ अपलोड करें। फॉर्म तैयार करके आपको जाँचने और साइन करने के लिए भेजा जाएगा।'];
   const quickOf = c => Array.isArray(c.quick) ? c.quick : QUICK0;
+  // Earlier builds changed "new" to "review" just for saving a private draft.
+  // Treat those drafts as pending without rewriting the stored history.
+  const visibleStatus = r => {
+    if (r.status !== 'review' || r.receivedAt || !r.draft) return r.status;
+    for (let i = (r.log || []).length - 1; i >= 0; i--) {
+      const event = r.log[i];
+      if (event.s === 'new') return 'new';
+      if (event.receipt || event.s === 'preview' || event.s === 'correction') return 'review';
+    }
+    return r.status;
+  };
+  // Only expose milestone times, never the owner's private log or payment notes.
+  const progressTimes = r => {
+    const dates = { sent: r.created };
+    for (const event of r.log || []) {
+      if (event.by === 'auto-delete') continue;
+      if (event.s === 'new') dates.sent = event.t;
+      // A payment rejection also moves back to signed, without a new signature.
+      if (event.s === 'signed' && event.by !== 'customer') continue;
+      if (['preview','signed','submitted','done'].includes(event.s)) dates[event.s] = event.t;
+      if (event.s === 'paid' && event.by === 'owner') dates.paid = event.t;
+    }
+    if (r.receivedAt) dates.received = r.receivedAt;
+    return dates;
+  };
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: r.status, created: r.created, fee: r.fee,
-    form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
+    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
+    progress: progressTimes(r), form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
@@ -279,7 +304,7 @@ function makeCore(db) {
     if (db.sumPut) db.sumPut(v, out);
     return out;
   };
-  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: r.status, created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), paid: settled(r), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: visibleStatus(r), created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), paid: settled(r), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   // A row marked for cleanup is the durable retry record. Never remove it first.
@@ -499,6 +524,7 @@ function makeCore(db) {
         const out = forCustomer(mut(r0.id, rev, r => {
           if (r.status !== 'correction') E('STATE');
           saved.forEach(d => { const j = r.docs.findIndex(x => x.label === d.label); if (j >= 0) { replaced.push(r.docs[j]); r.docs[j] = d; } else r.docs.push(d); });
+          delete r.receivedAt;
           r.msg = ''; mark(r, 'new', 'customer'); return r;
         }));
         drop(replaced);
@@ -654,6 +680,7 @@ function makeCore(db) {
     ownerDevLogin() { if (!db.devOk || !db.devOk()) E('NOTOWNER'); au('Opened on remembered phone'); return db.newToken(); },
     ownerDevice(tok, op) { owner(tok); if (!db.devAdd) return ''; if (op === 'del') { db.devDel(); au('Phone forgotten'); return ''; } au('Phone remembered'); return db.devAdd(); },
     ownerPing(tok) { owner(tok); return true; },   // keeps the login alive while the owner is typing
+    ownerSpeed(tok) { owner(tok); return db.speedReport ? db.speedReport() : []; },
     ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);
@@ -723,7 +750,7 @@ function makeCore(db) {
       if (a === 'previewFile' || a === 'receipt') { const r0 = db.get(id) || E('NOTFOUND'); check(r0, p.rev); if (r0.purged) E('STATE'); file = saveFiles(r0.id, [p.file])[0] || E('FILE'); }
       try {
         const r = mut(id, p.rev, r => {
-          const st = r.status, can = (...s) => s.includes(st) || E('STATE');
+          const st = visibleStatus(r), can = (...s) => s.includes(st) || E('STATE');
           const draft = r.draft || { form: r.form, fee: r.fee, preview: r.preview, msg: '' };
           const grab = () => {
             if (p.form) { const o = {}; Object.keys(p.form).slice(0, 40).forEach(k => { o[T(k, 80)] = T(p.form[k], 300); }); draft.form = o; }
@@ -731,7 +758,14 @@ function makeCore(db) {
             if (p.msg !== undefined) draft.msg = T(p.msg, 500);
             r.draft = draft;
           };
+          // Sending a preview or requesting corrections also explicitly acknowledges the upload.
+          if (st === 'new' && ['receive', 'preview', 'fix'].includes(a)) {
+            mark(r, 'review', 'owner');
+            r.receivedAt = r.log[r.log.length - 1].t;
+            r.log[r.log.length - 1].receipt = true;
+          }
           switch (a) {
+            case 'receive': can('new'); break;
             case 'draft':
             case 'previewFile':
               can(...editing); grab();
@@ -740,7 +774,7 @@ function makeCore(db) {
                 draft.preview = file;
               }
               // Withdraw an outstanding invitation to sign before editing further.
-              if (st === 'preview' || (a === 'draft' && st === 'new')) mark(r, 'review', 'owner');
+              if (st === 'preview') mark(r, 'review', 'owner');
               break;
             case 'preview':
               can(...editing); grab();

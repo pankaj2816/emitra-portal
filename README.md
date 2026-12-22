@@ -27,7 +27,7 @@ For the optional Chrome test, make `playwright-core` available to Node and run `
 
 ## Page speed and monitoring
 
-Run the build after changing the views in `src/features/`. Publish those files and `fonts/` alongside the generated pages. The static pages load tracking, file processing and uploads, visit history, booking, payment and chat modules on demand. The demo and Apps Script embed them. The public build omits blocks between `// @owner-begin` and `// @owner-end`. Access control remains on the server. On the public homepage, browsers reporting Save-Data or a 2G connection use system fonts from the first layout. Keep the embedded public snapshot current when publishing catalogue changes.
+Run the build after changing the views in `src/features/`. Publish those files and `fonts/` alongside the generated pages. The static pages load tracking, approval copies, file processing and uploads, visit history, booking, payment and chat modules on demand. The demo and Apps Script embed them. The public build omits blocks between `// @owner-begin` and `// @owner-end`. Access control remains on the server. On the public homepage, browsers reporting Save-Data, 2G or 3G use system fonts from the first layout. Keep the embedded public snapshot current when publishing catalogue changes.
 
 The page shows the built-in or stored catalogue immediately. The build includes a content version for the embedded public catalogue. Google replies with a small unchanged marker only on an exact match, otherwise it returns the complete current public projection. Earlier clients receive the full projection. Settings saves warm a new configuration generation after the sheet flush. It reuses recent public information for five minutes or until midnight in India. Owner edits invalidate the server-side projection and refresh the editing browser. Other open browsers may show older details until the next refresh. Fees and document requirements are checked again on the server. Payment destinations come from the signed request response.
 
@@ -36,6 +36,10 @@ The customer homepage keeps aggregate counts and recent timings under `ss-timing
 ### Customer drafts and visits
 
 Leaving an application clears its unsent files. Retrying from the same open form preserves them. A booking retry uses the same attempt token for unchanged details. On returning to the visits screen in that tab, the receipt lookup can restore a successful booking even if its time is full. Clearing browser storage may prevent recovery. Unfinished applications still require manual deletion by the owner.
+
+A new or corrected application shows **Sent to shop**. Opening it, saving a private draft or attaching a private preview does not acknowledge receipt. The owner can select **Mark documents received**, or use a combined action to confirm receipt and send a preview or request corrections. Customer progress shows only milestone dates. Payment verification, submission to the government portal and completion are separate actions.
+
+After a successful replacement booking, an earlier uncertain attempt is checked silently when the visit page reopens. A late receipt still appears in the visit list. The browser cannot recover a receipt from a tab whose stored attempt has already been discarded.
 
 The signing screen shows the request's published fee, including zero, above the signature pad. A rejected booking clears only the matching retry attempt. Timeouts and lost replies retain the attempt for receipt recovery.
 
@@ -46,6 +50,14 @@ For completed requests only, the daily job removes documents after 30 days. If a
 The booking form retains unresolved attempts in the current tab. A rejected replacement does not discard an earlier uncertain result. Saved visits load in one batch. Availability uses a short-lived cache of occupied times, and the server checks the actual rows again under lock before booking.
 
 For local diagnostics, inspect Chrome Performance user timings beginning with `portal:` for tracking, uploads, booking, owner loading and document reads. These durations stay in the browser and exclude customer details. A staged application checks the service fee and document list before sending parts, which adds a catalogue round trip when nothing has changed.
+
+### Homepage and slow-visit checks
+
+Normal returns to the exact public homepage can use the service worker's saved page for up to 45 seconds. A reload, owner page, query string or restarted worker checks the network. The five-minute public catalogue policy and live booking and submission checks are independent.
+
+**Settings → Website speed → View last 7 days** shows anonymous first-paint counts by language and catalogue reuse, including counts at or above three and six seconds. It also shows slowest first byte and catalogue call statistics. The seven-day window uses Indian dates when reports arrived, not necessarily the dates of individual visits. The summary is approximate. Samples arrive with later public catalogue checks, can be missing when storage is unavailable or the counter is busy, and do not include visitors who opt out. Only aggregate numbers go into the summary. The next write discards expired daily buckets. Reading the report requires an owner session.
+
+Run `python tests/hindi-font.py` with the font tools described in `fonts/README.md` to compare Hindi shaping against the source. The subset is checked in, so normal builds do not require those tools.
 
 ## Updating an existing deployment
 

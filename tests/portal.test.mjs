@@ -778,7 +778,12 @@ test('static home includes both translations and excludes owner actions, credent
     assert.doesNotMatch(body, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
     for (const subset of ['latin','devanagari']) for (const weight of [400,600,800]) {
       const path = 'fonts/mukta-' + subset + '-' + weight + '-normal.woff2';
-      assert.equal(body.includes(path), subset !== 'devanagari' || weight === 400);
+      assert.equal(body.includes(path), subset === 'latin');
+      if (subset === 'devanagari' && weight === 400) {
+        const reduced = 'fonts/mukta-devanagari-400-hi.woff2';
+        assert.ok(body.includes(reduced));
+        assert.ok(readFileSync(reduced).length < 0.7 * readFileSync(path).length);
+      }
       assert.equal(readFileSync(path).subarray(0,4).toString(), 'wOF2');
     }
   }
@@ -1257,4 +1262,150 @@ test('Apps Script slot cache stores only occupancy and invalidates on write, del
   const rev=cache.get('visitv');
   db.tx(()=>db.visitDel('V-1'));
   assert.notEqual(cache.get('visitv'),rev);
+});
+
+test('document receipt is an owner action and correction uploads need fresh acknowledgement',()=>{
+  const {api,act,owner,read,id,key,mobile,token,db}=workflow();
+  const original=read();
+  assert.equal(original.status,'new');
+  assert.equal(original.progress.received,undefined);
+  assert.ok(original.progress.sent);
+  assert.equal(original.log,undefined);
+  act('draft',{fee:125,msg:'Private'});
+  act('previewFile',{file:file('preview')});
+  assert.equal(read().status,'new');
+  assert.equal(read().progress.received,undefined);
+  assert.throws(()=>act('receive',{rev:original.rev}),/STATE/);
+  assert.throws(()=>api.ownerAct('wrong',id,'receive',{rev:owner().rev}),/SESSION/);
+  const confirmed=act('receive');
+  assert.equal(confirmed.status,'review');
+  assert.equal(read().progress.received,confirmed.log.at(-1).t);
+  assert.equal(read().msg,'');
+  assert.equal(owner().msg,'Private');
+  assert.throws(()=>act('receive'),/STATE/);
+  act('fix',{msg:'Replace image'});
+  api.custResend(id,mobile,key,[file('Aadhaar card')],read().rev);
+  assert.equal(read().status,'new');
+  assert.equal(read().progress.received,undefined);
+  act('preview');
+  assert.ok(read().progress.received && read().progress.preview);
+  assert.equal(db.get(id).log.filter(l=>l.receipt).length,2);
+  assert.throws(()=>act('receive'),/STATE/);
+});
+
+test('progress records actual confirmations and ignores auto-cleanup dates',()=>{
+  const {api,db,id,key,mobile,act,sign,read}=workflow();
+  act('receive');act('preview');sign();
+  api.custPaid(id,mobile,key,'123456789012',null,read().rev);
+  assert.equal(read().progress.paid,undefined);
+  assert.equal(read().pay.ok,false);
+  assert.throws(()=>act('submitted'),/PAY/);
+  act('confirmPay');
+  const paid=read();
+  assert.ok(paid.progress.paid && paid.pay.ok);
+  assert.equal(paid.progress.submitted,undefined);
+  act('submitted');act('done');
+  const row=db.get(id);row.doneAt-=31*864e5;db.put(row);
+  const done=read().progress.done;
+  api.purgeOld();
+  assert.equal(read().progress.done,done);
+});
+
+test('homepage shares one illustration and leaves owner-only CSS on the owner page',()=>{
+  const page=read('index.html');
+  assert.equal(page.split('viewBox="0 0 400 300"').length-1,1);
+  for(const selector of ['.rcard.todo','.odet{','.daypick{']){
+    assert.ok(!page.includes(selector));
+    assert.ok(read('owner/index.html').includes(selector));
+  }
+});
+
+test('old private drafts still require owner acknowledgement and retain their contents',()=>{
+  const {api,db,id,token,act,read,owner}=workflow();
+  act('draft',{fee:520,msg:'Still private'});
+  const row=db.get(id);
+  row.status='review';
+  row.log.push({t:Date.now(),s:'review',by:'owner'});
+  db.put(row);
+  assert.equal(read().status,'new');
+  assert.equal(api.ownerList(token).find(x=>x.id===id).status,'new');
+  act('receive');
+  assert.equal(read().status,'review');
+  assert.ok(read().progress.received);
+  assert.equal(owner().msg,'Still private');
+  assert.equal(read().msg,'');
+  act('preview');
+  act('draft',{fee:525});
+  assert.equal(read().status,'review');
+});
+
+test('a rejected payment does not change the signature timestamp',()=>{
+  const {db,id,key,mobile,api,act,sign,read}=workflow();
+  act('preview'); sign();
+  const signed=read().progress.signed;
+  api.custPaid(id,mobile,key,'123456789012',null,read().rev);
+  const now=db.now();db.now=()=>now+5000;
+  act('payBad',{msg:'Check receipt'});
+  assert.equal(read().progress.signed,signed);
+  assert.equal(read().progress.paid,undefined);
+});
+
+test('short homepage reuse excludes reloads, other pages, query strings and expired responses',async()=>{
+  let handle, installed, response, now=1000, fetched=0, hit=true;
+  const cache={addAll:async()=>{},match:async()=>hit?new Response('cached'):null,put:async()=>{}};
+  const origin='https://portal.test';
+  vm.runInNewContext(read('sw.js'),{self:{registration:{scope:origin+'/'},skipWaiting(){},addEventListener(type,fn){
+    if(type==='fetch')handle=fn;if(type==='install')installed=fn;
+  }},caches:{open:async()=>cache},location:{origin},Date:{now:()=>now},URL,Request,Response,setTimeout,clearTimeout,
+    fetch:async()=>{fetched++;return new Response('network')}});
+  let update;
+  installed({waitUntil:p=>update=p});await update;
+  const go=async(path='/',mode='default')=>{
+    handle({request:{method:'GET',url:origin+path,mode:'navigate',cache:mode},respondWith:p=>response=p,waitUntil:p=>update=p});
+    await update;return (await response).text();
+  };
+  assert.equal(await go(),'cached');assert.equal(fetched,0);
+  assert.equal(await go('/owner/'),'network');
+  assert.equal(await go('/?refresh'),'network');
+  assert.equal(await go('/','reload'),'network');
+  assert.equal(await go('/','no-cache'),'network');
+  hit=false; assert.equal(await go(),'network');
+  hit=true;now+=46000;assert.equal(await go(),'network');
+});
+
+test('speed report is owner-only, retains seven IST days and contains aggregate counts only',()=>{
+  const code=read('apps-script/Code.gs'), props=new Map();
+  let now=Date.UTC(2026,0,1,18,29),busy=false;
+  const store={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)};
+  const ctx={PropertiesService:{getScriptProperties:()=>store},Date:{now:()=>now},
+    LockService:{getUserLock:()=>({tryLock:()=>!busy,releaseLock(){}})},console:{log(){}}};
+  const speed=vm.runInNewContext(code.slice(code.indexOf('function logWebTiming_'),code.indexOf('function getPublic()'))+
+    '\n({send:logWebTiming_,read:speedDays_})',ctx);
+  const sample={ttfb:1050,paintBins:Array(24).fill(0),catalogue:1350,catalogueCount:2,catalogueFailures:1,catalogueMax:1710,mobile:'private'};
+  sample.paintBins[23]=1;
+  speed.send(sample);now+=60000;speed.send(sample);speed.send(sample);
+  const rows=()=>speed.read(store,now);
+  assert.equal(rows().length,2);
+  assert.equal(rows()[0].bins[23],2);
+  assert.equal(rows()[0].calls,4);assert.equal(rows()[0].failures,2);
+  assert.equal(rows()[0].max,1700);assert.equal(rows()[0].ttfb,1100);
+  assert.doesNotMatch(JSON.stringify(rows()),/private|mobile/);
+  busy=true;speed.send(sample);assert.equal(rows()[0].calls,4);busy=false;
+  for(let i=0;i<8;i++){now+=86400000;speed.send(sample)}
+  assert.equal(rows().length,7);
+  const {api,db}=setup();db.speedReport=rows;
+  assert.throws(()=>api.ownerSpeed('invalid'),/SESSION/);
+  assert.equal(api.ownerSpeed(api.ownerLogin('123456')).length,7);
+  now+=8*86400000;assert.equal(rows().length,0);
+});
+
+test('booking and approval helpers are deferred on the website and embedded for the demo',()=>{
+  for(const marker of ['function sendVisit(', 'function approval(', 'const NEXT_C=']){
+    assert.ok(!read('index.html').includes(marker));
+    assert.ok(read('demo.html').includes(marker));
+    assert.ok(read('apps-script/Index.html').includes(marker));
+  }
+  assert.ok(!read('index.html').includes('.chatwrap{'));
+  assert.ok(read('owner/index.html').includes('.chatwrap{'));
+  assert.match(read('index.html'),/approval\.js\?v=/);
 });

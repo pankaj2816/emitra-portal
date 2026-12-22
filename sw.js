@@ -1,8 +1,15 @@
-// Lets the website be added to a phone home screen. Always tries the network first,
-// so customers see the latest version; the saved copy is used when offline, or when the
-// network is very slow (no answer in 1.2 seconds) so the page still opens quickly.
-const C = 'emitra-v14';
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'icon-192.png']).catch(() => {}))); });
+// Only normal returns to the exact public homepage can skip revalidation.
+// A worker restart, manual reload, query, owner page or new build still checks the network.
+const C = 'emitra-v15';
+const HOME_TTL = 45000;
+let homeFreshUntil = 0;
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(C).then(async cache => {
+    await cache.addAll([new Request(new URL('./', self.registration.scope), { cache: 'no-cache' }), 'icon-192.png']);
+    homeFreshUntil = Date.now() + HOME_TTL;
+  }));
+});
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => /^emitra-v\d+$/.test(x) && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // tapping an owner notification opens (or brings back) the owner page
 self.addEventListener('notificationclick', e => {
@@ -65,7 +72,12 @@ self.addEventListener('push', event => event.waitUntil(showPush()));
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
-  // pages: always ask the server if there is a newer version (cheap when nothing changed), so updates show at once
+  const home = r.mode === 'navigate' && r.url === location.origin + '/';
+  if (home && r.cache === 'default' && Date.now() < homeFreshUntil) {
+    e.respondWith(caches.open(C).then(cache => cache.match(r)).catch(() => null)
+      .then(saved => saved || fetch(r)));
+    return;
+  }
   // redirect 'manual': a moved page (like /owner to /owner/) goes back to the browser as a redirect; Safari refuses
   // a redirected response served by a service worker
   const net = r.mode === 'navigate'
@@ -75,7 +87,9 @@ self.addEventListener('fetch', e => {
   e.waitUntil(net.then(res => {
     if (!res.ok || res.redirected) return;
     const copy = res.clone();
-    return caches.open(C).then(cache => cache.put(r, copy));
+    return caches.open(C).then(cache => cache.put(r, copy)).then(() => {
+      if (home) homeFreshUntil = Date.now() + HOME_TTL;
+    });
   }).catch(() => {}));
   // the owner app page (/owner/) never falls back to the customer page
   const own = /\/owner\/?$/.test(new URL(r.url).pathname);

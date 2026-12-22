@@ -9,11 +9,14 @@ import pages
 customer_app=minify.js(pages.views(r,pages.customer(app)))
 owner_app=minify.js(pages.views(r,app))
 embedded_app=minify.js(pages.views(r,app,embedded=True))
-shell=re.sub(r'(<style>)([\s\S]*?)(</style>)',lambda m:m.group(1)+'\n'+minify.css(m.group(2))+m.group(3),shell)
+compact_styles=lambda shell:re.sub(r'(<style>)([\s\S]*?)(</style>)',lambda m:m.group(1)+'\n'+minify.css(m.group(2))+m.group(3),shell)
+public_shell=compact_styles(pages.customer_shell(shell))
+shell=compact_styles(shell)
 import html as H
 init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
 qr=r('src/vendor/qrcode.min.js')
 shellq=shell.replace('<!--QR-->','<script>\n'+qr+'\n</script>')   # demo and the Google owner link: QR maker inside the page
+public_shell=public_shell.replace('<!--QR-->','').replace('min-height:70vh" aria-busy="true"', 'min-height:100vh" aria-busy="true"')
 shell=shell.replace('<!--QR-->','')                                 # website: loads src/vendor/qrcode.min.js only at the pay step
 # Reserve the viewport while the static site streams its inline catalogue and app.
 # Otherwise the footer can paint first and jump below the fold on startup.
@@ -45,7 +48,7 @@ cl=r('apps-script/Code.gs')
 gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
 gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
-site=pages.landing(pages.fonts(shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
+site=pages.landing(pages.fonts(public_shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.

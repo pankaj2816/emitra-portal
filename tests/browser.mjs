@@ -24,7 +24,7 @@ try {
       const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
     }
-    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment|tracking|files|history)\.js$/.test(url.pathname)) {
+    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment|tracking|files|history|approval)\.js$/.test(url.pathname)) {
       return route.fulfill({ contentType: 'text/javascript', body: read(url.pathname.slice(1)) });
     }
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
@@ -178,10 +178,27 @@ try {
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
   await page.fill('#pin', '123456');
   await page.click('[data-act="login"]');
+  await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930}]});
+  await page.locator('[data-act=ov][data-arg=settings]:visible').first().click();
+  await page.click('[data-act=speedReport]');
+  await page.waitForSelector('#modal.on');
+  assert.match(await page.innerText('#modal'),/1990 ms/);
+  assert.equal(await page.locator('#modal tbody tr').count(),4);
+  await page.locator('#modal [data-act=closeModal]').first().click();
+  await page.locator('[data-act=ov][data-arg=reqs]:visible').first().click();
+  console.log('PASS owner seven-day speed report and slow-visit groups');
   await page.locator('[data-act="filter"][data-arg="inactive"]').click();
   await page.locator('[data-act="filter"][data-arg="all"]').click();
   await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
   await page.waitForSelector('[data-act="odlAll"]');
+  await page.waitForSelector('[data-arg=receive]');
+  assert.equal(await page.locator('.tl li.done').count(),1);
+  await page.fill('#fmsg','Unsaved note before receipt');
+  await page.click('[data-arg=receive]');
+  await page.waitForSelector('[data-arg=receive]',{state:'detached'});
+  assert.equal(await page.inputValue('#fmsg'),'Unsaved note before receipt');
+  assert.equal(await page.locator('.tl li.done').count(),2);
+  console.log('PASS owner receipt updates progress without losing unsaved edits');
   // Simulate another owner session updating the demo between displaying and writing.
   // No live request endpoint is involved in this exercise.
   await page.waitForSelector('#ffee');
@@ -282,6 +299,9 @@ try {
   await page.locator('[data-act=oreq]').first().click();
   await page.waitForSelector('[data-act=retryPurge]');
   assert.equal(await page.locator('[data-act=delReq]').count(),0);
+  if(await page.getAttribute('html','lang')!=='hi')await page.locator('[data-act=lang]:visible').first().click();
+  const text=await page.locator('label:has(#confirmGone)').innerText();
+  assert.doesNotMatch(text,/आवेदन हटाएँ/);assert.match(text,/सफ़ाई जारी रखें/);
   assert.equal(await page.isChecked('#confirmGone'),false);
   await page.check('#confirmGone');
   await page.click('[data-act=retryPurge]');
