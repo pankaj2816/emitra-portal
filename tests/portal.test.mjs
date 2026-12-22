@@ -762,3 +762,88 @@ test('legacy reopened payments require the owner to verify the missing original 
   act('adjust', { delta: 100 });
   assert.equal(act('submitted').status, 'submitted');
 });
+
+// Public rendering, the web app cache, and the worker must stay independent.
+test('static home includes both translations and excludes owner actions, credentials and extra views', () => {
+  const home = read('index.html'), owner = read('owner/index.html');
+  const before = home.slice(0,home.indexOf('window.API_URL='));
+  assert.match(before, /initial-en.*|initial-hi/);
+  assert.match(before, /Government forms, without the queue/);
+  assert.match(before, /सरकारी फॉर्म, बिना लाइन के/);
+  assert.doesNotMatch(home, /function vOReq|ownerAct'|function vLogin|apps\.googleusercontent\.com|id="chatbox" role="dialog"|id="utr"|id="vtime"/);
+  assert.match(owner, /function vOReq/);
+  assert.ok(Buffer.byteLength(home) < Buffer.byteLength(owner) * 0.8);
+  for (const file of ['index.html','owner/index.html','demo.html','apps-script/Index.html']) {
+    const body = read(file);
+    assert.doesNotMatch(body, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+    for (const subset of ['latin','devanagari']) for (const weight of [400,600,800]) {
+      const path = 'fonts/mukta-' + subset + '-' + weight + '-normal.woff2';
+      assert.ok(body.includes(path));
+      assert.equal(readFileSync(path).subarray(0,4).toString(), 'wOF2');
+    }
+  }
+});
+
+test('catalogue cache handles cache hits, owner edits, eviction, races, date changes and cache faults', () => {
+  const code = read('apps-script/Code.gs'), entries = {};
+  let calls = 0, seq = 0, day = 0, race = false, fault = false;
+  const ctx = {
+    CacheService: { getScriptCache: () => ({
+      getAll: () => { if (fault) throw Error('cache'); return entries; },
+      put: (k,v) => { entries[k] = v; }
+    }) },
+    Date: { now: () => day * 86400000 }, Utilities: { getUuid: () => 'rev' + (++seq) },
+    run_(fn,args) {
+      assert.equal(fn, 'getPublic'); assert.equal(args.length, 0);
+      if (race) { entries.publicRev = 'during'; race = false; }
+      return { n: ++calls };
+    }
+  };
+  const get = vm.runInNewContext(code.slice(code.indexOf('function publicCatalogue_'),code.indexOf('function logWebTiming_')) + '\npublicCatalogue_', ctx);
+  assert.equal(get().n,1);
+  assert.equal(get().n,1);
+  entries.publicRev = 'edit';
+  assert.equal(get().n,2);
+  delete entries.publicRev;
+  race = true;
+  assert.equal(get().n,3);
+  assert.equal(get().n,4);
+  day++;
+  assert.equal(get().n,5);
+  fault = true;
+  assert.equal(get().n,6);
+  assert.match(code, /setCfg: c => .*changed.add\('publicRev'\)/);
+});
+
+test('server accepts only numeric timing fields, never identifiers or arbitrary input', () => {
+  const code = read('apps-script/Code.gs'), logs = [];
+  const log = vm.runInNewContext(code.slice(code.indexOf('function logWebTiming_'),code.indexOf('function getPublic()')) + '\nlogWebTiming_', { console: { log: (...v) => logs.push(v) } });
+  log({ ttfb: '9988776655' }); log(null);
+  log({ ttfb: 6133, wait: 6093, lcp: -1, dns: 65535, worker: 1, name: 'Test', mobile: 9988776655, url: 'secret' });
+  assert.equal(logs.length,1);
+  assert.deepEqual(JSON.parse(logs[0][1]), { ttfb: 6100, wait: 6100, worker: 1 });
+});
+
+test('worker returns same-page cache after 1.2s and finishes updating in the background', async () => {
+  let handle, timer, delay, finish, update, answer, stored, key;
+  const net = new Promise(resolve => { finish = resolve; });
+  vm.runInNewContext(read('sw.js'), {
+    location: { origin: 'https://portal.test' }, self: { addEventListener: (type,fn) => { if (type === 'fetch') handle = fn; } },
+    caches: { open: async () => ({
+      match: async req => { key = req.url; return new Response('cached'); },
+      put: async (req,res) => { stored = await res.text(); }
+    }) },
+    fetch: () => net, URL, Response, clearTimeout() {}, setTimeout(fn,ms) { timer = fn; delay = ms; }
+  });
+  const request = { method: 'GET', mode: 'navigate', url: 'https://portal.test/owner/' };
+  handle({ request, waitUntil: p => { update = p; }, respondWith: p => { answer = p; } });
+  assert.equal(delay,1200);
+  timer();
+  assert.equal(await (await answer).text(),'cached');
+  assert.equal(key,request.url);
+  finish(new Response('fresh'));
+  await update;
+  assert.equal(stored,'fresh');
+  handle({request: { ...request, method: 'POST' }});
+  handle({request: { ...request, url: 'https://script.google.com/' }});
+});

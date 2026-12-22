@@ -203,7 +203,10 @@ function doPost(e) {
     API_D_ = typeof q.d === 'string' ? q.d : '';
     const args = Array.isArray(q.a) ? q.a : [];
     if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
-    out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
+    if (q.fn === 'getPublic') {
+      out = { v: publicCatalogue_() };
+      logWebTiming_(q.timing);
+    } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
     const m = String(err && err.message || err);
@@ -254,7 +257,7 @@ function gdb_() {
   return {
     cfg: cfgRead,
     push: pushDb_(),   // phone alerts (see below)
-    setCfg: cfgWrite,
+    setCfg: c => { cfgWrite(c); changed.add('publicRev'); },
     // short lock only around reading and writing the sheet; uploads to Drive happen outside it
     tx: fn => {
       const lock = LockService.getScriptLock();
@@ -519,7 +522,46 @@ function pushDb_() {
 }
 
 /* Functions the website calls (google.script.run) */
-function getPublic() { return run_('getPublic', []); }
+// Only the public projection may be stored here. Never return the private config.
+function publicCatalogue_() {
+  const start = Date.now(), cache = CacheService.getScriptCache();
+  const key = 'public-v1:' + Math.floor((start + 330 * 60000) / 86400000);
+  let revision;
+  try {
+    const hit = cache.getAll(['publicRev', key]);
+    // Missing generation = cold or evicted. Never use a stale entry after eviction.
+    revision = hit.publicRev;
+    if (revision && hit[key]) {
+      const entry = JSON.parse(hit[key]);
+      if (entry.rev === revision) {
+        console.log('catalogue hit ms', Date.now() - start);
+        return entry.data;
+      }
+    }
+    if (!revision) {
+      revision = Utilities.getUuid();
+      cache.put('publicRev', revision, 21600);
+    }
+  } catch (e) { revision = null; }
+  const data = run_('getPublic', []);
+  // A concurrent settings save rotates publicRev after flush, invalidating old results.
+  try {
+    if (revision) cache.put(key, JSON.stringify({ rev: revision, data }), 300);
+    console.log('catalogue miss ms', Date.now() - start);
+  } catch (e) {}
+  return data;
+}
+function logWebTiming_(sample) {
+  // Fixed numeric buckets only. Never log the request, URL, credentials or user input.
+  if (!sample || typeof sample !== 'object') return;
+  const timing = {};
+  for (const field of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker']) {
+    const n = sample[field];
+    if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : Math.round(n / 100) * 100;
+  }
+  if ('ttfb' in timing) console.log('public page timing ms', JSON.stringify(timing));
+}
+function getPublic() { return publicCatalogue_(); }
 function createRequest(p) { return run_('createRequest', [p]); }
 function getRequest(id, m, k) { return run_('getRequest', [id, m, k]); }
 function getFile(id, m, k, w, rev) { return run_('getFile', [id, m, k, w, rev]); }

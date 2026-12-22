@@ -65,10 +65,12 @@ const ERR = {
   NAME: ['Please enter a name.', 'कृपया नाम लिखें।'], ACTION: ['This action is not allowed.', 'यह काम नहीं हो सकता।'], SETUP: ['The site is not set up yet. Run setup() in Apps Script.', 'साइट अभी सेटअप नहीं हुई है।']
 };
 let busy = 0;
+let DEV = '';
 let GID = '';   // website owner login step 1: Google sign-in ID token, sent with owner calls only
+// @owner-begin
 // installed owner app: key of this remembered phone (opens straight in for 30 days from last use)
 const PHKEY = (DEMO ? 'demo-' : '') + 'ss-dev';
-let DEV = ''; try { DEV = API ? localStorage.getItem(PHKEY) || '' : ''; } catch (e) {}
+try { DEV = API ? localStorage.getItem(PHKEY) || '' : ''; } catch (e) {}
 // kept in browser storage and, as a backup, in the phone-alerts cache (some phones clear one but not the other)
 // Absolute paths work from both / and /owner/. Remove legacy entries on logout.
 let deviceWrite = Promise.resolve();
@@ -98,6 +100,52 @@ const rememberPhone = force => { if (!API || !ui.pin || (DEV && !force) || (!for
   const token = ui.pin;
   return call('ownerDevice', token, 'add').then(k => { if (ui.pin !== token) return; if (k) { setDev(k); if (force) toast(L('This phone is remembered. The owner app will open without signing in.', 'यह फ़ोन याद रखा गया। संचालक ऐप बिना साइन इन खुलेगा।')); } else toast(L('Could not remember this phone. Please try again.', 'यह फ़ोन याद नहीं रखा जा सका। फिर से कोशिश करें।')); if (ui.view === 'settings') renderKeep(); })
     .catch(e => { toast(L('Could not remember this phone', 'यह फ़ोन याद नहीं रखा जा सका') + ' (' + String(e && e.message || e).slice(0, 20) + ')'); }); };
+// @owner-end
+// No separate analytics requests. Only public homepage timings can accompany getPublic.
+function pageTiming() {
+  if (!API || window.OWNER_PAGE || location.hash || navigator.doNotTrack === '1' ||
+      navigator.globalPrivacyControl || !window.performance) return null;
+  const key = 'ss-timing-v1', sample = {};
+  const record = (k, ms) => {
+    if (Number.isFinite(ms)) sample[k] = Math.min(60000, Math.max(0, Math.round(ms)));
+  };
+  const save = () => {
+    try { localStorage.setItem(key, JSON.stringify(sample)); } catch (e) {}
+  };
+  const nav = performance.getEntriesByType('navigation')[0];
+  if (!nav) return null;
+  record('dns', nav.domainLookupEnd - nav.domainLookupStart);
+  record('connect', nav.connectEnd - nav.connectStart);
+  record('wait', nav.responseStart - nav.requestStart);
+  record('ttfb', nav.responseStart);
+  record('worker', nav.workerStart ? 1 : 0);
+  let previous;
+  try { previous = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+  // Do not forward arbitrary stored fields, even if the storage entry was modified.
+  const report = {};
+  for (const k of ['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker']) {
+    const n = previous?.[k];
+    if (Number.isInteger(n) && n >= 0 && n <= 60000) report[k] = n;
+  }
+  let active = true;
+  for (const type of ['paint','largest-contentful-paint']) try {
+    new PerformanceObserver(list => {
+      if (!active) return;
+      for (const e of list.getEntries()) {
+        if (e.name === 'first-contentful-paint') record('fcp', e.startTime);
+        if (e.entryType === 'largest-contentful-paint') record('lcp', e.startTime);
+      }
+    }).observe({ type, buffered: true });
+  } catch (e) {}
+  window.addEventListener('pagehide', () => { active = false; save(); }, { once: true });
+  setTimeout(save, 5000);
+  return {
+    report: 'ttfb' in report ? report : undefined,
+    finish: start => { record('catalogue', performance.now() - start); save(); }
+  };
+}
+let timing;
+try { timing = pageTiming(); } catch (e) {}
 let quiet = false;   // background checks do not show the loading bar
 const call = (fn, ...a) => new Promise((res, rej) => {
   const show = !quiet; if (show) { busy++; $('#busy').classList.add('on'); }
@@ -106,7 +154,9 @@ const call = (fn, ...a) => new Promise((res, rej) => {
   try {
   if (API) {
     const controller = new AbortController();
-    const body = JSON.stringify({ fn, a, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
+    const monitor = fn === 'getPublic' && typeof timing !== 'undefined' && timing;
+    const started = monitor && performance.now();
+    const body = JSON.stringify({ fn, a, timing: monitor ? monitor.report : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
     // Every acknowledged part starts its own deadline, so a stalled part cannot hang forever.
     const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart';
@@ -117,7 +167,7 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     .then(r => { if (!r.ok) throw new Error('NET'); return r.json(); })
     .then(j => j && j.e ? bad(new Error(j.e)) : ok(j ? j.v : null))
     .catch(e => bad(new Error(fn === 'createRequest' ? 'UNCERTAIN' : controller.signal.aborted ? 'TIMEOUT' : 'NET')))
-    .finally(() => clearTimeout(timeout));
+    .finally(() => { clearTimeout(timeout); if (monitor) monitor.finish(started); });
   }
   else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
   else setTimeout(() => { try { ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a) ?? null))); } catch (e) { bad(e); } }, 150);
@@ -173,6 +223,7 @@ function showFile(f, title, url) {
   if (/^data:image\//.test(f.data)) return openModal(title || f.name, `<img src="${esc(f.data)}" alt="">${link}`);
   try { const b = atob(f.data.split(',')[1]), u8 = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u8[k] = b.charCodeAt(k); const bu = URL.createObjectURL(new Blob([u8], { type: f.type })); openModal(title || f.name, `<p>${esc(f.name)}</p><a class="btn pri" href="${bu}" target="_blank" rel="noopener">${L('Open file', 'फ़ाइल खोलें')}</a>${link}`); } catch (e) { toast(L('Could not open file', 'फ़ाइल नहीं खुली')); }
 }
+// @owner-begin
 /* ---------- downloads (owner) ---------- */
 // Only cache documents for the current request and owner session.
 let FC = {}, pendingFiles = new Map(), queue = [], running = 0;
@@ -241,6 +292,7 @@ function zipBlob(files) {
   [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cl, 4], [16, off, 4], [20, 0, 2]].forEach(([o, v, n]) => n === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true));
   return new Blob([...parts, ...cen, e], { type: 'application/zip' });
 }
+// @owner-end
 const fileTile = (d, act, arg) => `<button class="thumb" data-act="${act}" data-arg="${esc(arg)}"><div class="pdf">${esc((d.name.split('.').pop() || 'FILE').toUpperCase())}</div><span>${esc(trDoc(d.label) || d.name)}</span></button>`;
 
 /* ---------- icons and labels ---------- */
@@ -310,7 +362,9 @@ function top() {
   const unreadChats = owner ? (O.chats || []).filter(c => c.unread).length : 0;
   const todayVisits = owner ? (O.visits || []).filter(v => v.status === 'booked' && v.date === istToday()).length : 0;
   $('#bnav').innerHTML = items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg || ''}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('');
+// @owner-begin
   $('#oside').innerHTML = owner ? items.map(([a, i, e, h, on]) => { const [act, arg] = a.split(':'); const n = arg === 'reqs' ? O.list.filter(r => GROUPS.open.includes(grp(r))).length : arg === 'chats' ? unreadChats : arg === 'visits' ? todayVisits : 0; return `<button class="${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}">${ic(i)}<span>${L(e, h)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('') + `<span class="sp2"></span><button data-act="logout">${ic('out')}<span>${L('Log out', 'लॉग आउट')}</span></button>` : '';
+// @owner-end
 }
 
 /* ---------- customer views ---------- */
@@ -462,25 +516,42 @@ const shopLd = s => {
   el.textContent = j;
 };
 // The QR code maker is loaded only when a customer reaches the pay step (keeps the first page smaller)
-let qrWait = false;
+// The build embeds these views for Apps Script and the demo. Static pages fetch them on demand.
+const views = {};
+const featurePaths = {};
+const loadingViews = new Map(), failedViews = new Set();
+function featureView(name, props) {
+  if (views[name]) return views[name](props);
+  const retry = failedViews.has(name);
+  if (!retry && !loadingViews.has(name)) {
+    const path = ROOT + featurePaths[name];
+    const task = import(path).then(mod => { views[name] = mod.default; })
+      .catch(() => failedViews.add(name)).finally(() => {
+        loadingViews.delete(name);
+        if (name === 'chat' && ui.chatOpen) paintChat();
+        if (name === 'payment' && ui.view === 'track' && R?.status === 'signed') renderKeep();
+        if (name === 'booking' && ui.view === 'visit') renderKeep();
+      });
+    loadingViews.set(name, task);
+  }
+  const html = retry ? `<button data-act="retryView" data-arg="${name}">${L('Could not load. Retry', 'लोड नहीं हुआ। फिर प्रयास करें')}</button>`
+    : `<p role="status">${L('Loading…', 'लोड हो रहा है…')}</p>`;
+  if (name === 'chat') {
+    props.box.innerHTML = `<div id="chatbox" class="card">${html}<button data-act="chatClose">${L('Close','बंद करें')}</button></div>`;
+    return;
+  }
+  return `<div class="wrap card">${html}</div>`;
+}
+let qrWait = false, qrFailed = false;
 const needQR = () => {
-  if (window.qrcode || qrWait || !document.head) return; qrWait = true;
+  if (window.qrcode || qrWait || qrFailed || !document.head) return; qrWait = true;
   const sc = document.createElement('script'); sc.src = ROOT + 'src/vendor/qrcode.min.js';
-  sc.onload = sc.onerror = () => { qrWait = false; if (typeof renderKeep === 'function') renderKeep(); };
+  sc.onload = sc.onerror = () => { qrWait = false; qrFailed = !window.qrcode; if (ui.view === 'track' && R?.status === 'signed') renderKeep(); };
   document.head.appendChild(sc);
 };
 function payCard(r) {
-  const upi = (r.paymentUpi || '').trim(), link = upi ? `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${r.fee}&cu=INR&tn=${encodeURIComponent(r.id)}` : '';
-  let qr = '';
-  if (upi && !window.qrcode) needQR();
-  if (upi && window.qrcode) { try { const q = qrcode(0, 'M'); q.addData(link); q.make(); qr = `<div class="qr">${q.createSvgTag(5, 2)}</div>`; } catch (e) {} }
-  if (!qr) qr = `<div class="qrph">${upi && qrWait ? L('Loading QR code…', 'QR कोड लोड हो रहा है…') : upi ? L('QR could not load. Use the UPI ID below.', 'QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।') : L('The shop has not added a UPI ID yet. Please pay at the shop.', 'दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
-  if (!upi) return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.', 'कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone || '').trim() ? `<p class="small muted">${L('Shop phone', 'दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>` : ''}</div>`;
-  return `<div class="card"><h3>${L('Pay', 'भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi ? `<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app', 'UPI ऐप खोलें')}</a>` : ''}</div>
-  <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.', 'किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
-  <label>${L('Payment screenshot', 'भुगतान का स्क्रीनशॉट')}</label><div class="row payproof">${payProof ? `<button class="dprevb" data-act="viewProof" aria-label="${L('View', 'देखें')}">${/^data:image\//.test(payProof.data) ? `<img src="${esc(payProof.data)}" alt="">` : `<span class="dprevb dpdf">${ic('file')}<span>PDF · ${esc(payProof.name)}</span></span>`}</button>` : ''}<label class="btn sm ${payProof ? '' : 'pri'}">${ic('upload')}${payProof ? L('Change', 'बदलें') : L('Attach screenshot', 'स्क्रीनशॉट लगाएँ')}<input type="file" accept="image/*,application/pdf" id="payf" hidden></label></div>
-  <label for="utr">${L('UTR / transaction number (12 digits)', 'UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot', 'स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid', 'मैंने भुगतान कर दिया')}</button>
-  <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.', 'आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
+  if (r.paymentUpi) needQR();
+  return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof });
 }
 const voidNote = r => r.voided && r.voided.length ? `<div class="card"><h3>${L('Cancelled approvals', 'रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v => `<p class="small">${esc(v.code || '')} · ${esc(v.name || '')} · ${L('cancelled', 'रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>` : '';
 const ackText = a => `${a.shop} - ${L('Customer approval', 'ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x => x[1]).map(([k, v]) => k + ': ' + v).join('\n')}\n${L('Amount', 'राशि')}: ${rupee(a.fee)}\n${L('Signed by', 'साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code', 'सत्यापन कोड')}: ${a.code}`;
@@ -497,6 +568,7 @@ function ackHtml(r) {
   <div class="row"><a class="btn pri" href="${esc(wa)}" target="_blank" rel="noopener">${ui.role === 'owner' ? L('Send copy on WhatsApp', 'WhatsApp पर कॉपी भेजें') : L('Save copy on WhatsApp', 'WhatsApp पर कॉपी रखें')}</a><button data-act="copyAck">${L('Copy text', 'टेक्स्ट कॉपी करें')}</button></div></div>`;
 }
 
+// @owner-begin
 /* ---------- owner views ---------- */
 function vLogin() {
   const st = ui.ost || { isOwner: true, hasPin: true };
@@ -662,6 +734,7 @@ function vSettings() {
   <div class="savebar"><button class="pri big" data-act="saveSet">${L('Save settings', 'सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out', 'लॉग आउट')}</button>${DEMO ? `<button class="bad" data-act="reset">${L('Reset demo data', 'डेमो डेटा रीसेट करें')}</button>` : ''}</div></div></section>`;
 }
 
+// @owner-end
 /* ---------- render ---------- */
 let sigPad = null, mPad = null;
 let payProof = null;   // payment screenshot chosen by the customer, not sent yet
@@ -670,14 +743,19 @@ function render(restoreDraft = true) {
   if (!P) return;
   let h;
   ownerApp(ui.role === 'owner');
+// @owner-begin
   if (ui.role === 'owner') h = !ui.pin || !O ? vLogin() : ({ reqs: vReqs, oreq: vOReq, services: vServices, osvc: vOSvc, updates: vUpdates, settings: vSettings, chats: vChats, visits: vVisits }[ui.view] || vReqs)();
-  else h = ({ home: vHome, service: vService, track: vTrack, help: vHelp, visit: vVisit }[ui.view] || vHome)();
+  else
+// @owner-end
+    h = ({ home: vHome, service: vService, track: vTrack, help: vHelp, visit: vVisit }[ui.view] || vHome)();
   $('#app').innerHTML = h;
   document.body.classList.toggle('owner', ui.role === 'owner' && !!ui.pin && !!O);
   document.body.classList.toggle('hasbar', ui.role === 'customer' && ui.view === 'service');
   sigPad = null; const c = $('#sig'); if (c) sigPad = pad(c);
+// @owner-begin
   if (ui.view === 'oreq' && writingRequest && writingRequest === OR) lockRequest(true);
   if (restoreDraft && ui.role === 'owner' && ui.view === 'oreq') applyDraft();
+// @owner-end
   if (!ui.pin) OC = null;
   paintChat(); toBottom('#omsgs'); setTitle();
 }
@@ -688,7 +766,11 @@ function renderKeep() {
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
   window.scrollTo(0, y);
 }
-const go = (v, extra = {}, replace) => { if (ui.view === 'oreq' && v !== 'oreq') clearDocs(); if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; if (HIST && history.state && history.state.m) replace = true; } Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(replace); };
+const go = (v, extra = {}, replace) => {
+// @owner-begin
+  if (ui.view === 'oreq' && v !== 'oreq') clearDocs();
+// @owner-end
+  if ($('#modal').classList.contains('on')) { $('#modal').classList.remove('on'); mPad = null; if (HIST && history.state && history.state.m) replace = true; } Object.assign(ui, extra, { view: v }); $('#toast').classList.remove('on'); render(); window.scrollTo(0, 0); pushView(replace); };
 /* Phone Back button and page refresh: each customer page has its own address (#svc=..., #req=..., #help, #visit).
    Only on sugamseva.com and the demo; the Google Apps Script page does not use this. */
 const HIST = !!(API || DEMO);
@@ -705,7 +787,12 @@ const fromHash = async () => {
     if (!(R && R.id === id)) { let c = null; try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {} if (!c || c.id !== id) { const m = ui.mine.find(x => x.id === id); if (m) c = { id, m: m.mobile, k: m.key }; }
       if (c) { try { R = await call('getRequest', c.id, c.m, c.k || ''); RM = c.m; RK = c.k || ''; } catch (e) { R = null; } } }
     if (R && R.id === id) v = 'track';
-  } else if (h === '#help' || h === '#visit') v = h.slice(1);
+  } else if (h === '#visit') {
+    v = 'visit';
+    Promise.all([qcall('visitSlots'), loadMyVisits()]).then(([slots]) => {
+      if (ui.view === 'visit') { VS = slots; renderKeep(); }
+    }).catch(fail);
+  } else if (h === '#help') v = 'help';
   else if (h.startsWith('#svc=') && P) toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।'));
   Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h) pushView(true); window.scrollTo(0, 0);
 };
@@ -741,6 +828,7 @@ function cachePublic(json) {
     localStorage.setItem(PTIME, String(Date.now()));
   } catch (e) {}
 }
+// @owner-begin
 const refreshPub = () => {
   if (API) try { localStorage.removeItem(PTIME); } catch (e) {}
   return qcall('getPublic').then(p => { P = p; cachePublic(JSON.stringify(p)); }).catch(() => {});
@@ -774,6 +862,7 @@ const ownerResume = async () => {
   A.role('owner');
 };
 const ownerErr = e => { if (e && e.message === 'STALE') return; const k = fail(e); if (k === 'PIN' || k === 'NOTOWNER' || k === 'SESSION') { clearDocs(); ui.pin = ''; O = null; OR = null; OC = null; if (k === 'NOTOWNER') { GID = ''; setDev(''); ui.ost = { isOwner: false, hasPin: true }; } saveOwn(); render(); } return k; };
+// @owner-end
 // A retry in this tab reuses its token. Never persist file contents in browser storage.
 const retryKey = KP + 'ss-submission';
 let attempt = null;
@@ -847,6 +936,7 @@ async function sendApplication(payload) {
     }
   } finally { panel.hidden = true; }
 }
+// @owner-begin
 // A response belongs to the open request and session that initiated it.
 let writingRequest = null;
 const reviewSnapshot = r => ({ activity: r.activity, keep: !!r.keep, archived: !!r.archived });
@@ -960,6 +1050,7 @@ async function writeRequest(action, params, button) {
     button.disabled = false;
   }
 }
+// @owner-end
 function customerError(e) {
   if (fail(e) === 'STATE') {
     payProof = null;
@@ -968,8 +1059,15 @@ function customerError(e) {
 }
 const A = {
   home: () => go(ui.role === 'owner' ? 'reqs' : 'home'),
+// @owner-begin
   role: async a => { ui.role = a; ui.chatOpen = false; if (a === 'owner' && !ui.pin && API && BRAND.gcid && !GID && !DEV) ui.ost = { isOwner: false, hasPin: true }; else if (a === 'owner' && !ui.pin) { try { ui.ost = await call('ownerStatus'); if (DEV && !ui.ost.isOwner && !GID) setDev(''); } catch (e) { if (fail(e) === 'GWRONG') GID = ''; ui.ost = { isOwner: false, hasPin: true }; } } go(a === 'owner' ? 'reqs' : 'home'); },
   setPin: async () => { const a = val('np1'); if (!/^\S{8,32}$/.test(a)) return toast(L(...ERR.PINFMT)); if (a !== val('np2')) return toast(L('The two PINs do not match.', 'दोनों PIN अलग हैं।')); try { ui.pin = await call('ownerSetPin', a, val('scode')); ui.ost = { isOwner: true, hasPin: true }; await loadOwner(); go('reqs'); rememberPhone(); toast(L('PIN saved', 'PIN सेव हो गया')); } catch (e) { fail(e); } },
+// @owner-end
+  retryView: name => {
+    if (!failedViews.delete(name)) return;
+    featurePaths[name] += '&retry=1';
+    if (name === 'chat') paintChat(); else renderKeep();
+  },
   reloadPage: () => location.reload(),
   lang: () => { ui.lang = ui.lang === 'hi' ? 'en' : 'hi'; langChosen = true; saveUi(); if (ui.view === 'service') { renderKeep(); if ($('#cok')) $('#cok').checked = false; } else render(); },
   svc: a => { pinService(a); go('service', { svc: a }); },
@@ -1065,6 +1163,7 @@ const A = {
   copyAck: async () => { const r = ui.role === 'owner' ? OR : R; try { await navigator.clipboard.writeText(ackText(r.ack)); toast(L('Copied', 'कॉपी हो गया')); } catch (e) { toast(L('Copy not allowed here', 'यहाँ कॉपी नहीं हो सका')); } },
   closeModal: () => { const was = $('#modal').classList.contains('on'); $('#modal').classList.remove('on'); mPad = null; if (was && HIST && history.state && history.state.m) { skipPop = true; history.back(); } },
 
+// @owner-begin
   login: async () => { const p = val('pin'); if (!p) return; try { ui.pin = await call('ownerLogin', p); seen = Date.now(); await loadOwner(); go('reqs'); rememberPhone(); } catch (e) { fail(e); } },
   logout: reason => {
     const token = ui.pin, forget = reason !== 'idle';
@@ -1091,12 +1190,14 @@ const A = {
   },
   moreRows: () => { rowLimit += 50; renderKeep(); },
   filter: a => { rowLimit = 50; ui.filter = a === 'all' || a === 'open' ? a : (ui.filter === a ? 'open' : a); render(); },
+// @owner-end
   cat: a => { ui.cat = a; $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   help: () => go('help'),
   findSvc: () => { A.toSvc(); const q = $('#q'); if (q) { q.focus({ preventScroll: true }); } },
   clearQ: () => { ui.q = ''; ui.cat = 'all'; const q = $('#q'); if (q) { q.value = ''; q.focus({ preventScroll: true }); } $('#chips').innerHTML = chips(); $('#sgrid').innerHTML = svcCards(); },
   toSvc: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#services').scrollIntoView({ behavior: 'smooth' }); },
   toTrack: () => { if (ui.role !== 'customer' || ui.view !== 'home') { ui.role = 'customer'; go('home'); } $('#track').scrollIntoView({ behavior: 'smooth' }); setTimeout(() => $('#tid') && $('#tid').focus({ preventScroll: true }), 400); },
+// @owner-begin
   oreq: async a => { try { clearDocs(); const cache = FC, request = await call('ownerGet', ui.pin, a); if (cache !== FC) return; OR = request; go('oreq'); preloadDocs(request); } catch (e) { ownerErr(e); } },
   // Download one document, named "<request ID> <customer name> - <document>.<ext>"
   odl: async fid => { const d = OR.docs.find(x => x.id === fid); if (!d) return; try { const f = await getDoc(OR, fid); saveBlob(dataBlob(f.data), dlName(OR, d)); } catch (e) { ownerErr(e); } },
@@ -1183,13 +1284,21 @@ const A = {
     try { const res = await call('ownerSaveShop', ui.pin, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') }); O.cfg.shop = res.shop; if (res.tok) { ui.pin = res.tok; saveOwn(); } O.log = await call('ownerLog', ui.pin); refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   reset: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to reset everything', 'सब रीसेट करने के लिए फिर दबाएँ'); return; } try { localStorage.removeItem('mcc-emitra-v2'); localStorage.removeItem(UKEY); } catch (e) {} location.reload(); }
+// @owner-end
 };
 
 let seen = Date.now(), lastPing = Date.now();
+// @owner-begin
 // While the owner is busy (typing a long form), tell the server every few minutes so the login does not expire.
 const ping = () => { if (!ui.pin || Date.now() - lastPing < 4 * 60e3) return; lastPing = Date.now(); const ok = () => {}, bad = e => { if (/SESSION|NOTOWNER/.test(String(e && e.message || e))) ownerErr(e); };
   if (API) qcall('ownerPing', ui.pin).then(ok, bad); else if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin); else { try { window.MOCK.ownerPing(ui.pin); } catch (e) { bad(e); } } };
-['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now(); ping(); }, true));
+// @owner-end
+['click', 'keydown', 'input'].forEach(t => document.addEventListener(t, () => { seen = Date.now();
+// @owner-begin
+  ping();
+// @owner-end
+ }, true));
+// @owner-begin
 // Unsaved owner form: kept in this browser until it is saved, so nothing is lost if the login runs out.
 const DKEY = KP + 'mcc-odraft';
 // Store edits only. A copied, untouched fee could mask a newer value on reopen.
@@ -1218,6 +1327,7 @@ const applyDraft = () => {
   if (changed) toast(L('Your unsaved changes were restored. Press Save draft or Send preview.', 'आपके बिना सेव किए बदलाव वापस लाए गए। ड्राफ़्ट सेव करें या प्रीव्यू भेजें।'));
 };
 setInterval(() => { if (ui.pin && Date.now() - seen > 15 * 60e3) { A.logout('idle'); toast(L(...ERR.SESSION)); } }, 30e3);
+// @owner-end
 document.addEventListener('click', e => {
   if (e.target.id === 'modal') return A.closeModal();
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -1232,8 +1342,10 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { const was = !!ui.q.trim(); ui.q = e.target.value; if (ui.q.trim()) { ui.cat = 'all'; $('#chips').innerHTML = chips(); if (!was) $('#services').scrollIntoView({ behavior: 'smooth' }); } $('#sgrid').innerHTML = svcCards(); }
+// @owner-begin
   if (e.target.closest && e.target.closest('.actcard') && ui.view === 'oreq') saveDraft();
   if (e.target.id === 'oq') { rowLimit = 50; ui.oq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#oq'); n.focus(); n.setSelectionRange(p, p); }
+// @owner-end
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t.type !== 'file' || !t.files[0]) return;
@@ -1241,6 +1353,7 @@ document.addEventListener('change', async e => {
   let d; try { d = await readFile(t.files[0]); } catch (err) { t.value = ''; return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।')); }
   if (t.dataset.doc !== undefined) { if (selection !== pending) return; pending[t.dataset.doc] = d; renderKeep(); return; }
   if (t.id === 'payf') { payProof = d; renderKeep(); return; }
+// @owner-begin
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };
     if (t.id === 'pvf') { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); }
@@ -1249,6 +1362,7 @@ document.addEventListener('change', async e => {
       renderKeep(); toast(L('File saved', 'फ़ाइल सेव हो गई'));
     }
   }
+// @owner-end
 });
 
 /* ---------- chat with the owner ---------- */
@@ -1297,24 +1411,7 @@ function paintChat() {
     box.innerHTML = `<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us', 'हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us', 'हमसे चैट करें')}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     return;
   }
-  const head = `<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0]) || 'S')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner', 'दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close', 'बंद करें')}">✕</button></div>`;
-  if (!CH) {
-    const me = ui.mine[0] || {};
-    box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody">
-    <p style="margin-top:0">${L('Ask us anything: documents needed, fees, timings or your request. The owner will reply here.', 'कुछ भी पूछें: ज़रूरी दस्तावेज़, शुल्क, समय या आपका आवेदन। संचालक यहीं जवाब देंगे।')}</p>
-    <label for="chn">${L('Your name', 'आपका नाम')}</label><input id="chn" autocomplete="name" maxlength="60" value="${esc(me.name || '')}">
-    <label for="chm">${L('Mobile number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="tel" maxlength="16" autocomplete="tel" value="${esc(me.mobile || '')}">
-    <div class="hp" aria-hidden="true"><label for="chw">Website</label><input id="chw" tabindex="-1" autocomplete="off"></div>
-    <label for="chq">${L('Your message', 'आपका संदेश')}</label><textarea id="chq" maxlength="400" rows="3"></textarea>
-    <p class="small muted" style="margin:8px 0">${esc(L(...CHAT_SAFE))}</p>
-    <button class="pri big" data-act="chatStart" style="width:100%">${ic('send')}${L('Start chat', 'चैट शुरू करें')}</button></div></div>`;
-    return;
-  }
-  const h = P.shop.hours;
-  box.innerHTML = `<div id="chatbox" role="dialog" aria-label="${L('Chat', 'चैट')}">${head}${closedNote()}<div class="cbody" id="cmsgs-wrap"><div class="cmsgs" id="cmsgs">${chatMsgs()}</div></div>
-  <div class="cin"><textarea id="ctext" maxlength="400" rows="1" placeholder="${L('Type a message', 'संदेश लिखें')}" aria-label="${L('Message', 'संदेश')}"></textarea><button class="pri" data-act="chatSend" aria-label="${L('Send', 'भेजें')}">${ic('send')}</button></div>
-  <div class="cfoot"><span>${h && h.on ? esc(L('Shop hours: ', 'दुकान का समय: ') + hoursText(h)) : L('The owner replies here, usually during shop hours.', 'संचालक यहीं जवाब देंगे, आमतौर पर दुकान के समय में।')}</span><button data-act="chatForget">${L('End chat on this device', 'इस डिवाइस पर चैट बंद करें')}</button></div></div>`;
-  toBottom('#cmsgs-wrap');
+  return featureView("chat", { box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote, chatMsgs, hoursText, toBottom });
 }
 function chatMsgs() {
   if (!CHD) return `<p class="muted small">${L('Loading…', 'लोड हो रहा है…')}</p>`;
@@ -1331,6 +1428,7 @@ async function pollVisitor() {
   finally { chatBusy = false; }
 }
 
+// @owner-begin
 function vChats() {
   return `<section class="band"><div class="wrap"><div class="pagehead row sp"><div><h1>${L('Chats', 'चैट')}</h1><p class="muted">${L('Messages from website visitors. Only you and that visitor can see a chat. Chats are deleted 30 days after the last message.', 'वेबसाइट पर आए लोगों के संदेश। हर चैट केवल आप और वही व्यक्ति देख सकते हैं। आखिरी संदेश के 30 दिन बाद चैट हट जाती है।')}</p></div><button class="sm" data-act="ov" data-arg="chats">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="chatwrap ${OC ? 'open' : ''}"><div class="card clist" id="clist">${chatList()}</div><div class="card cthread" id="cthread">${chatThread()}</div></div></div></section>`;
@@ -1416,18 +1514,24 @@ async function pollOwner() {
   } catch (e) { const m = String(e && e.message || e); if (current() && /SESSION|NOTOWNER/.test(m)) ownerErr(e); }
   finally { chatBusy = false; }
 }
+// @owner-end
 // Checks for new messages: every 8 s while the chat is open, every minute otherwise, every 5 minutes after 20 minutes without use.
 setInterval(() => {
   const now = Date.now(), idle = now - seen > 20 * 60e3;
   if (ui.role === 'customer' && CH) { const gap = idle ? 300e3 : document.hidden ? 120e3 : ui.chatOpen ? 8e3 : 60e3; if (now - chatAt >= gap) pollVisitor(); }
+// @owner-begin
   if (ui.role === 'owner' && ui.pin && O) { if (document.hidden && ui.push === 'on') return; const gap = document.hidden ? 60e3 : ui.view === 'chats' ? 8e3 : 20e3; if (now - ownerChatAt >= gap) pollOwner(); }
+// @owner-end
   // customer's open request: checked every 30 seconds while the page is in front, so a new status shows without pressing Refresh
   if (ui.role === 'customer' && ui.view === 'track' && R && !document.hidden && !idle && now - trackAt >= 30e3) pollTrack();
 }, 4e3);
 // coming back to the page (for example from WhatsApp): check at once
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
   if (ui.role === 'customer' && ui.view === 'track' && R && Date.now() - trackAt > 5e3) pollTrack();
-  if (ui.role === 'owner' && ui.pin && O && Date.now() - ownerChatAt > 5e3) pollOwner(); });
+// @owner-begin
+  if (ui.role === 'owner' && ui.pin && O && Date.now() - ownerChatAt > 5e3) pollOwner();
+// @owner-end
+});
 let trackAt = Date.now(), trackBusy = false;
 const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
 async function pollTrack() {
@@ -1460,6 +1564,7 @@ Object.assign(A, {
     finally { b.disabled = false; }
   },
   chatForget: (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to end chat', 'चैट बंद करने के लिए फिर दबाएँ'); return; } CH = null; CHD = null; saveCH(); paintChat(); setTitle(); },
+// @owner-begin
   ochat: async a => { try { OC = await call('ownerChat', ui.pin, a); const s = (O.chats || []).find(c => c.id === a); if (s) s.unread = 0; render(); toBottom('#omsgs'); const o = $('#otext'); if (o && window.matchMedia && window.matchMedia('(min-width:761px)').matches) o.focus(); } catch (e) { if (ownerErr(e) === 'CHAT') { OC = null; A.ov('chats'); } } },
   ochatBack: () => { OC = null; render(); },
   oquick: a => {
@@ -1485,6 +1590,7 @@ Object.assign(A, {
     finally { const nb = $('[data-act="ochatSend"]'); if (nb) nb.disabled = false; }
   },
   ochatDel: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { await call('ownerChatDel', ui.pin, a); OC = null; O.chats = (O.chats || []).filter(c => c.id !== a); render(); toast(L('Chat deleted', 'चैट हटा दी गई')); } catch (e) { ownerErr(e); } }
+// @owner-end
 });
 document.addEventListener('keydown', e => {
   // Enter sends, Shift+Enter makes a new line
@@ -1527,24 +1633,10 @@ async function refreshSlots() {
   } catch (e) { if (ui.view === 'visit') toast(L('Reopen this page to refresh times.', 'समय अपडेट करने के लिए पेज फिर खोलें।')); }
 }
 function vVisit() {
-  const h = P.shop.hours || {}, s = VS || { days: [] }, d = s.days.find(x => x.date === ui.vday) || s.days[0];
-  if (d && ui.vday !== d.date) { ui.vday = d.date; ui.vtime = ''; }
-  const mine = MV.length ? `<div class="card"><h3>${L('Your visits', 'आपकी विज़िट')}</h3>${MV.map(v => `<div class="vrow"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b>${v.svcName ? `<small>${esc(nm(v.svcName))}</small>` : ''}<small>${L('Booking ID', 'बुकिंग ID')}: ${esc(v.id)}</small></div><div class="vact">${vchip(v.status)}${v.status === 'booked' ? `<button class="sm bad" data-act="visitCancel" data-arg="${esc(v.id)}">${L('Cancel', 'रद्द करें')}</button>` : ''}</div></div>`).join('')}<p class="small muted" style="margin:10px 0 0">${L('Saved on this device only.', 'केवल इसी डिवाइस पर सेव है।')}</p></div>` : '';
-  if (!P.shop.visits || !P.shop.visits.on) return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit', 'विज़िट बुक करें')}</h1></div>${mine}<div class="card"><p class="muted" style="margin:0">${L('Visit booking is not open right now. Please call or come to the shop.', 'अभी विज़िट बुकिंग बंद है। कृपया फ़ोन करें या दुकान पर आएँ।')}</p></div></div></section>`;
-  const days = s.days.length ? `<p class="lab">${L('Choose a day', 'दिन चुनें')}</p><div class="daychips" role="group">${s.days.map(x => { const free = x.slots.reduce((n, t) => n + t.free, 0); return `<button class="${x.date === ui.vday ? 'on' : ''}" data-act="vday" data-arg="${esc(x.date)}" ${free ? '' : 'disabled'}><b>${esc(x.date === istToday() ? L('Today', 'आज') : L(...DAYN[x.wd]))}</b><small>${esc(fdate(x.date).replace(/^\S+\s/, ''))}</small></button>`; }).join('')}</div>
-  <p class="lab">${L('Choose a time', 'समय चुनें')}</p><div class="slots" role="group">${d.slots.map(t => `<button class="${t.t === ui.vtime ? 'on' : ''}" data-act="vtime" data-arg="${esc(t.t)}" ${t.free ? '' : 'disabled'}>${esc(hm(t.t))}${t.free ? '' : `<small>${L('Full', 'भरा')}</small>`}</button>`).join('')}</div>`
-    : `<p class="muted">${L('No free times in the next few days. Please call the shop.', 'अगले कुछ दिनों में कोई समय खाली नहीं। कृपया दुकान पर फ़ोन करें।')}</p>`;
-  return `<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit', 'विज़िट बुक करें')}</h1><p class="muted">${L('Pick a time to come to the shop, so you do not have to wait.', 'दुकान आने का समय चुनें, ताकि आपको इंतज़ार न करना पड़े।')}${h.days ? ' ' + L('Shop hours', 'दुकान का समय') + ': ' + esc(hoursText(h)) + '.' : ''}</p></div>
-  ${mine}
-  <div class="card"><h3>${L('When', 'कब')}</h3>${days}</div>
-  ${s.days.length ? `<div class="card"><h3>${L('Your details', 'आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name', 'आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="vmob" inputmode="tel" maxlength="16" autocomplete="tel-national"></div></div>
-  <label for="vsvc">${L('What is it for? (optional)', 'किस काम के लिए? (वैकल्पिक)')}</label><select id="vsvc"><option value="">${L('Not sure / something else', 'पता नहीं / कुछ और')}</option>${P.services.map(x => `<option value="${esc(x.id)}">${esc(nm(x))}</option>`).join('')}</select>
-  <label for="vnote">${L('Note for the shop (optional)', 'दुकान के लिए नोट (वैकल्पिक)')}</label><input id="vnote" maxlength="200">
-  <input id="vweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
-  <p class="small muted" style="margin:12px 0">${L('Please bring your original documents. Do not share OTPs or passwords with anyone.', 'कृपया अपने मूल दस्तावेज़ साथ लाएँ। OTP या पासवर्ड किसी को न बताएँ।')}</p>
-  <button class="pri big wide" data-act="visitBook">${ic('cal')}${ui.vtime ? L('Book ', 'बुक करें: ') + esc(fdate(ui.vday)) + ', ' + esc(hm(ui.vtime)) : L('Book visit', 'विज़िट बुक करें')}</button></div>` : ''}</div></section>`;
+  return featureView("booking", { P, VS, MV, DAYN, ui, L, esc, nm, fdate, hm, vchip, ic, hoursText, istToday });
 }
 
+// @owner-begin
 /* ---------- visit booking: owner ---------- */
 function vVisits() {
   const all = O.visits || [], t = istToday(), on = O.cfg.shop.visits && O.cfg.shop.visits.on;
@@ -1618,10 +1710,12 @@ const pushState = async () => {
   const was = ui.push + '|' + ui.pushN; ui.push = on ? 'on' : 'off'; ui.pushN = n || 0;
   if (was !== ui.push + '|' + ui.pushN && ui.view === 'settings') renderKeep();
 };
+// @owner-end
 let installEvt = null;
 /* Owner app: on the owner page the "Add to phone" app opens straight to the owner login (its own icon and name),
    and it can show phone notifications for new requests and chat messages while it is open or in the background. */
 const ownerApp = on => { if (window.OWNER_PAGE) return; const l = document.querySelector('link[rel="manifest"]'); if (!l || !(API || DEMO)) return; const want = on ? 'owner.webmanifest' : 'manifest.webmanifest'; if (!l.getAttribute('href').endsWith(want)) l.setAttribute('href', want); };
+// @owner-begin
 const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
 const notifyOwner = (title, body, tag) => {
   if (!canNotify() || Notification.permission !== 'granted' || localStorage.getItem(KP + 'ss-notify') === 'off') return;
@@ -1629,19 +1723,23 @@ const notifyOwner = (title, body, tag) => {
   if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // the owner is looking at the page: the pop-up message is enough
   navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: ROOT + 'icon-192.png', badge: ROOT + 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
 };
+// @owner-end
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 const isStandalone = () => !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
 const showApp = () => { if (isStandalone()) return false; try { return localStorage.getItem('mcc-appno') !== '1'; } catch (e) { return true; } };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 if ((DEMO || API) && 'serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register(ROOT + 'sw.js').catch(() => {}));
 
+// @owner-begin
 /* Owner summary: requests and fees for today and this month, and a download that opens in Excel */
 const sumOf = (from, to) => { const l = (O.list || []).filter(r => r.created >= from && r.created < to), paid = (O.list || []).flatMap(ledger).filter(e => e.at >= from && e.at < to);
   return { n: l.length, done: l.filter(r => r.status === 'done').length, paidN: paid.filter(e => e.amount >= 0).length, money: paid.reduce((a, e) => a + e.amount, 0), due: l.filter(r => r.status !== 'done').reduce((a, r) => a + Math.max(0, r.fee - received(r)), 0) }; };
 const monthStart = (y, m) => new Date(y, m, 1).getTime();
 const csvCell = v => { v = v == null ? '' : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
 const STN = { new: 'New', review: 'Being checked', correction: 'Correction asked', preview: 'Preview sent', signed: 'Signed, waiting for payment', paid: 'Payment sent', submitted: 'Submitted', done: 'Completed' };
+// @owner-end
 Object.assign(A, {
+// @owner-begin
   summary: () => {
     const now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), m0 = monthStart(now.getFullYear(), now.getMonth()), m1 = monthStart(now.getFullYear(), now.getMonth() + 1), p0 = monthStart(now.getFullYear(), now.getMonth() - 1);
     const T = sumOf(d0, d0 + 864e5), M = sumOf(m0, m1), Pm = sumOf(p0, m0);
@@ -1663,6 +1761,7 @@ Object.assign(A, {
     const nm = from ? new Date(from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }).replace(/\s+/g, '-') : 'all';
     saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), safeName(((P && P.shop && P.shop.name) || 'Shop') + ' requests ' + nm) + '.csv');
   },
+// @owner-end
   visit: async () => { if (ui.role !== 'customer') ui.role = 'customer'; try { [VS] = await Promise.all([call('visitSlots'), loadMyVisits()]); } catch (e) { fail(e); } go('visit'); },
   vday: a => { ui.vday = a; ui.vtime = ''; renderKeep(); },
   vtime: a => { ui.vtime = a; renderKeep(); },
@@ -1687,6 +1786,7 @@ Object.assign(A, {
       MV = MV.map(x => x.id === k.id ? { ...cancelled, key: k.key } : x);
       renderKeep(); refreshSlots(); toast(L('Visit cancelled', 'विज़िट रद्द हो गई')); } catch (e) { fail(e); }
   },
+// @owner-begin
   ovisit: async (a, b) => {
     const [id, act] = a.split('|');
     if (act === 'cancelled' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; }
@@ -1699,12 +1799,14 @@ Object.assign(A, {
     try { O.cfg.dates = await call('ownerSaveDate', ui.pin, { id: ui.editDate || '', en, hi: val('dhi'), date, svc: val('dsvc') }); ui.editDate = null; refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
   },
   delDate: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again', 'फिर दबाएँ'); return; } try { O.cfg.dates = await call('ownerDelDate', ui.pin, a); if (String(ui.editDate) === String(a)) ui.editDate = null; refreshPub(); render(); } catch (e) { ownerErr(e); } },
+// @owner-end
   install: async () => {
     if (installEvt) { installEvt.prompt(); try { const r = await installEvt.userChoice; if (r && r.outcome === 'accepted') A.appNo(); } catch (e) {} installEvt = null; return; }
     const steps = isIOS() ? [L('Open this website in Safari.', 'यह वेबसाइट Safari में खोलें।'), L('Tap the Share button (square with an arrow).', 'शेयर बटन (तीर वाला चौकोर) दबाएँ।'), L('Choose "Add to Home Screen", then Add.', '"Add to Home Screen" चुनें, फिर Add दबाएँ।')]
       : [L('Open this website in Chrome.', 'यह वेबसाइट Chrome में खोलें।'), L('Tap the menu ⋮ at the top right.', 'ऊपर दाईं ओर मेन्यू ⋮ दबाएँ।'), L('Choose "Add to Home screen" or "Install app", then Add.', '"Add to Home screen" या "Install app" चुनें, फिर Add दबाएँ।')];
     openModal(L('Add to your phone', 'फ़ोन में जोड़ें'), `<ol class="howto">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${L('The icon opens this website directly. Nothing extra is downloaded.', 'आइकन से यह वेबसाइट सीधे खुलेगी। कुछ अलग डाउनलोड नहीं होता।')}</p><button class="pri wide" data-act="closeModal">${L('OK', 'ठीक है')}</button>`);
   },
+// @owner-begin
   notifyOn: async (a, b) => {
     if (pushOk()) {
       if (b) b.disabled = true;
@@ -1736,6 +1838,7 @@ Object.assign(A, {
     await setPushCfg(null); ui.push = 'off'; render(); toast(L('Alerts are off on every phone', 'सभी फ़ोन पर अलर्ट बंद'));
   },
   remember: () => rememberPhone(true),
+// @owner-end
   appNo: () => { try { localStorage.setItem('mcc-appno', '1'); } catch (e) {} render(); }
 });
 
@@ -1746,14 +1849,36 @@ Object.assign(A, {
   const OWN = location.hash === '#owner' || !!window.OWNER_PAGE || /\/owner\/?$/.test(location.pathname);   // sugamseva.com/#owner opens the owner login
   if (OWN && !API) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   let shown = '';
-  if (API) { try { shown = localStorage.getItem(PKEY) || ''; if (!shown && window.PUB0) shown = JSON.stringify(window.PUB0); if (shown) { P = JSON.parse(shown); if (!OWN) { render(); if (HIST && location.hash) fromHash(); } } } catch (e) { shown = ''; } }
+  if (API) {
+    // A blocked or damaged browser cache must never hide the built-in catalogue.
+    try {
+      const cached = JSON.parse(localStorage.getItem(PKEY) || 'null');
+      if (typeof cached?.shop?.name === 'string' && Array.isArray(cached.services) &&
+          cached.services.every(s => s && typeof s.id === 'string' && Array.isArray(s.docs)) &&
+          Array.isArray(cached.updates) && Array.isArray(cached.dates)) P = cached;
+    } catch (e) {}
+    if (!P) P = window.PUB0;
+    if (P) {
+      shown = JSON.stringify(P);
+      if (!OWN) {
+        if (HIST && location.hash && !location.hash.startsWith('#req=')) fromHash();
+        else if (HIST && location.hash) { render(); fromHash(); }
+        else {
+          render();
+          if (['findSvc', 'toSvc', 'toTrack'].includes(window.initialAction)) A[window.initialAction]();
+          delete window.initialAction;
+        }
+      }
+    }
+  }
   // Speed: the owner page does not wait for the customer information; it opens at once (and reopens a login kept in this tab)
   const ownFast = OWN && API && !!shown;
   if (ownFast) ownerResume();
   // Only reuse a recent public catalogue. Transaction data comes from the server.
   if (API && shown && !OWN) try {
-    const age = Date.now() - Number(localStorage.getItem(PTIME));
-    if (age >= 0 && age < 60000 && shown === localStorage.getItem(PKEY)) return;
+    const savedAt = Number(localStorage.getItem(PTIME)), now = Date.now(), age = now - savedAt;
+    const day = time => Math.floor((time + 330 * 60000) / 864e5);
+    if (age >= 0 && age < 300000 && day(now) === day(savedAt) && shown === localStorage.getItem(PKEY)) return;
   } catch (e) {}
   try {
     const fresh = await (shown ? qcall : call)('getPublic'), s = JSON.stringify(fresh);

@@ -23,7 +23,15 @@ python -B build.py
 node tests/portal.test.mjs
 ```
 
-For the optional Chrome test, make `playwright-core` available to Node and run `node tests/browser.mjs`. The test intercepts page requests and uses a synthetic backend. It needs no production credentials. The service worker has separate simulated tests in `tests/portal.test.mjs`.
+For the optional Chrome test, make `playwright-core` available to Node and run `node tests/browser.mjs`. The test intercepts page requests and uses a synthetic backend. It needs no production credentials. Run `node tests/speed-browser.mjs` with the same environment for the feature downloads, storage fallback, local fonts, QR, owner bookmark and timing privacy checks. The service worker has separate simulated tests in `tests/portal.test.mjs`.
+
+## Page speed and monitoring
+
+Run the build after changing the views in `src/features/`. Publish those files and `fonts/` alongside the generated pages. The static pages request the booking, payment and chat views on demand. The demo and Apps Script embed them. The public build omits blocks between `// @owner-begin` and `// @owner-end`. Access control remains on the server. Keep the embedded public snapshot current when publishing catalogue changes.
+
+The page shows the built-in or stored catalogue immediately. It reuses recent public information for five minutes or until midnight in India. Owner edits invalidate the server-side projection and refresh the editing browser. Other open browsers may show older details until the next refresh. Fees and document requirements are checked again on the server. Payment destinations come from the signed request response.
+
+The customer homepage keeps one timing sample under `ss-timing-v1`. The next eligible public catalogue refresh can send the previous sample with the public request. Timing fields cover DNS, connection, wait, first byte, first paint, largest paint, catalogue and service worker use. The monitor skips owner, demo, hash entry, Global Privacy Control and Do Not Track visits. It adds no account, page URL, document or device identifiers. The Apps Script execution logs show rounded numeric fields under `public page timing ms` and server-side hit/miss durations under `catalogue hit ms` and `catalogue miss ms`. These are best-effort observations and may omit one-time visitors or navigations without storage. Server durations exclude Google startup and redirect time.
 
 ## Updating an existing deployment
 

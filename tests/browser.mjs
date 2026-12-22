@@ -24,6 +24,9 @@ try {
       const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read(path.slice(1)) });
     }
+    if (url.hostname === 'portal.test' && /^\/src\/features\/(chat|booking|payment)\.js$/.test(url.pathname)) {
+      return route.fulfill({ contentType: 'text/javascript', body: read(url.pathname.slice(1)) });
+    }
     if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
     const { fn, a } = req.postDataJSON();
     calls.push(fn);
@@ -112,7 +115,7 @@ try {
   await page.goto('https://portal.test/');
   await page.waitForSelector('[data-act="svc"]');
   assert.equal(publicCount(), count);
-  await page.evaluate(() => localStorage.setItem('ss-pub-at', String(Date.now() - 61000)));
+  await page.evaluate(() => localStorage.setItem('ss-pub-at', String(Date.now() - 301000)));
   mode = 'reorder';
   const config = db.cfg();
   const docs = config.services.find(s => s.id === 'aadhaar').docs;

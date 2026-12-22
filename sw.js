@@ -1,7 +1,7 @@
 // Lets the website be added to a phone home screen. Always tries the network first,
 // so customers see the latest version; the saved copy is used when offline, or when the
-// network is very slow (no answer in 4 seconds) so the page still opens quickly.
-const C = 'emitra-v13';
+// network is very slow (no answer in 1.2 seconds) so the page still opens quickly.
+const C = 'emitra-v14';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => /^emitra-v\d+$/.test(x) && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 // tapping an owner notification opens (or brings back) the owner page
@@ -68,17 +68,29 @@ self.addEventListener('fetch', e => {
   // pages: always ask the server if there is a newer version (cheap when nothing changed), so updates show at once
   // redirect 'manual': a moved page (like /owner to /owner/) goes back to the browser as a redirect; Safari refuses
   // a redirected response served by a service worker
-  const net = (r.mode === 'navigate' ? fetch(r.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' }) : fetch(r)).then(res => { if (res.ok && !res.redirected) { const cp = res.clone(); caches.open(C).then(c => c.put(r, cp)); } return res; });
+  const net = r.mode === 'navigate'
+    ? fetch(r.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' })
+    : fetch(r);
+  // Even if the cached page wins, keep the network update alive for the next visit.
+  e.waitUntil(net.then(res => {
+    if (!res.ok || res.redirected) return;
+    const copy = res.clone();
+    return caches.open(C).then(cache => cache.put(r, copy));
+  }).catch(() => {}));
   // the owner app page (/owner/) never falls back to the customer page
   const own = /\/owner\/?$/.test(new URL(r.url).pathname);
   const clean = m => m && m.redirected ? m.blob().then(b => new Response(b, { status: m.status, statusText: m.statusText, headers: m.headers })) : m;
   const cached = key => caches.open(C).then(cache => cache.match(key, { ignoreSearch: true }));
-  const saved = () => cached(r).then(m => m || (r.mode === 'navigate' && !own ? cached('./') : undefined)).then(clean);
-  if (r.mode !== 'navigate') return e.respondWith(net.catch(() => saved().then(m => m || Response.error())));
+  const saved = () => cached(r).then(m => m || (r.mode === 'navigate' && !own ? cached('./') : undefined)).then(clean).catch(() => null);
+  if (r.mode !== 'navigate') {
+    // Never serve a different feature version to a page after an update.
+    const asset = caches.open(C).then(cache => cache.match(r)).catch(() => null);
+    return e.respondWith(net.catch(() => asset.then(m => m || Response.error())));
+  }
   e.respondWith(new Promise(done => {
     let over = false; const finish = x => { if (!over) { over = true; done(x); } };
     // slow network: use the saved copy of this same page only (never another page)
-    const t = setTimeout(() => cached(r).then(clean).then(m => { if (m) finish(m); }), 4000);
+    const t = setTimeout(() => cached(r).then(clean).then(m => { if (m) finish(m); }).catch(() => {}), 1200);
     net.then(res => { clearTimeout(t); finish(res); }, () => { clearTimeout(t); saved().then(m => finish(m || Response.error())); });
   }));
 });

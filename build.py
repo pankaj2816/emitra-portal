@@ -5,7 +5,10 @@ r=lambda p:open(os.path.join(d,p),encoding='utf-8').read()
 shell,core,mock,app=r('src/shell.html'),r('src/core.js'),r('src/mock.js'),r('src/app.js')
 import sys; sys.path.insert(0,os.path.join(d,'src')); import minify
 # smaller pages: comments and indentation are left out of the script and styles (the code itself is unchanged)
-app=minify.js(app)
+import pages
+customer_app=minify.js(pages.views(r,pages.customer(app)))
+owner_app=minify.js(pages.views(r,app))
+embedded_app=minify.js(pages.views(r,app,embedded=True))
 shell=re.sub(r'(<style>)([\s\S]*?)(</style>)',lambda m:m.group(1)+'\n'+minify.css(m.group(2))+m.group(3),shell)
 import html as H
 init='''(function(){var m=mockDb();window.MOCK=makeCore(m.db);if(m.fresh){try{var x=mockSeed(window.MOCK);localStorage.setItem('demo-mcc-emitra-ui2',JSON.stringify({lang:'en',mine:[{id:x.id,key:x.key,mobile:x.mobile,name:'Sunita Sharma',svcName:{en:'Aadhaar update (address, name, DOB)',hi:'आधार अपडेट (पता, नाम, जन्मतिथि)'}}]}))}catch(e){console.error(e)}}})();'''
@@ -29,7 +32,7 @@ def seo(index):
     t.append('<script type="application/ld+json" id="shopld">'+json.dumps(ld,ensure_ascii=False).replace('</','<\\/')+'</script>')
     return '\n'.join(t)
 pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<link rel="icon" type="image/png" href="icon-192.png">'
-demo=shellq.replace('<!--SEO-->',seo(False)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',app)
+demo=pages.fonts(shellq,'./').replace('<!--SEO-->',seo(False)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',embedded_app)
 open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
 API='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
 pub0=r('src/pub-snapshot.json').strip().replace('</','<\\/')  # services/notices copy shown on first visit until the live copy arrives
@@ -39,16 +42,16 @@ cl=r('apps-script/Code.gs')
 gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
 gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
-site=shell.replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',app)
+site=pages.landing(pages.fonts(shell,'./'),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.
-own=shell.replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',app)
+own=pages.fonts(shell,'../').replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)
 own=re.sub(r'<title>[^<]*</title>','<title>Sugam Seva Owner</title>',own,count=1)
 os.makedirs(os.path.join(d,'owner'),exist_ok=True)
 open(os.path.join(d,'owner/index.html'),'w',encoding='utf-8').write(own)
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
-open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(shellq.replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',app))
+open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(pages.fonts(shellq,url).replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',embedded_app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)
 print('built'+('' if gcid else ' (website owner login off: googleClientId empty in apps-script/Code.gs)'))
 

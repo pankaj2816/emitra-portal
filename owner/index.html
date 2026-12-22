@@ -10,8 +10,7 @@
 <link rel="icon" type="image/png" href="../icon-192.png">
 <meta name="robots" content="noindex">
 <title>Sugam Seva Owner</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;800&display=optional" rel="stylesheet" media="print" onload="this.media='all'">
+<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('../fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('../fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('../fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('../fonts/mukta-devanagari-400-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('../fonts/mukta-devanagari-600-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('../fonts/mukta-devanagari-800-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffaf4,#160a0f);--ink:light-dark(#24121a,#f7ece7);--mut:light-dark(#6c5560,#c0a9b2);--card:light-dark(#fff,#22121a);--line:light-dark(#eedcd2,#3b2430);--rani:#7a1636;--rani2:light-dark(#7a1636,#e06a8e);--gold:#ffb02e;--soft:light-dark(#fbeee6,#2b1620);--bad:#d9412a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -446,9 +445,10 @@ LINK:['The review link must start with https://','रिव्यू लिं�
 NAME:['Please enter a name.','कृपया नाम लिखें।'],ACTION:['This action is not allowed.','यह काम नहीं हो सकता।'],SETUP:['The site is not set up yet. Run setup() in Apps Script.','साइट अभी सेटअप नहीं हुई है।']
 };
 let busy=0;
+let DEV='';
 let GID='';
 const PHKEY=(DEMO?'demo-':'')+'ss-dev';
-let DEV='';try{DEV=API?localStorage.getItem(PHKEY)||'':'';}catch(e){}
+try{DEV=API?localStorage.getItem(PHKEY)||'':'';}catch(e){}
 let deviceWrite=Promise.resolve();
 const setDev=k=>{
 DEV=k||'';
@@ -475,6 +475,49 @@ const rememberPhone=force=>{if(!API||!ui.pin||(DEV&&!force)||(!force&&!isStandal
 const token=ui.pin;
 return call('ownerDevice',token,'add').then(k=>{if(ui.pin!==token)return;if(k){setDev(k);if(force)toast(L('This phone is remembered. The owner app will open without signing in.','यह फ़ोन याद रखा गया। संचालक ऐप बिना साइन इन खुलेगा।'));}else toast(L('Could not remember this phone. Please try again.','यह फ़ोन याद नहीं रखा जा सका। फिर से कोशिश करें।'));if(ui.view==='settings')renderKeep();})
 .catch(e=>{toast(L('Could not remember this phone','यह फ़ोन याद नहीं रखा जा सका')+' ('+String(e&&e.message||e).slice(0,20)+')');});};
+function pageTiming(){
+if(!API||window.OWNER_PAGE||location.hash||navigator.doNotTrack==='1'||
+navigator.globalPrivacyControl||!window.performance)return null;
+const key='ss-timing-v1',sample={};
+const record=(k,ms)=>{
+if(Number.isFinite(ms))sample[k]=Math.min(60000,Math.max(0,Math.round(ms)));
+};
+const save=()=>{
+try{localStorage.setItem(key,JSON.stringify(sample));}catch(e){}
+};
+const nav=performance.getEntriesByType('navigation')[0];
+if(!nav)return null;
+record('dns',nav.domainLookupEnd-nav.domainLookupStart);
+record('connect',nav.connectEnd-nav.connectStart);
+record('wait',nav.responseStart-nav.requestStart);
+record('ttfb',nav.responseStart);
+record('worker',nav.workerStart?1:0);
+let previous;
+try{previous=JSON.parse(localStorage.getItem(key));}catch(e){}
+const report={};
+for(const k of['dns','connect','wait','ttfb','fcp','lcp','catalogue','worker']){
+const n=previous?.[k];
+if(Number.isInteger(n)&&n>=0&&n<=60000)report[k]=n;
+}
+let active=true;
+for(const type of['paint','largest-contentful-paint'])try{
+new PerformanceObserver(list=>{
+if(!active)return;
+for(const e of list.getEntries()){
+if(e.name==='first-contentful-paint')record('fcp',e.startTime);
+if(e.entryType==='largest-contentful-paint')record('lcp',e.startTime);
+}
+}).observe({type,buffered:true});
+}catch(e){}
+window.addEventListener('pagehide',()=>{active=false;save();},{once:true});
+setTimeout(save,5000);
+return{
+report:'ttfb'in report?report:undefined,
+finish:start=>{record('catalogue',performance.now()-start);save();}
+};
+}
+let timing;
+try{timing=pageTiming();}catch(e){}
 let quiet=false;
 const call=(fn,...a)=>new Promise((res,rej)=>{
 const show=!quiet;if(show){busy++;$('#busy').classList.add('on');}
@@ -483,7 +526,9 @@ const ok=v=>{done();res(v);},bad=e=>{done();rej(e);};
 try{
 if(API){
 const controller=new AbortController();
-const body=JSON.stringify({fn,a,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
+const monitor=fn==='getPublic'&&typeof timing!=='undefined'&&timing;
+const started=monitor&&performance.now();
+const body=JSON.stringify({fn,a,timing:monitor?monitor.report:undefined,g:GID&&/^owner/.test(fn)?GID:undefined,d:DEV&&/^owner/.test(fn)?DEV:undefined});
 const upload=body.length>100000||fn==='createRequest'||fn==='uploadPart';
 const ms=upload?Math.min(2700000,90000+Math.ceil(body.length/(fn==='uploadPart'?6250:12500))*1000)
 :/^(ownerFiles?|getFile)$/.test(fn)?600000:35000;
@@ -492,7 +537,7 @@ fetch(API,{signal:controller.signal,method:'POST',body,credentials:'omit',redire
 .then(r=>{if(!r.ok)throw new Error('NET');return r.json();})
 .then(j=>j&&j.e?bad(new Error(j.e)):ok(j?j.v:null))
 .catch(e=>bad(new Error(fn==='createRequest'?'UNCERTAIN':controller.signal.aborted?'TIMEOUT':'NET')))
-.finally(()=>clearTimeout(timeout));
+.finally(()=>{clearTimeout(timeout);if(monitor)monitor.finish(started);});
 }
 else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad)[fn](...a);
 else setTimeout(()=>{try{ok(JSON.parse(JSON.stringify(window.MOCK[fn](...a)??null)));}catch(e){bad(e);}},150);
@@ -814,25 +859,41 @@ const j=JSON.stringify(o);if(j===ldLast)return;ldLast=j;
 let el=document.getElementById('shopld');if(!el){el=document.createElement('script');el.type='application/ld+json';el.id='shopld';document.head.appendChild(el);}
 el.textContent=j;
 };
-let qrWait=false;
+const views={};
+const featurePaths={"booking":"./src/features/booking.js?v=bfb157188862","payment":"./src/features/payment.js?v=ffe08cae73c8","chat":"./src/features/chat.js?v=96e4fed93f5d"};
+const loadingViews=new Map(),failedViews=new Set();
+function featureView(name,props){
+if(views[name])return views[name](props);
+const retry=failedViews.has(name);
+if(!retry&&!loadingViews.has(name)){
+const path=ROOT+featurePaths[name];
+const task=import(path).then(mod=>{views[name]=mod.default;})
+.catch(()=>failedViews.add(name)).finally(()=>{
+loadingViews.delete(name);
+if(name==='chat'&&ui.chatOpen)paintChat();
+if(name==='payment'&&ui.view==='track'&&R?.status==='signed')renderKeep();
+if(name==='booking'&&ui.view==='visit')renderKeep();
+});
+loadingViews.set(name,task);
+}
+const html=retry?`<button data-act="retryView" data-arg="${name}">${L('Could not load. Retry','लोड नहीं हुआ। फिर प्रयास करें')}</button>`
+:`<p role="status">${L('Loading…','लोड हो रहा है…')}</p>`;
+if(name==='chat'){
+props.box.innerHTML=`<div id="chatbox" class="card">${html}<button data-act="chatClose">${L('Close','बंद करें')}</button></div>`;
+return;
+}
+return`<div class="wrap card">${html}</div>`;
+}
+let qrWait=false,qrFailed=false;
 const needQR=()=>{
-if(window.qrcode||qrWait||!document.head)return;qrWait=true;
+if(window.qrcode||qrWait||qrFailed||!document.head)return;qrWait=true;
 const sc=document.createElement('script');sc.src=ROOT+'src/vendor/qrcode.min.js';
-sc.onload=sc.onerror=()=>{qrWait=false;if(typeof renderKeep==='function')renderKeep();};
+sc.onload=sc.onerror=()=>{qrWait=false;qrFailed=!window.qrcode;if(ui.view==='track'&&R?.status==='signed')renderKeep();};
 document.head.appendChild(sc);
 };
 function payCard(r){
-const upi=(r.paymentUpi||'').trim(),link=upi?`upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${r.fee}&cu=INR&tn=${encodeURIComponent(r.id)}`:'';
-let qr='';
-if(upi&&!window.qrcode)needQR();
-if(upi&&window.qrcode){try{const q=qrcode(0,'M');q.addData(link);q.make();qr=`<div class="qr">${q.createSvgTag(5,2)}</div>`;}catch(e){}}
-if(!qr)qr=`<div class="qrph">${upi&&qrWait?L('Loading QR code…','QR कोड लोड हो रहा है…'):upi?L('QR could not load. Use the UPI ID below.','QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।'):L('The shop has not added a UPI ID yet. Please pay at the shop.','दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
-if(!upi)return`<div class="card"><h3>${L('Pay','भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.','कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone||'').trim()?`<p class="small muted">${L('Shop phone','दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>`:''}</div>`;
-return`<div class="card"><h3>${L('Pay','भुगतान करें')} <span class="fee">${rupee(r.fee)}</span></h3><div class="two"><div>${qr}${upi?`<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app','UPI ऐप खोलें')}</a>`:''}</div>
-  <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.','किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
-  <label>${L('Payment screenshot','भुगतान का स्क्रीनशॉट')}</label><div class="row payproof">${payProof?`<button class="dprevb" data-act="viewProof" aria-label="${L('View','देखें')}">${/^data:image\//.test(payProof.data)?`<img src="${esc(payProof.data)}" alt="">`:`<span class="dprevb dpdf">${ic('file')}<span>PDF · ${esc(payProof.name)}</span></span>`}</button>`:''}<label class="btn sm ${payProof?'':'pri'}">${ic('upload')}${payProof?L('Change','बदलें'):L('Attach screenshot','स्क्रीनशॉट लगाएँ')}<input type="file" accept="image/*,application/pdf" id="payf" hidden></label></div>
-  <label for="utr">${L('UTR / transaction number (12 digits)','UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot','स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid','मैंने भुगतान कर दिया')}</button>
-  <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.','आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
+if(r.paymentUpi)needQR();
+return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof});
 }
 const voidNote=r=>r.voided&&r.voided.length?`<div class="card"><h3>${L('Cancelled approvals','रद्द स्वीकृतियाँ')}</h3>${r.voided.map(v=>`<p class="small">${esc(v.code||'')} · ${esc(v.name||'')} · ${L('cancelled','रद्द')} ${esc(fmt(v.at))}: ${esc(v.why)}</p>`).join('')}</div>`:'';
 const ackText=a=>`${a.shop} - ${L('Customer approval','ग्राहक स्वीकृति')}\n${a.id} | ${a.svcName.en}\n${a.name} | ${a.mobile}\n${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>k+': '+v).join('\n')}\n${L('Amount','राशि')}: ${rupee(a.fee)}\n${L('Signed by','साइन किया')}: ${a.signName}, ${fmt(a.at)}\n${L('Verification code','सत्यापन कोड')}: ${a.code}`;
@@ -1016,7 +1077,8 @@ if(!P)return;
 let h;
 ownerApp(ui.role==='owner');
 if(ui.role==='owner')h=!ui.pin||!O?vLogin():({reqs:vReqs,oreq:vOReq,services:vServices,osvc:vOSvc,updates:vUpdates,settings:vSettings,chats:vChats,visits:vVisits}[ui.view]||vReqs)();
-else h=({home:vHome,service:vService,track:vTrack,help:vHelp,visit:vVisit}[ui.view]||vHome)();
+else
+h=({home:vHome,service:vService,track:vTrack,help:vHelp,visit:vVisit}[ui.view]||vHome)();
 $('#app').innerHTML=h;
 document.body.classList.toggle('owner',ui.role==='owner'&&!!ui.pin&&!!O);
 document.body.classList.toggle('hasbar',ui.role==='customer'&&ui.view==='service');
@@ -1032,7 +1094,9 @@ const y=window.scrollY;render();
 for(const id in keep){const i=document.getElementById(id);if(!i||i.type==='file')continue;if(i.type==='checkbox')i.checked=keep[id];else i.value=keep[id];}
 window.scrollTo(0,y);
 }
-const go=(v,extra={},replace)=>{if(ui.view==='oreq'&&v!=='oreq')clearDocs();if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;if(HIST&&history.state&&history.state.m)replace=true;}Object.assign(ui,extra,{view:v});$('#toast').classList.remove('on');render();window.scrollTo(0,0);pushView(replace);};
+const go=(v,extra={},replace)=>{
+if(ui.view==='oreq'&&v!=='oreq')clearDocs();
+if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;if(HIST&&history.state&&history.state.m)replace=true;}Object.assign(ui,extra,{view:v});$('#toast').classList.remove('on');render();window.scrollTo(0,0);pushView(replace);};
 const HIST=!!(API||DEMO);
 let sending=false;
 const keepCur=()=>{try{sessionStorage.setItem('ss-cur',JSON.stringify({id:R.id,m:RM,k:RK}));}catch(e){}};
@@ -1047,7 +1111,12 @@ const id=h.slice(5);
 if(!(R&&R.id===id)){let c=null;try{c=JSON.parse(sessionStorage.getItem('ss-cur')||'null');}catch(e){}if(!c||c.id!==id){const m=ui.mine.find(x=>x.id===id);if(m)c={id,m:m.mobile,k:m.key};}
 if(c){try{R=await call('getRequest',c.id,c.m,c.k||'');RM=c.m;RK=c.k||'';}catch(e){R=null;}}}
 if(R&&R.id===id)v='track';
-}else if(h==='#help'||h==='#visit')v=h.slice(1);
+}else if(h==='#visit'){
+v='visit';
+Promise.all([qcall('visitSlots'),loadMyVisits()]).then(([slots])=>{
+if(ui.view==='visit'){VS=slots;renderKeep();}
+}).catch(fail);
+}else if(h==='#help')v='help';
 else if(h.startsWith('#svc=')&&P)toast(L('This service is not available right now.','यह सेवा अभी उपलब्ध नहीं है।'));
 Object.assign(ui,extra,{role:'customer',view:v});render();if(v==='home'&&h)pushView(true);window.scrollTo(0,0);
 };
@@ -1293,6 +1362,11 @@ const A={
 home:()=>go(ui.role==='owner'?'reqs':'home'),
 role:async a=>{ui.role=a;ui.chatOpen=false;if(a==='owner'&&!ui.pin&&API&&BRAND.gcid&&!GID&&!DEV)ui.ost={isOwner:false,hasPin:true};else if(a==='owner'&&!ui.pin){try{ui.ost=await call('ownerStatus');if(DEV&&!ui.ost.isOwner&&!GID)setDev('');}catch(e){if(fail(e)==='GWRONG')GID='';ui.ost={isOwner:false,hasPin:true};}}go(a==='owner'?'reqs':'home');},
 setPin:async()=>{const a=val('np1');if(!/^\S{8,32}$/.test(a))return toast(L(...ERR.PINFMT));if(a!==val('np2'))return toast(L('The two PINs do not match.','दोनों PIN अलग हैं।'));try{ui.pin=await call('ownerSetPin',a,val('scode'));ui.ost={isOwner:true,hasPin:true};await loadOwner();go('reqs');rememberPhone();toast(L('PIN saved','PIN सेव हो गया'));}catch(e){fail(e);}},
+retryView:name=>{
+if(!failedViews.delete(name))return;
+featurePaths[name]+='&retry=1';
+if(name==='chat')paintChat();else renderKeep();
+},
 reloadPage:()=>location.reload(),
 lang:()=>{ui.lang=ui.lang==='hi'?'en':'hi';langChosen=true;saveUi();if(ui.view==='service'){renderKeep();if($('#cok'))$('#cok').checked=false;}else render();},
 svc:a=>{pinService(a);go('service',{svc:a});},
@@ -1501,7 +1575,9 @@ reset:(a,b)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap a
 let seen=Date.now(),lastPing=Date.now();
 const ping=()=>{if(!ui.pin||Date.now()-lastPing<4*60e3)return;lastPing=Date.now();const ok=()=>{},bad=e=>{if(/SESSION|NOTOWNER/.test(String(e&&e.message||e)))ownerErr(e);};
 if(API)qcall('ownerPing',ui.pin).then(ok,bad);else if(window.google&&google.script&&google.script.run)google.script.run.withSuccessHandler(ok).withFailureHandler(bad).ownerPing(ui.pin);else{try{window.MOCK.ownerPing(ui.pin);}catch(e){bad(e);}}};
-['click','keydown','input'].forEach(t=>document.addEventListener(t,()=>{seen=Date.now();ping();},true));
+['click','keydown','input'].forEach(t=>document.addEventListener(t,()=>{seen=Date.now();
+ping();
+},true));
 const DKEY=KP+'mcc-odraft';
 const draftInputs=()=>Array.from(document.querySelectorAll('[data-field],#ffee,#fmsg'),i=>[i.id,i.value]);
 const saveDraft=()=>{
@@ -1601,24 +1677,7 @@ const n=CHD?CHD.unread:0;
 box.innerHTML=`<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us','हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us','हमसे चैट करें')}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;
 return;
 }
-const head=`<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0])||'S')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner','दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close','बंद करें')}">✕</button></div>`;
-if(!CH){
-const me=ui.mine[0]||{};
-box.innerHTML=`<div id="chatbox" role="dialog" aria-label="${L('Chat','चैट')}">${head}${closedNote()}<div class="cbody">
-    <p style="margin-top:0">${L('Ask us anything: documents needed, fees, timings or your request. The owner will reply here.','कुछ भी पूछें: ज़रूरी दस्तावेज़, शुल्क, समय या आपका आवेदन। संचालक यहीं जवाब देंगे।')}</p>
-    <label for="chn">${L('Your name','आपका नाम')}</label><input id="chn" autocomplete="name" maxlength="60" value="${esc(me.name||'')}">
-    <label for="chm">${L('Mobile number (optional)','मोबाइल नंबर (वैकल्पिक)')}</label><input id="chm" inputmode="tel" maxlength="16" autocomplete="tel" value="${esc(me.mobile||'')}">
-    <div class="hp" aria-hidden="true"><label for="chw">Website</label><input id="chw" tabindex="-1" autocomplete="off"></div>
-    <label for="chq">${L('Your message','आपका संदेश')}</label><textarea id="chq" maxlength="400" rows="3"></textarea>
-    <p class="small muted" style="margin:8px 0">${esc(L(...CHAT_SAFE))}</p>
-    <button class="pri big" data-act="chatStart" style="width:100%">${ic('send')}${L('Start chat','चैट शुरू करें')}</button></div></div>`;
-return;
-}
-const h=P.shop.hours;
-box.innerHTML=`<div id="chatbox" role="dialog" aria-label="${L('Chat','चैट')}">${head}${closedNote()}<div class="cbody" id="cmsgs-wrap"><div class="cmsgs" id="cmsgs">${chatMsgs()}</div></div>
-  <div class="cin"><textarea id="ctext" maxlength="400" rows="1" placeholder="${L('Type a message','संदेश लिखें')}" aria-label="${L('Message','संदेश')}"></textarea><button class="pri" data-act="chatSend" aria-label="${L('Send','भेजें')}">${ic('send')}</button></div>
-  <div class="cfoot"><span>${h&&h.on?esc(L('Shop hours: ','दुकान का समय: ')+hoursText(h)):L('The owner replies here, usually during shop hours.','संचालक यहीं जवाब देंगे, आमतौर पर दुकान के समय में।')}</span><button data-act="chatForget">${L('End chat on this device','इस डिवाइस पर चैट बंद करें')}</button></div></div>`;
-toBottom('#cmsgs-wrap');
+return featureView("chat",{box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom});
 }
 function chatMsgs(){
 if(!CHD)return`<p class="muted small">${L('Loading…','लोड हो रहा है…')}</p>`;
@@ -1724,7 +1783,8 @@ if(ui.role==='customer'&&ui.view==='track'&&R&&!document.hidden&&!idle&&now-trac
 },4e3);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
 if(ui.role==='customer'&&ui.view==='track'&&R&&Date.now()-trackAt>5e3)pollTrack();
-if(ui.role==='owner'&&ui.pin&&O&&Date.now()-ownerChatAt>5e3)pollOwner();});
+if(ui.role==='owner'&&ui.pin&&O&&Date.now()-ownerChatAt>5e3)pollOwner();
+});
 let trackAt=Date.now(),trackBusy=false;
 const trackSig=r=>JSON.stringify(r?[r.rev,r.paymentUpi,r.status,r.msg,r.appNo,r.fee,r.form,r.preview,r.receipt,r.pay,r.payBad,r.docs,r.sign,r.voided]:null);
 async function pollTrack(){
@@ -1819,22 +1879,7 @@ VS=slots;renderKeep();
 }catch(e){if(ui.view==='visit')toast(L('Reopen this page to refresh times.','समय अपडेट करने के लिए पेज फिर खोलें।'));}
 }
 function vVisit(){
-const h=P.shop.hours||{},s=VS||{days:[]},d=s.days.find(x=>x.date===ui.vday)||s.days[0];
-if(d&&ui.vday!==d.date){ui.vday=d.date;ui.vtime='';}
-const mine=MV.length?`<div class="card"><h3>${L('Your visits','आपकी विज़िट')}</h3>${MV.map(v=>`<div class="vrow"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b>${v.svcName?`<small>${esc(nm(v.svcName))}</small>`:''}<small>${L('Booking ID','बुकिंग ID')}: ${esc(v.id)}</small></div><div class="vact">${vchip(v.status)}${v.status==='booked'?`<button class="sm bad" data-act="visitCancel" data-arg="${esc(v.id)}">${L('Cancel','रद्द करें')}</button>`:''}</div></div>`).join('')}<p class="small muted" style="margin:10px 0 0">${L('Saved on this device only.','केवल इसी डिवाइस पर सेव है।')}</p></div>`:'';
-if(!P.shop.visits||!P.shop.visits.on)return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit','विज़िट बुक करें')}</h1></div>${mine}<div class="card"><p class="muted" style="margin:0">${L('Visit booking is not open right now. Please call or come to the shop.','अभी विज़िट बुकिंग बंद है। कृपया फ़ोन करें या दुकान पर आएँ।')}</p></div></div></section>`;
-const days=s.days.length?`<p class="lab">${L('Choose a day','दिन चुनें')}</p><div class="daychips" role="group">${s.days.map(x=>{const free=x.slots.reduce((n,t)=>n+t.free,0);return`<button class="${x.date===ui.vday?'on':''}" data-act="vday" data-arg="${esc(x.date)}" ${free?'':'disabled'}><b>${esc(x.date===istToday()?L('Today','आज'):L(...DAYN[x.wd]))}</b><small>${esc(fdate(x.date).replace(/^\S+\s/,''))}</small></button>`;}).join('')}</div>
-  <p class="lab">${L('Choose a time','समय चुनें')}</p><div class="slots" role="group">${d.slots.map(t=>`<button class="${t.t===ui.vtime?'on':''}" data-act="vtime" data-arg="${esc(t.t)}" ${t.free?'':'disabled'}>${esc(hm(t.t))}${t.free?'':`<small>${L('Full','भरा')}</small>`}</button>`).join('')}</div>`
-:`<p class="muted">${L('No free times in the next few days. Please call the shop.','अगले कुछ दिनों में कोई समय खाली नहीं। कृपया दुकान पर फ़ोन करें।')}</p>`;
-return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit','विज़िट बुक करें')}</h1><p class="muted">${L('Pick a time to come to the shop, so you do not have to wait.','दुकान आने का समय चुनें, ताकि आपको इंतज़ार न करना पड़े।')}${h.days?' '+L('Shop hours','दुकान का समय')+': '+esc(hoursText(h))+'.':''}</p></div>
-  ${mine}
-  <div class="card"><h3>${L('When','कब')}</h3>${days}</div>
-  ${s.days.length?`<div class="card"><h3>${L('Your details','आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name','आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number','मोबाइल नंबर')}</label><input id="vmob" inputmode="tel" maxlength="16" autocomplete="tel-national"></div></div>
-  <label for="vsvc">${L('What is it for? (optional)','किस काम के लिए? (वैकल्पिक)')}</label><select id="vsvc"><option value="">${L('Not sure / something else','पता नहीं / कुछ और')}</option>${P.services.map(x=>`<option value="${esc(x.id)}">${esc(nm(x))}</option>`).join('')}</select>
-  <label for="vnote">${L('Note for the shop (optional)','दुकान के लिए नोट (वैकल्पिक)')}</label><input id="vnote" maxlength="200">
-  <input id="vweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
-  <p class="small muted" style="margin:12px 0">${L('Please bring your original documents. Do not share OTPs or passwords with anyone.','कृपया अपने मूल दस्तावेज़ साथ लाएँ। OTP या पासवर्ड किसी को न बताएँ।')}</p>
-  <button class="pri big wide" data-act="visitBook">${ic('cal')}${ui.vtime?L('Book ','बुक करें: ')+esc(fdate(ui.vday))+', '+esc(hm(ui.vtime)):L('Book visit','विज़िट बुक करें')}</button></div>`:''}</div></section>`;
+return featureView("booking",{P,VS,MV,DAYN,ui,L,esc,nm,fdate,hm,vchip,ic,hoursText,istToday});
 }
 function vVisits(){
 const all=O.visits||[],t=istToday(),on=O.cfg.shop.visits&&O.cfg.shop.visits.on;
@@ -2020,12 +2065,33 @@ appNo:()=>{try{localStorage.setItem('mcc-appno','1');}catch(e){}render();}
 const OWN=location.hash==='#owner'||!!window.OWNER_PAGE||/\/owner\/?$/.test(location.pathname);
 if(OWN&&!API)try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
 let shown='';
-if(API){try{shown=localStorage.getItem(PKEY)||'';if(!shown&&window.PUB0)shown=JSON.stringify(window.PUB0);if(shown){P=JSON.parse(shown);if(!OWN){render();if(HIST&&location.hash)fromHash();}}}catch(e){shown='';}}
+if(API){
+try{
+const cached=JSON.parse(localStorage.getItem(PKEY)||'null');
+if(typeof cached?.shop?.name==='string'&&Array.isArray(cached.services)&&
+cached.services.every(s=>s&&typeof s.id==='string'&&Array.isArray(s.docs))&&
+Array.isArray(cached.updates)&&Array.isArray(cached.dates))P=cached;
+}catch(e){}
+if(!P)P=window.PUB0;
+if(P){
+shown=JSON.stringify(P);
+if(!OWN){
+if(HIST&&location.hash&&!location.hash.startsWith('#req='))fromHash();
+else if(HIST&&location.hash){render();fromHash();}
+else{
+render();
+if(['findSvc','toSvc','toTrack'].includes(window.initialAction))A[window.initialAction]();
+delete window.initialAction;
+}
+}
+}
+}
 const ownFast=OWN&&API&&!!shown;
 if(ownFast)ownerResume();
 if(API&&shown&&!OWN)try{
-const age=Date.now()-Number(localStorage.getItem(PTIME));
-if(age>=0&&age<60000&&shown===localStorage.getItem(PKEY))return;
+const savedAt=Number(localStorage.getItem(PTIME)),now=Date.now(),age=now-savedAt;
+const day=time=>Math.floor((time+330*60000)/864e5);
+if(age>=0&&age<300000&&day(now)===day(savedAt)&&shown===localStorage.getItem(PKEY))return;
 }catch(e){}
 try{
 const fresh=await(shown?qcall:call)('getPublic'),s=JSON.stringify(fresh);
