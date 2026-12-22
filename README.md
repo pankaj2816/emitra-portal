@@ -37,6 +37,10 @@ The customer homepage keeps aggregate counts and recent timings under `ss-timing
 
 Leaving an application clears its unsent files. Retrying from the same open form preserves them. A booking retry uses the same attempt token for unchanged details. On returning to the visits screen in that tab, the receipt lookup can restore a successful booking even if its time is full. Clearing browser storage may prevent recovery. Unfinished applications still require manual deletion by the owner.
 
+The signing screen shows the request's published fee, including zero, above the signature pad. A rejected booking clears only the matching retry attempt. Timeouts and lost replies retain the attempt for receipt recovery.
+
+If manual deletion stops at a missing signature, open the pending request. Check the linked signature with the owning account and check Drive Trash. If access was lost, restore access and retry. Only tick the confirmation when you have verified permanent deletion of that exact file. Retry deletion and confirm the second tap. Each missing signature needs its own confirmation. Reachable files are still moved to Trash. Unrecognized Drive errors stay pending.
+
 ## Updating an existing deployment
 
 Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. When deploying with clasp, create **two separate versions** with identical source. Use `ANYONE_ANONYMOUS` for the customer version and `MYSELF` for the owner version, both with `USER_DEPLOYING`. Update each existing deployment ID only with its matching version. Confirm that a signed-out request to the private owner URL redirects to Google sign-in and that the customer endpoint returns the public catalogue. Keep the same separation for rollback. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.

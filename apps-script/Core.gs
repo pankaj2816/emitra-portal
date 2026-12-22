@@ -84,16 +84,16 @@ function makeCore(db) {
   };
   // Only signatures created by a failed operation can enter this queue.
   // A lost acknowledgement can leave a perfectly valid signed row.
-  const checkApproval = (id, file) => {
+  const checkApproval = (id, file, confirmed = []) => {
     const r = db.get(id);
-    if (!r || ![r.sign, ...(r.voided || [])].some(s => s && s.img === file)) db.dropFile(file);
+    if (!r || ![r.sign, ...(r.voided || [])].some(s => s && s.img === file)) db.dropFile(file, confirmed.includes(file));
   };
-  const retryApprovals = only => {
+  const retryApprovals = (only, confirmed = []) => {
     if (!db.pendingApprovals) return;
     for (const {id, file} of db.pendingApprovals()) {
       if (only && only !== id) continue;
       try {
-        tx(() => checkApproval(id, file));
+        tx(() => checkApproval(id, file, confirmed));
         db.clearApproval(file);
       } catch (e) {
         au('Signature cleanup pending ' + id);
@@ -149,7 +149,7 @@ function makeCore(db) {
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
-    sigImg: r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
+    sigImg: !r.cleanup && r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
     ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, ok: settled(r), received: amount(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
@@ -159,6 +159,7 @@ function makeCore(db) {
   });
   const ownerPreview = f => f ? Object.assign({ url: db.fileUrl(f.id) }, f) : null;
   const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
+    cleanupFile: r.cleanup === 'delete' ? r.cleanupFile || '' : '',
     ...(r.draft || {}), draftSaved: !!r.draft,
     note: r.note, log: r.log, consent: r.consent,
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
@@ -269,7 +270,7 @@ function makeCore(db) {
   // A row marked for cleanup is the durable retry record. Never remove it first.
   const cleanFiles = r => {
     db.trash(r.id);
-    for (const item of [...(r.voided || []), r.sign]) if (item && item.img) db.dropFile(item.img);
+    for (const item of [...(r.voided || []), r.sign]) if (item && item.img) db.dropFile(item.img, (r.confirmedGone || []).includes(item.img));
   };
   const api = {
     getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
@@ -623,6 +624,11 @@ function makeCore(db) {
           const current = reviewInfo(r);
           if (['activity', 'keep', 'archived'].some(k => p[k] !== undefined && p[k] !== current[k])) E('STATE');
           if (p.rev !== revision(r) || (r.cleanup && a !== 'delete')) E('STATE');
+          if (p.confirmGone) {
+            if (a !== 'delete' || r.cleanup !== 'delete' || r.cleanupFile !== p.confirmGone) E('STATE');
+            r.confirmedGone = [...new Set([...(r.confirmedGone || []), p.confirmGone])];
+          }
+          delete r.cleanupFile;
           bump(r);
           if (a === 'delete') { r.cleanup = 'delete'; db.put(r); }
           else {
@@ -634,7 +640,8 @@ function makeCore(db) {
         });
         if (a === 'delete') {
           try {
-            retryApprovals(id);
+            if (p.confirmGone) au('Owner confirmed permanently deleted signature for ' + id);
+            retryApprovals(id, record.confirmedGone);
             cleanFiles(record);
             tx(() => {
               const current = db.get(id);
@@ -643,6 +650,16 @@ function makeCore(db) {
               db.del(id);
             });
           } catch (e) {
+            if (e.unavailableFile) {
+              tx(() => {
+                const current = db.get(id);
+                if (current && current.cleanup === 'delete' && revision(current) === revision(record)) {
+                  current.cleanupFile = e.unavailableFile;
+                  bump(current);
+                  db.put(current);
+                }
+              });
+            }
             au('Manual cleanup pending ' + id);
             E('CLEANUP');
           }

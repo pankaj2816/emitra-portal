@@ -220,6 +220,27 @@ try {
   await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
   assert.equal(await page.inputValue('#fmsg'), 'Changed during save');
   console.log('PASS actions locked and in-flight edits retained after save and reopen');
+  // A failed deletion must never check the missing-file acknowledgement itself.
+  await page.evaluate(()=>{
+    const get=window.MOCK.ownerGet;
+    window.MOCK.ownerGet=(...args)=>({...get(...args),cleanup:'delete',cleanupFile:'missing-image'});
+    window.missingRetries=[];
+    window.MOCK.ownerAct=(_token,_id,action,params)=>{
+      if(action!=='delete') throw Error('Unexpected action');
+      window.missingRetries.push(params.confirmGone || '');
+      if(!params.confirmGone) throw Error('CLEANUP');
+      return null;
+    };
+  });
+  await remove.click();await remove.click();
+  await page.waitForSelector('#confirmGone');
+  assert.equal(await page.isChecked('#confirmGone'),false);
+  assert.equal(await page.getAttribute('a[href*="missing-image"]','href'),'https://drive.google.com/file/d/missing-image/view');
+  await page.check('#confirmGone');
+  await remove.click();await remove.click();
+  await page.waitForSelector('[data-act="oreq"]');
+  assert.deepEqual(await page.evaluate(()=>window.missingRetries),['','missing-image']);
+  console.log('PASS owner reviews exact missing signature and explicitly retries deletion');
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.locator('[data-act="logout"]:visible').first().click();
   await page.waitForSelector('#pin');

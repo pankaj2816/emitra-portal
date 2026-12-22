@@ -323,7 +323,25 @@ function gdb_(catalogueRevision) {
       const left = Math.max(1, Math.round(3600 - (now - t0) / 1000));
       cache.put(k, (n + 1) + '|' + t0, left);
     },
-    dropFile: id => { const f = DriveApp.getFileById(id); if (!f.isTrashed()) f.setTrashed(true); try { cache.remove('sf:' + id); } catch (e) {} },
+    dropFile: (id, confirmedGone = false) => {
+      let f;
+      try { f = DriveApp.getFileById(id); }
+      catch (e) {
+        // A Drive lookup can conflate a deleted file with inaccessible content.
+        // An owner may attest permanent deletion only for the exact pending ID.
+        const message = String(e.message || e);
+        if (!/no item with the given id could be found|file not found|no such file|does not exist/i.test(message) ||
+            /403|access denied|permission denied|quota|rate limit|timed? out|service unavailable/i.test(message)) throw e;
+        if (!confirmedGone) {
+          const unavailable = Error('SIGNATURE_UNAVAILABLE');
+          unavailable.unavailableFile = id;
+          throw unavailable;
+        }
+      }
+      // Even after confirmation, always dispose of a file that is now reachable.
+      if (f && !f.isTrashed()) f.setTrashed(true);
+      try { cache.remove('sf:' + id); } catch (e) {}
+    },
     get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(RQ().getRange(i, 7).getValue()) : null; },
     // Match the dedicated JSON field in existing column G. No sheet migration required.
     bySubmission: hash => {

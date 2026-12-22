@@ -472,16 +472,16 @@ function makeCore(db) {
   };
   // Only signatures created by a failed operation can enter this queue.
   // A lost acknowledgement can leave a perfectly valid signed row.
-  const checkApproval = (id, file) => {
+  const checkApproval = (id, file, confirmed = []) => {
     const r = db.get(id);
-    if (!r || ![r.sign, ...(r.voided || [])].some(s => s && s.img === file)) db.dropFile(file);
+    if (!r || ![r.sign, ...(r.voided || [])].some(s => s && s.img === file)) db.dropFile(file, confirmed.includes(file));
   };
-  const retryApprovals = only => {
+  const retryApprovals = (only, confirmed = []) => {
     if (!db.pendingApprovals) return;
     for (const {id, file} of db.pendingApprovals()) {
       if (only && only !== id) continue;
       try {
-        tx(() => checkApproval(id, file));
+        tx(() => checkApproval(id, file, confirmed));
         db.clearApproval(file);
       } catch (e) {
         au('Signature cleanup pending ' + id);
@@ -537,7 +537,7 @@ function makeCore(db) {
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
     sign: r.sign ? { name: r.sign.name, at: r.sign.at } : null,
-    sigImg: r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
+    sigImg: !r.cleanup && r.sign && r.sign.img ? (db.readSmall || db.readFile)(r.sign.img).data : '',
     ack: r.ack, ackOk: !!r.ack && (r.purged ? !!r.ackOkAtPurge : code(r) === r.ack.code), pay: r.pay ? { utr: r.pay.utr, at: r.pay.at, mode: r.pay.mode, ok: settled(r), received: amount(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof ? { name: r.pay.proof.name } : null } : null, payBad: r.payBad || null,
     voided: (r.voided || []).map(v => ({ code: v.code, name: v.name, at: v.at, why: v.why }))
   });
@@ -547,6 +547,7 @@ function makeCore(db) {
   });
   const ownerPreview = f => f ? Object.assign({ url: db.fileUrl(f.id) }, f) : null;
   const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
+    cleanupFile: r.cleanup === 'delete' ? r.cleanupFile || '' : '',
     ...(r.draft || {}), draftSaved: !!r.draft,
     note: r.note, log: r.log, consent: r.consent,
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
@@ -657,7 +658,7 @@ function makeCore(db) {
   // A row marked for cleanup is the durable retry record. Never remove it first.
   const cleanFiles = r => {
     db.trash(r.id);
-    for (const item of [...(r.voided || []), r.sign]) if (item && item.img) db.dropFile(item.img);
+    for (const item of [...(r.voided || []), r.sign]) if (item && item.img) db.dropFile(item.img, (r.confirmedGone || []).includes(item.img));
   };
   const api = {
     getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
@@ -1011,6 +1012,11 @@ function makeCore(db) {
           const current = reviewInfo(r);
           if (['activity', 'keep', 'archived'].some(k => p[k] !== undefined && p[k] !== current[k])) E('STATE');
           if (p.rev !== revision(r) || (r.cleanup && a !== 'delete')) E('STATE');
+          if (p.confirmGone) {
+            if (a !== 'delete' || r.cleanup !== 'delete' || r.cleanupFile !== p.confirmGone) E('STATE');
+            r.confirmedGone = [...new Set([...(r.confirmedGone || []), p.confirmGone])];
+          }
+          delete r.cleanupFile;
           bump(r);
           if (a === 'delete') { r.cleanup = 'delete'; db.put(r); }
           else {
@@ -1022,7 +1028,8 @@ function makeCore(db) {
         });
         if (a === 'delete') {
           try {
-            retryApprovals(id);
+            if (p.confirmGone) au('Owner confirmed permanently deleted signature for ' + id);
+            retryApprovals(id, record.confirmedGone);
             cleanFiles(record);
             tx(() => {
               const current = db.get(id);
@@ -1031,6 +1038,16 @@ function makeCore(db) {
               db.del(id);
             });
           } catch (e) {
+            if (e.unavailableFile) {
+              tx(() => {
+                const current = db.get(id);
+                if (current && current.cleanup === 'delete' && revision(current) === revision(record)) {
+                  current.cleanupFile = e.unavailableFile;
+                  bump(current);
+                  db.put(current);
+                }
+              });
+            }
             au('Manual cleanup pending ' + id);
             E('CLEANUP');
           }
@@ -1900,6 +1917,7 @@ main=`<div class="card"><h3>${L('Please correct','कृपया सुधा�
 main=`<div class="card"><h3>${L('Check your form','अपना फॉर्म जाँचें')}</h3>${r.msg?`<div class="note"><b>${L('Message from shop','दुकान से संदेश')}:</b> ${esc(r.msg)}</div>`:''}
     ${formTable(r.form)}${r.preview?`<p><b>${L('Form preview','फॉर्म का प्रीव्यू')}</b></p><div class="thumbs">${fileTile(r.preview,'custFile','preview')}</div>`:''}</div>
     <div class="card"><h3>${L('Approve and sign','स्वीकार करें और साइन करें')}</h3>
+    <p class="row sp" id="approvalFee"><b>${L('Final fee','अंतिम शुल्क')}</b><strong class="fee">${rupee(r.fee)}</strong></p>
     <label>${L('Sign with your finger','उंगली से साइन करें')}</label><canvas class="sig" id="sig"></canvas><div class="row" style="margin-top:8px"><button class="sm" data-act="clearSig">${L('Clear','मिटाएँ')}</button></div>
     <label for="sname">${L('Type your full name','अपना पूरा नाम लिखें')}</label><input id="sname">
     <label class="chk"><input type="checkbox" id="sok"><span>${esc(L(...CONSENT_SIGN))}</span></label>
@@ -2128,7 +2146,14 @@ return`<section class="band"><div class="wrap">
   </div></section>`;
 }
 function vOReq(){
-if(OR&&OR.cleanup)return`<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${OR.cleanup==='delete'?`<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>`:''}</div></section>`;
+const missing=OR?.cleanup==='delete'&&OR.cleanupFile;
+const review=missing?`<div class="note">
+    <p>${L('Drive could not find a signature. Check the original file and Drive Trash. If access was lost, restore access and retry.','ड्राइव पर हस्ताक्षर नहीं मिला। मूल फ़ाइल और ट्रैश जाँचें। अनुमति की समस्या हो तो अनुमति बहाल कर फिर प्रयास करें।')}</p>
+    <a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/${encodeURIComponent(missing)}/view">${L('Check signature in Drive','ड्राइव पर हस्ताक्षर जाँचें')}</a>
+    <p class="small" style="overflow-wrap:anywhere">${esc(missing)}</p>
+    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Finish deletion if it is still missing.','मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। न मिलने पर भी आवेदन हटाएँ।')}</span></label>
+  </div>`:'';
+if(OR&&OR.cleanup)return`<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${review}${OR.cleanup==='delete'?`<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>`:''}</div></section>`;
 const r=OR;if(!r)return vReqs();
 const knownBytes=r.docs.reduce((n,d)=>n+(d.bytes||0),0);
 const fileSize=knownBytes?(knownBytes/1e6).toFixed(2)+' MB'+(r.docs.some(d=>!d.bytes)?'+':''):L('Size unknown','आकार अज्ञात');
@@ -2741,7 +2766,10 @@ return;
 }
 delete b.dataset.sure;
 b.textContent=L('Delete request and documents','आवेदन और दस्तावेज़ हटाएँ');
-await writeRequest('delete',reviewSnapshot(OR),b);
+const params=reviewSnapshot(OR);
+const confirmed=OR.cleanupFile&&$('#confirmGone');
+if(confirmed&&confirmed.checked&&confirmed.value===OR.cleanupFile)params.confirmGone=OR.cleanupFile;
+await writeRequest('delete',params,b);
 },
 editSvc:a=>go('osvc',{svc:a}),
 saveSvc:async a=>{
@@ -3078,12 +3106,17 @@ function paintVisitHistory(){
 const mine=$('#myVisits');
 if(mine&&views.booking&&ui.view==='visit')mine.innerHTML=bookingBody(true);
 }
+function clearVisitAttempt(token){
+if(!token||visitAttempt?.token!==token)return;
+visitAttempt=null;
+try{
+const stored=JSON.parse(sessionStorage.getItem(visitRetryKey));
+if(stored?.token===token)sessionStorage.removeItem(visitRetryKey);
+}catch(e){}
+}
 function storeReceipt(r,token){
 const saved=saveVisitKeys([{id:r.id,key:r.key},...myVisitKeys().filter(x=>x.id!==r.id)]);
-if(saved&&visitAttempt?.token===token){
-visitAttempt=null;
-try{sessionStorage.removeItem(visitRetryKey);}catch(e){}
-}
+if(saved)clearVisitAttempt(token);
 MV=[{...r.visit,key:r.key},...MV.filter(x=>x.id!==r.id)];
 }
 async function loadMyVisits(){
@@ -3270,7 +3303,13 @@ b.disabled=true;
 try{
 const details={name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')};
 const token=await bookingToken(details);
-const r=await call('visitBook',{...details,attempt:token});
+let r;
+try{r=await call('visitBook',{...details,attempt:token});}
+catch(e){
+if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(e.message))
+clearVisitAttempt(token);
+throw e;
+}
 historyVersion++;
 storeReceipt(r,token);
 const v=r.visit;

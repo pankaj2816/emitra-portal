@@ -9,6 +9,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, docRows, formTable
     main = `<div class="card"><h3>${L('Check your form', 'अपना फॉर्म जाँचें')}</h3>${r.msg ? `<div class="note"><b>${L('Message from shop', 'दुकान से संदेश')}:</b> ${esc(r.msg)}</div>` : ''}
     ${formTable(r.form)}${r.preview ? `<p><b>${L('Form preview', 'फॉर्म का प्रीव्यू')}</b></p><div class="thumbs">${fileTile(r.preview, 'custFile', 'preview')}</div>` : ''}</div>
     <div class="card"><h3>${L('Approve and sign', 'स्वीकार करें और साइन करें')}</h3>
+    <p class="row sp" id="approvalFee"><b>${L('Final fee', 'अंतिम शुल्क')}</b><strong class="fee">${rupee(r.fee)}</strong></p>
     <label>${L('Sign with your finger', 'उंगली से साइन करें')}</label><canvas class="sig" id="sig"></canvas><div class="row" style="margin-top:8px"><button class="sm" data-act="clearSig">${L('Clear', 'मिटाएँ')}</button></div>
     <label for="sname">${L('Type your full name', 'अपना पूरा नाम लिखें')}</label><input id="sname">
     <label class="chk"><input type="checkbox" id="sok"><span>${esc(L(...CONSENT_SIGN))}</span></label>

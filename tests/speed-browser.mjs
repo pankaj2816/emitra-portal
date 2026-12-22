@@ -10,6 +10,7 @@ catalogue.shop.visits.on = true;
 const requests = [], errors = [], reports = [];
 let failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
+let rejected = '', receiptLookups = 0;
 let withdrawal, historyGate, bookingMode, storedBooking, bookingCalls = 0, sameSnapshot = false;
 async function tab(locale = 'en-US') {
   const page = await browser.newPage({ locale, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -47,10 +48,13 @@ async function tab(locale = 'en-US') {
       reply.visitGet = storedBooking.visit;
     }
     if (fn === 'visitReceipt') {
+      receiptLookups++;
+      if (rejected) return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:null}});
       assert.equal(a[0],storedBooking.visit.attempt);
       reply.visitReceipt = storedBooking;
     }
     if (fn === 'visitBook') {
+      if (rejected) return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:rejected}});
       bookingCalls++;
       if (!storedBooking) {
         storedBooking={id:'V-1',key:'sample',visit:{...a[0],id:'V-1',status:'booked'}};
@@ -61,6 +65,8 @@ async function tab(locale = 'en-US') {
     }
     if (fn === 'getRequest') {
       reply.getRequest.id = a[0];
+      if (a[0]==='MC-1004' || a[0]==='MC-1005')
+        Object.assign(reply.getRequest,{status:'preview',fee:a[0]==='MC-1004'?1847:0,form:{Name:'Test'}});
       if (a[0] === 'MC-1003') Object.assign(reply.getRequest,{status:'correction',svcDocs:[{en:'ID'},{en:'Passport photo'}]});
     }
     if (fn === 'custPaid' || fn === 'custResend') {
@@ -196,6 +202,19 @@ try {
     await test.click('[data-act="track"]');
     await test.waitForURL('**/#req=MC-'+id);
   };
+  for (const [id,fee] of [['1004','₹1,847'],['1005','₹0']]) {
+    await track(id);
+    await test.waitForSelector('#sig');
+    assert.equal(await test.innerText('#approvalFee .fee'),fee);
+    assert.match(await test.innerText('#approvalFee'),/Final fee/);
+    assert.ok(await test.evaluate(()=>document.querySelector('#approvalFee').getBoundingClientRect().bottom<=document.querySelector('#sig').getBoundingClientRect().top));
+    await test.locator('[data-act=lang]:visible').first().click();
+    assert.match(await test.innerText('#approvalFee'),/अंतिम शुल्क/);
+    assert.equal(await test.innerText('#approvalFee .fee'),fee);
+    await test.locator('[data-act=lang]:visible').first().click();
+    await test.locator('#app [data-act=home]').first().click();
+  }
+  console.log('PASS final fee before signing in both languages, including zero');
   const pdf = name=>({name,mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 sample')});
   let release;
   failQR = true;
@@ -338,6 +357,28 @@ try {
   assert.match(await retry.innerText('#modal'),/Cancelled/);
   assert.doesNotMatch(await retry.innerText('#modal'),/Visit booked/);
   console.log('PASS lost final spot, independent saved history and cancelled retry status');
+  const previousLookups = receiptLookups;
+  for (const reason of ['SLOTFULL','SLOT','VISITMAX','NOVISIT','SERVICE','BUSY','DETAILS']) {
+    rejected=reason;
+    const declined=await tab();
+    await book(declined);
+    assert.equal(await declined.evaluate(()=>sessionStorage.getItem('ss-visit-attempt')),null);
+    for(let i=0;i<(reason==='SLOTFULL'?2:1);i++) {
+      await declined.reload();
+      await declined.waitForSelector('[data-act=vtime]');
+      assert.doesNotMatch(await declined.innerText('#toast'),/No receipt found/);
+    }
+    assert.equal(receiptLookups,previousLookups);
+    await declined.close();
+  }
+  rejected='TIMEOUT';
+  const uncertain=await tab();
+  await book(uncertain);
+  assert.ok(await uncertain.evaluate(()=>sessionStorage.getItem('ss-visit-attempt')));
+  await uncertain.reload();
+  await uncertain.waitForSelector('#toast.on');
+  assert.equal(receiptLookups,previousLookups+1);
+  console.log('PASS rejected bookings clear attempts, uncertain results retain recovery');
   assert.deepEqual(errors,[]);
   console.log('PASS invalid cache recovery, privacy opt-out and no page errors');
 } finally { await browser.close(); }

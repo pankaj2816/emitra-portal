@@ -683,7 +683,14 @@ function vReqs() {
   </div></section>`;
 }
 function vOReq() {
-  if (OR && OR.cleanup) return `<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${OR.cleanup === 'delete' ? `<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>` : ''}</div></section>`;
+  const missing = OR?.cleanup === 'delete' && OR.cleanupFile;
+  const review = missing ? `<div class="note">
+    <p>${L('Drive could not find a signature. Check the original file and Drive Trash. If access was lost, restore access and retry.', 'ड्राइव पर हस्ताक्षर नहीं मिला। मूल फ़ाइल और ट्रैश जाँचें। अनुमति की समस्या हो तो अनुमति बहाल कर फिर प्रयास करें।')}</p>
+    <a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/${encodeURIComponent(missing)}/view">${L('Check signature in Drive', 'ड्राइव पर हस्ताक्षर जाँचें')}</a>
+    <p class="small" style="overflow-wrap:anywhere">${esc(missing)}</p>
+    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Finish deletion if it is still missing.', 'मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। न मिलने पर भी आवेदन हटाएँ।')}</span></label>
+  </div>` : '';
+  if (OR && OR.cleanup) return `<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${review}${OR.cleanup === 'delete' ? `<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>` : ''}</div></section>`;
   const r = OR; if (!r) return vReqs();
   const knownBytes = r.docs.reduce((n, d) => n + (d.bytes || 0), 0);
   const fileSize = knownBytes ? (knownBytes / 1e6).toFixed(2) + ' MB' + (r.docs.some(d => !d.bytes) ? '+' : '') : L('Size unknown', 'आकार अज्ञात');
@@ -1344,7 +1351,10 @@ const A = {
     }
     delete b.dataset.sure;
     b.textContent = L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ');
-    await writeRequest('delete', reviewSnapshot(OR), b);
+    const params = reviewSnapshot(OR);
+    const confirmed = OR.cleanupFile && $('#confirmGone');
+    if (confirmed && confirmed.checked && confirmed.value === OR.cleanupFile) params.confirmGone = OR.cleanupFile;
+    await writeRequest('delete', params, b);
   },
   editSvc: a => go('osvc', { svc: a }),
   saveSvc: async a => {
@@ -1721,12 +1731,17 @@ function paintVisitHistory() {
   const mine = $('#myVisits');
   if (mine && views.booking && ui.view === 'visit') mine.innerHTML = bookingBody(true);
 }
+function clearVisitAttempt(token) {
+  if (!token || visitAttempt?.token !== token) return;
+  visitAttempt = null;
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(visitRetryKey));
+    if (stored?.token === token) sessionStorage.removeItem(visitRetryKey);
+  } catch (e) {}
+}
 function storeReceipt(r, token) {
   const saved = saveVisitKeys([{ id: r.id, key: r.key }, ...myVisitKeys().filter(x => x.id !== r.id)]);
-  if (saved && visitAttempt?.token === token) {
-    visitAttempt = null;
-    try { sessionStorage.removeItem(visitRetryKey); } catch (e) {}
-  }
+  if (saved) clearVisitAttempt(token);
   MV = [{ ...r.visit, key: r.key }, ...MV.filter(x => x.id !== r.id)];
 }
 async function loadMyVisits() {
@@ -1935,7 +1950,14 @@ Object.assign(A, {
     try {
       const details = { name, mobile, date: ui.vday, time: ui.vtime, svc: val('vsvc'), note: val('vnote'), website: val('vweb') };
       const token = await bookingToken(details);
-      const r = await call('visitBook', { ...details, attempt: token });
+      let r;
+      try { r = await call('visitBook', { ...details, attempt: token }); }
+      catch (e) {
+        // Only explicit pre-write rejections are final. A lost reply can still have a receipt.
+        if (['SLOT', 'SLOTFULL', 'VISITMAX', 'NOVISIT', 'SERVICE', 'DETAILS', 'BUSY'].includes(e.message))
+          clearVisitAttempt(token);
+        throw e;
+      }
       historyVersion++;
       storeReceipt(r, token);
       const v = r.visit;

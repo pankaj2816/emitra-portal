@@ -844,7 +844,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/booking.js?v=60d72ac3606e","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=2c4a1e59ac87","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=8e72cac5f51e"};
+const featurePaths={"booking":"./src/features/booking.js?v=60d72ac3606e","payment":"./src/features/payment.js?v=85faf3258e85","chat":"./src/features/chat.js?v=96e4fed93f5d","tracking":"./src/features/tracking.js?v=96b03cfea329","files":"./src/features/files.js?v=02947f842193","history":"./src/features/history.js?v=8e72cac5f51e"};
 const loadingViews=new Map(),failedViews=new Set();
 function featureView(name,props){
 if(views[name])return views[name](props);
@@ -1352,12 +1352,17 @@ function paintVisitHistory(){
 const mine=$('#myVisits');
 if(mine&&views.booking&&ui.view==='visit')mine.innerHTML=bookingBody(true);
 }
+function clearVisitAttempt(token){
+if(!token||visitAttempt?.token!==token)return;
+visitAttempt=null;
+try{
+const stored=JSON.parse(sessionStorage.getItem(visitRetryKey));
+if(stored?.token===token)sessionStorage.removeItem(visitRetryKey);
+}catch(e){}
+}
 function storeReceipt(r,token){
 const saved=saveVisitKeys([{id:r.id,key:r.key},...myVisitKeys().filter(x=>x.id!==r.id)]);
-if(saved&&visitAttempt?.token===token){
-visitAttempt=null;
-try{sessionStorage.removeItem(visitRetryKey);}catch(e){}
-}
+if(saved)clearVisitAttempt(token);
 MV=[{...r.visit,key:r.key},...MV.filter(x=>x.id!==r.id)];
 }
 async function loadMyVisits(){
@@ -1447,7 +1452,13 @@ b.disabled=true;
 try{
 const details={name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')};
 const token=await bookingToken(details);
-const r=await call('visitBook',{...details,attempt:token});
+let r;
+try{r=await call('visitBook',{...details,attempt:token});}
+catch(e){
+if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(e.message))
+clearVisitAttempt(token);
+throw e;
+}
 historyVersion++;
 storeReceipt(r,token);
 const v=r.visit;

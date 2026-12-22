@@ -1025,3 +1025,90 @@ test('website snapshot only replaces matching public data and changes invalidate
   data.services.pop();
   assert.equal(get(version).services.length,data.services.length);
 });
+
+function driveCleanup(lookup, removed = []) {
+  const source = read('apps-script/Code.gs');
+  return vm.runInNewContext(source.slice(source.indexOf('function gdb_('),source.indexOf('function testEmail()'))+'\ngdb_().dropFile',{
+    PropertiesService:{getScriptProperties:()=>({getProperty:()=>'sheet'})},
+    CacheService:{getScriptCache:()=>({remove:k=>removed.push(k)})},
+    DriveApp:{getFileById:lookup}, API_CTX_:false, pushDb_:()=>({}), sha_:String
+  });
+}
+const absent = () => { throw Error('No item with the given ID could be found. Possibly because you do not have permission to access it.'); };
+
+test('permanently missing signature requires exact owner confirmation and clears its cache', () => {
+  const {db,sign,act,id,api,owner}=workflow();
+  act('preview'); sign();
+  const file=db.get(id).sign.img, removed=[];
+  db.dropFile(file);
+  db.dropFile=driveCleanup(absent, removed);
+  assert.throws(()=>act('delete',{confirmGone:file}),/STATE/);
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  const pending=owner();
+  assert.equal(pending.cleanupFile,file);
+  assert.throws(()=>act('delete',{confirmGone:'different'}),/STATE/);
+  api.purgeOld();
+  assert.equal(owner().cleanup,'delete');
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  assert.throws(()=>act('delete',{confirmGone:file,rev:pending.rev}),/STATE/);
+  act('delete',{confirmGone:file});
+  assert.equal(db.get(id),null);
+  assert.deepEqual(removed,['sf:'+file]);
+});
+
+test('each missing signature is confirmed independently, including voided versions',()=>{
+  const {db,sign,act,id,owner}=workflow();
+  act('preview');sign();act('reopen',{why:'updated'});act('preview');sign();
+  const r=db.get(id);
+  db.dropFile=driveCleanup(absent);
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  assert.equal(owner().cleanupFile,r.voided[0].img);
+  assert.throws(()=>act('delete',{confirmGone:r.voided[0].img}),/CLEANUP/);
+  assert.equal(owner().cleanupFile,r.sign.img);
+  act('delete',{confirmGone:r.sign.img});
+  assert.equal(db.get(id),null);
+});
+
+test('Drive permission and service failures stay pending, restored files are trashed even after confirmation',()=>{
+  const {db,sign,act,id,owner}=workflow();
+  act('preview');sign();
+  db.dropFile=driveCleanup(absent);
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  const file=owner().cleanupFile;
+  db.dropFile=driveCleanup(()=>{throw Error('403 Permission denied')});
+  assert.throws(()=>act('delete',{confirmGone:file}),/CLEANUP/);
+  assert.equal(owner().cleanupFile,'');
+  db.dropFile=driveCleanup(()=>{throw Error('service unavailable')});
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  db.dropFile=driveCleanup(()=>({isTrashed:()=>false,setTrashed(){throw Error('File not found')}}));
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  assert.equal(owner().cleanupFile,'');
+  let trashed=false;
+  db.dropFile=driveCleanup(()=>({isTrashed:()=>false,setTrashed(v){trashed=v}}));
+  act('delete');
+  assert.ok(trashed);
+  assert.equal(db.get(id),null);
+});
+
+test('a deferred uncommitted signature can be confirmed missing during manual deletion',()=>{
+  const {db,id,act,owner}=workflow();
+  db.deferApproval(id,'orphan');
+  db.dropFile=driveCleanup(absent);
+  assert.throws(()=>act('delete'),/CLEANUP/);
+  assert.equal(owner().cleanupFile,'orphan');
+  act('delete',{confirmGone:'orphan'});
+  assert.equal(db.pendingApprovals().length,0);
+  assert.equal(db.get(id),null);
+});
+
+test('booking rejection clears only the matching attempt, even with concurrent changes',()=>{
+  const session=new Map();
+  const clear=vm.runInNewContext('let visitAttempt={token:"old"};const visitRetryKey="retry";'+
+    section('function clearVisitAttempt(', 'function storeReceipt(')+'\n(token)=>{clearVisitAttempt(token);return visitAttempt}',{
+      sessionStorage:{getItem:k=>session.get(k),removeItem:k=>session.delete(k)}
+    });
+  session.set('retry',JSON.stringify({token:'new'}));
+  assert.equal(clear('wrong').token,'old');
+  assert.equal(clear('old'),null);
+  assert.equal(JSON.parse(session.get('retry')).token,'new');
+});
