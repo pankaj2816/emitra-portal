@@ -340,8 +340,8 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="busy"></div>
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
-<header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div><nav class="links"><button data-act="home" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Home</span><span class="initial-hi">होम</span></button><button data-act="toSvc" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Services</span><span class="initial-hi">सेवाएँ</span></button><button data-act="toTrack" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Track</span><span class="initial-hi">आवेदन देखें</span></button><button data-act="help" onclick="window.initialAction=this.dataset.act"><span class="initial-en">Help</span><span class="initial-hi">मदद</span></button></nav><div class="tabs"><button data-act="lang" onclick="window.initialAction=this.dataset.act"><span class="initial-en">हिंदी</span><span class="initial-hi">English</span></button></div></header>
-<main id="app"><div id="initial" style="min-height:100vh" aria-busy="true" onclick="window.initialAction=event.target.closest('[data-act]')?.dataset.act"><section class="hero band"><div class="wrap"><div class="initial-en" lang="en">
+<header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div><nav class="links"><button data-act="home" onclick="event.stopPropagation();window.initialAction=this.dataset.act"><span class="initial-en">Home</span><span class="initial-hi">होम</span></button><button data-act="toSvc" onclick="event.stopPropagation();window.initialAction=this.dataset.act"><span class="initial-en">Services</span><span class="initial-hi">सेवाएँ</span></button><button data-act="toTrack" onclick="event.stopPropagation();window.initialAction=this.dataset.act"><span class="initial-en">Track</span><span class="initial-hi">आवेदन देखें</span></button><button data-act="help" onclick="event.stopPropagation();window.initialAction=this.dataset.act"><span class="initial-en">Help</span><span class="initial-hi">मदद</span></button></nav><div class="tabs"><button data-act="lang" onclick="event.stopPropagation();window.initialAction=this.dataset.act"><span class="initial-en">हिंदी</span><span class="initial-hi">English</span></button></div></header>
+<main id="app"><div id="initial" style="min-height:100vh" aria-busy="true" onclick="event.stopPropagation();window.initialAction=event.target.closest('[data-act]')?.dataset.act"><section class="hero band"><div class="wrap"><div class="initial-en" lang="en">
   <h1>Government forms, without the queue</h1>
   <p>Send your documents from your phone. We fill the form, you check and sign it, and we submit it for you.</p>
   <button class="hsearch" data-act="findSvc" aria-label="Search a service"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search a service, e.g. PAN or Aadhaar</span></button>
@@ -1630,6 +1630,12 @@ openModal(L('Add to your phone','फ़ोन में जोड़ें'),`<o
 appNo:()=>{try{localStorage.setItem('mcc-appno','1');}catch(e){}render();}
 });
 (async()=>{
+if(!location.hash&&!document.hidden&&!window.initialAction){
+await new Promise(done=>{
+const fallback=setTimeout(done,120);
+afterPaint(()=>{clearTimeout(fallback);done();});
+});
+}
 const OWN=location.hash==='#owner'||!!window.OWNER_PAGE||/\/owner\/?$/.test(location.pathname);
 if(OWN&&!API)try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
 let shown='';
