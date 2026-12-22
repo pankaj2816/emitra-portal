@@ -244,10 +244,15 @@ try {
   await indian.waitForSelector('#sgrid');
   assert.equal(await indian.getAttribute('html','lang'),'en');
   await indian.locator('[data-act=lang]:visible').first().click();
+  const hindiRequests = [];
+  indian.on('request', req=>{if(req.url().includes('.woff2')) hindiRequests.push(req.url())});
   await indian.reload();
   await indian.waitForSelector('#sgrid');
   assert.equal(await indian.getAttribute('html','lang'),'hi');
   assert.equal(await indian.locator('link[rel=preload][as=font]').count(),0);
+  await indian.evaluate(()=>document.fonts.ready);
+  assert.ok(hindiRequests.some(url=>url.includes('devanagari')));
+  assert.ok(!hindiRequests.some(url=>url.includes('latin')),hindiRequests.join(','));
   await indian.close();
   console.log('PASS default English and explicit Hindi preference on reload');
   const lite = await tab('hi-IN');

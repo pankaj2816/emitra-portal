@@ -116,6 +116,7 @@ def landing(shell, source):
     nav += '<div class="tabs">' + initial_button('lang','हिंदी','English') + '</div>'
     shell = shell.replace('</header>',nav+'</header>',1)
     head = """<style>html[lang=hi] .initial-en,html[lang=en] .initial-hi,html.deep #initial,html.deep header button[onclick]{display:none}
+html:lang(hi) svg text{font-family:system-ui,sans-serif}
 html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family:system-ui,'Noto Sans Devanagari',sans-serif!important}</style>
 <script>
 (() => {
