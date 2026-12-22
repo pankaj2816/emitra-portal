@@ -7,6 +7,12 @@ const ROOT = window.ROOT || '';   // the owner app page (/owner/) sits one folde
 // Website owner login (sugamseva.com/#owner): Google sign-in client ID and the shop Gmail, set by build.py from apps-script/Code.gs (CLIENT)
 const BRAND = { gcid: (window.BRAND && window.BRAND.gcid) || '', gacct: (window.BRAND && window.BRAND.gacct) || '' };
 // The demo (demo.html) and the real site share this browser storage on sugamseva.com, so demo data uses its own keys.
+// The page's own logo markup carries the right path for the website, the owner page and the Google link.
+const brandLogo = $('#top .brandlogo').outerHTML;
+const brandDir = $('#top .brandlogo img').getAttribute('src').replace(/[^/]*$/, '');
+// The logo spells "Sugam Seva". If the shop is renamed in Settings, show the typed name instead.
+const ownName = s => /^sugam\s*seva$/i.test(s.name.trim());
+const shopMark = s => ownName(s) ? `<span class="logo mark"><img src="${brandDir}mark.webp" alt=""></span>` : `<span class="logo">${esc(s.name.trim()[0] || 'S')}</span>`;
 const KP = DEMO ? 'demo-' : '';
 const UKEY = KP + 'mcc-emitra-ui2';
 // One-time clean-up: before 18 Dec 2026 the demo saved its sample request, chats and visits under the real-site keys.
@@ -448,9 +454,10 @@ function top() {
   const cust = ui.role === 'customer';
   const vOn = !!(P && P.shop.visits && P.shop.visits.on);
   const links = cust ? [['home', 'home', 'Home', 'होम'], ['toSvc', 'grid', 'Services', 'सेवाएँ'], ['toTrack', 'track', 'Track', 'आवेदन देखें'], ...(vOn ? [['visit', 'cal', 'Book a visit', 'विज़िट बुक करें']] : []), ['help', 'help', 'Help', 'मदद']] : [];
-  $('#top').innerHTML = `<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0] || 'S')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
+  $('#top').innerHTML = `<div class="brand" data-act="home">${ownName(s) ? brandLogo + (s.sub ? `<small>${esc(s.sub)}</small>` : '') : shopMark(s) + `<div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div>`}</div>
   <nav class="links">${links.map(([a, i, e, h]) => `<button data-act="${a}">${L(e, h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang === 'hi' ? 'English' : 'हिंदी'}</button>${API && cust ? '' : `<button class="quiet" data-act="role" data-arg="${cust ? 'owner' : 'customer'}">${cust ? ic('lock') + L('Owner', 'संचालक') : L('Customer view', 'ग्राहक पेज')}</button>`}</div>`;
+  $('#footlogo').hidden = !ownName(s);
   $('#foot').textContent = [s.name, s.sub, s.addr, s.phone].filter(Boolean).join(' · ');
   if (API && !window.OWNER_PAGE && !location.hash) afterPaint(() => { if (P?.shop === s) shopLd(s); });
   else shopLd(s);
@@ -600,7 +607,7 @@ let ldLast = '';
 const shopLd = s => {
   if (!API || !s || !s.name) return;
   const DN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], h = s.hours || {}, ph = String(s.phone || '').replace(/\D/g, '').slice(-10);
-  const o = { '@context': 'https://schema.org', '@type': 'LocalBusiness', name: s.name + (s.sub ? ' ' + s.sub : ''), url: location.origin + '/', image: location.origin + '/icon-512.png',
+  const o = { '@context': 'https://schema.org', '@type': 'LocalBusiness', name: s.name + (s.sub ? ' ' + s.sub : ''), url: location.origin + '/', image: location.origin + '/brand/share.png', logo: location.origin + '/icon-512.png',
     description: 'Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online and pay by UPI.' };
   if (s.addr) o.address = { '@type': 'PostalAddress', streetAddress: s.addr, addressCountry: 'IN' };
   if (ph.length === 10) o.telephone = '+91' + ph;
@@ -1434,7 +1441,7 @@ const A = {
     const r = current(), view = ui.view;
     if (!r?.ack) return;
     try {
-      const html = await featureTask('approval', { r, P, ui, L, esc, ackText, nm, rupee, fmt });
+      const html = await featureTask('approval', { shopMark, r, P, ui, L, esc, ackText, nm, rupee, fmt });
       if (r === current() && view === ui.view) openModal(L('Approval copy', 'स्वीकृति की कॉपी'), html);
     } catch (e) { fail(e); }
   },
@@ -1775,7 +1782,7 @@ function paintChat() {
     box.innerHTML = `<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us', 'हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us', 'हमसे चैट करें')}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     return;
   }
-  return featureView("chat", { box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote, chatMsgs, hoursText, toBottom });
+  return featureView("chat", { shopMark, box, CH, CHD, P, ui, L, esc, ic, CHAT_SAFE, closedNote, chatMsgs, hoursText, toBottom });
 }
 function chatMsgs() {
   if (!CHD) return `<p class="muted small">${L('Loading…', 'लोड हो रहा है…')}</p>`;
@@ -2177,7 +2184,7 @@ const notifyOwner = (title, body, tag) => {
   if (!canNotify() || Notification.permission !== 'granted' || localStorage.getItem(KP + 'ss-notify') === 'off') return;
   if (localStorage.getItem(KP + 'ss-push') === '1') return;   // phone alerts are on: the push alert shows it (no double buzz)
   if (!document.hidden && document.hasFocus && document.hasFocus()) return;   // the owner is looking at the page: the pop-up message is enough
-  navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: ROOT + 'icon-192.png', badge: ROOT + 'icon-192.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
+  navigator.serviceWorker.getRegistration().then(reg => { const o = { body, tag, icon: ROOT + 'owner-icon-192.png', badge: ROOT + 'brand/badge.png', data: { url: location.pathname + '#owner' } }; if (reg) reg.showNotification(title, o); else new Notification(title, o); }).catch(() => {});
 };
 // @owner-end
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -2311,7 +2318,7 @@ Object.assign(A, {
       } catch (e) { if (e && /^[A-Z]{2,12}$/.test(e.message)) ownerErr(e); else toast(L('Could not turn on alerts on this phone. Try again from the app on your home screen.', 'इस फ़ोन पर अलर्ट चालू नहीं हो सके। होम स्क्रीन वाले ऐप से फिर कोशिश करें।')); }
       return render();
     }
-    if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: ROOT + 'icon-192.png' })); } } catch (e) {} render(); },
+    if (!canNotify()) return; try { const p = await Notification.requestPermission(); if (p === 'granted') { localStorage.removeItem(KP + 'ss-notify'); toast(L('Notifications are on', 'सूचनाएँ चालू हो गईं')); navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(L('Notifications are on', 'सूचनाएँ चालू हैं'), { body: L('You will see new requests and chat messages here.', 'नए आवेदन और चैट संदेश यहाँ दिखेंगे।'), tag: 'test', icon: ROOT + 'owner-icon-192.png' })); } } catch (e) {} render(); },
   notifyOff: async () => {
     try { localStorage.setItem(KP + 'ss-notify', 'off'); } catch (e) {}
     const c = await pushCfg();

@@ -31,12 +31,15 @@ input,textarea,select{font:16px Mukta,system-ui,sans-serif;width:100%;padding:10
 textarea{min-height:96px}
 label{display:block;font-weight:600;margin:12px 0 4px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400}.chk input{width:22px;min-height:22px;margin-top:3px;flex:none;accent-color:var(--rani)}
-header{background:var(--rani);color:#fff;padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header{background:light-dark(#fff,#22121a);color:light-dark(#7a1636,#f7ece7);padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
 .brand{display:flex;gap:10px;align-items:center;cursor:pointer}.brand b{font-size:20px;line-height:1}.brand small{display:block;opacity:.85;font-size:14px}
+.brandlogo{display:block;flex:none}.brandlogo img{display:block;width:176px;height:42px}.brandlogo+small{width:min-content;max-width:110px;max-height:2.4em;overflow:hidden;line-height:1.2;font-size:13px;font-weight:600;padding-left:10px;border-left:1.5px solid var(--line)}@media(max-width:374px){.brandlogo+small{display:none}}
+#footlogo{flex-basis:auto;display:block}#footlogo[hidden]{display:none}#footlogo+#foot{align-self:center;margin-right:auto}
+.logo img{display:block;width:84%;height:auto}.logo.mark{background:#fff}
 .logo{width:40px;height:40px;border-radius:10px;background:var(--gold);color:var(--rani);display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
-header button{border-color:rgba(255,255,255,.5);color:#fff;min-height:38px;padding:0 12px;font-size:15px}
-header button.on{background:#fff;color:var(--rani);border-color:#fff}
+header button{border-color:var(--line);color:inherit;min-height:38px;padding:0 12px;font-size:15px}
+header button.on{background:var(--rani);color:#fff;border-color:var(--rani)}
 .hero{background:var(--rani);color:#fff}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
 .hero p{font-size:18px;opacity:.92;max-width:34em}
@@ -102,7 +105,7 @@ footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14
 header{gap:14px}
 header nav.links{display:flex;gap:2px;margin-left:auto}
 header nav.links button{border:0;font-weight:600}
-header nav.links button:hover{background:rgba(255,255,255,.12)}
+header nav.links button:hover{background:var(--soft)}
 header .quiet{border-color:transparent;opacity:.85}
 @media(max-width:760px){header nav.links{display:none}header{position:static}}
 #bnav{display:none}
@@ -289,7 +292,7 @@ button:not(.pri):not(.gold):not(.bad):not(.quiet):not(.ghostw):not(.svc):not(.kp
 button.pri:hover,.btn.pri:hover{background:color-mix(in srgb,var(--rani) 88%,#000)}
 button.bad:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 button.quiet,.btn.quiet{border-color:transparent;color:var(--mut)}
-header button.quiet,header .btn.quiet{color:#fff}
+header button.quiet,header .btn.quiet{color:inherit}
 button.quiet:hover{color:var(--ink);background:var(--soft)}
 button.sm,.btn.sm{min-height:38px;border-radius:var(--r1);font-size:15px}
 .wide{width:100%}
@@ -388,12 +391,12 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="busy"></div>
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
-<header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div></header>
+<header id="top"><div class="brand"><!--LOGO--><small>eMitra Kendra</small></div></header>
 <main id="app"><div class="band" style="min-height:70vh" aria-busy="true"></div></main>
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
 <div id="chat"></div>
-<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
+<footer><div class="wrap"><img id="footlogo" src="<!--ASSETS-->brand/logo-light.webp" width="176" height="42" alt="Sugam Seva" loading="lazy"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close / बंद करें</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!--QR-->

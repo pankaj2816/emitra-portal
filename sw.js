@@ -1,12 +1,12 @@
 // Only normal returns to the exact public homepage can skip revalidation.
 // A worker restart, manual reload, query, owner page or new build still checks the network.
-const C = 'emitra-v18';
+const C = 'emitra-v19';
 const HOME_TTL = 120000;
 let homeFreshUntil = 0;
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(async cache => {
-    await cache.addAll([new Request(new URL('./', self.registration.scope), { cache: 'no-cache' }), 'icon-192.png']);
+    await cache.addAll([new Request(new URL('./', self.registration.scope), { cache: 'no-cache' }), 'icon-192.png', 'brand/logo.webp', 'brand/logo-light.webp']);
     homeFreshUntil = Date.now() + HOME_TTL;
   }));
 });
@@ -18,7 +18,7 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const w = l.find(c => c.url.split('#')[0] === url.split('#')[0]); return w ? w.focus() : self.clients.openWindow(url); }));
 });
 // The server sends a wake-up. A slow lookup must never prevent a visible alert.
-const alertOptions = { icon: 'icon-192.png', badge: 'icon-192.png', data: { url: './owner/#owner' } };
+const alertOptions = { icon: 'owner-icon-192.png', badge: 'brand/badge.png', data: { url: './owner/#owner' } };
 async function readAlerts(signal) {
   const cache = await caches.open('ss-push');
   const record = await cache.match('/cfg') || await cache.match('/owner/cfg');

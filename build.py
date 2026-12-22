@@ -28,14 +28,14 @@ TITLE='Sugam Seva · eMitra Kendra'
 DESC='Sugam Seva eMitra Kendra: Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online, pay by UPI and track your request. हिंदी और English.'
 def seo(index):
     if not index: return '<meta name="robots" content="noindex">'
-    e=H.escape; t=[f'<meta name="description" content="{e(DESC)}">',f'<meta property="og:type" content="website">',f'<meta property="og:site_name" content="{e(TITLE)}">',f'<meta property="og:title" content="{e(TITLE)}">',f'<meta property="og:description" content="{e(DESC)}">','<meta property="og:locale" content="hi_IN">','<meta name="twitter:card" content="summary">']
-    if url: t+= [f'<link rel="canonical" href="{url}">',f'<meta property="og:url" content="{url}">',f'<meta property="og:image" content="{url}icon-512.png">','<meta property="og:image:width" content="512">','<meta property="og:image:height" content="512">']
+    e=H.escape; t=[f'<meta name="description" content="{e(DESC)}">',f'<meta property="og:type" content="website">',f'<meta property="og:site_name" content="{e(TITLE)}">',f'<meta property="og:title" content="{e(TITLE)}">',f'<meta property="og:description" content="{e(DESC)}">','<meta property="og:locale" content="hi_IN">','<meta name="twitter:card" content="summary_large_image">']
+    if url: t+= [f'<link rel="canonical" href="{url}">',f'<meta property="og:url" content="{url}">',f'<meta property="og:image" content="{url}brand/share.png">','<meta property="og:image:width" content="1200">','<meta property="og:image:height" content="630">','<meta property="og:image:alt" content="Sugam Seva">']
     ld={'@context':'https://schema.org','@type':'LocalBusiness','name':'Sugam Seva eMitra Kendra','description':DESC}
-    if url: ld.update({'url':url,'image':url+'icon-512.png'})
+    if url: ld.update({'url':url,'image':url+'brand/share.png','logo':url+'icon-512.png'})
     t.append('<script type="application/ld+json" id="shopld">'+json.dumps(ld,ensure_ascii=False).replace('</','<\\/')+'</script>')
     return '\n'.join(t)
-pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<link rel="icon" type="image/png" href="icon-192.png">'
-demo=pages.fonts(shellq,'./').replace('<!--SEO-->',seo(False)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',embedded_app)
+pwa='<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="apple-touch-icon.png">\n<link rel="icon" type="image/png" sizes="96x96" href="favicon.png">'
+demo=pages.logo(pages.fonts(shellq,'./'),'./').replace('<!--SEO-->',seo(False)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>\n'+core+'\n'+mock+'\n'+init+'\n</script>').replace('<!--APP-->',embedded_app)
 open(os.path.join(d,'demo.html'),'w',encoding='utf-8').write(demo)
 API='https://script.google.com/macros/s/AKfycbwxjdC11QOLW-LgVN-W_bPni5jTqOFIYe3XH1XXpcTNEXMLQ0UmyRHwkOzfNJyRUvCF/exec'  # customer link (Anyone)
 pub0=r('src/pub-snapshot.json').strip().replace('</','<\\/')  # services/notices copy shown on first visit until the live copy arrives
@@ -48,16 +48,16 @@ cl=r('apps-script/Code.gs')
 gv=lambda k:(re.search(k+r":\s*'([^']*)'",cl) or [None,''])[1]
 gcid,gacct=gv('googleClientId'),gv('googleAccount')
 brand='window.BRAND='+json.dumps({'gcid':gcid,'gacct':gacct if gcid else ''})+';'
-site=pages.landing(pages.fonts(public_shell,'./',localized=True),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
+site=pages.landing(pages.logo(pages.fonts(public_shell,'./',localized=True),'./'),app).replace('<!--SEO-->',seo(True)).replace('<!--PWA-->',pwa).replace('<!--MOCK-->','<script>window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';</script>').replace('<!--APP-->',customer_app)
 open(os.path.join(d,'index.html'),'w',encoding='utf-8').write(site)
 # owner app page (/owner/): the same site, opened on the owner login, with the owner app icon and name.
 # Phones (iPhone above all) take the app's start page from the page that was open when it was added, so the owner needs its own page.
-own=pages.fonts(shell,'../',localized=True).replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../apple-touch-icon.png"').replace('href="icon-192.png"','href="../icon-192.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)
+own=pages.logo(pages.fonts(shell,'../',localized=True),'../').replace('<!--SEO-->','<meta name="robots" content="noindex">').replace('<!--PWA-->',pwa.replace('href="manifest.webmanifest"','href="../owner.webmanifest"').replace('href="apple-touch-icon.png"','href="../owner-apple-touch-icon.png"').replace('href="favicon.png"','href="../owner-favicon.png"')).replace('<!--MOCK-->','<script>window.ROOT="../";window.OWNER_PAGE=1;if(!location.hash)history.replaceState(null,"","#owner");window.API_URL='+repr(API)+';window.PUB_VERSION='+repr(snapshot_version)+';window.PUB0='+pub0+';'+brand+'</script>').replace('<!--APP-->',owner_app)
 own=re.sub(r'<title>[^<]*</title>','<title>Sugam Seva Owner</title>',own,count=1)
 os.makedirs(os.path.join(d,'owner'),exist_ok=True)
 open(os.path.join(d,'owner/index.html'),'w',encoding='utf-8').write(own)
 os.makedirs(os.path.join(d,'apps-script'),exist_ok=True)
-open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(pages.fonts(shellq,url).replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',embedded_app))
+open(os.path.join(d,'apps-script/Index.html'),'w',encoding='utf-8').write(pages.logo(pages.fonts(shellq,url),url).replace('<!--SEO-->','').replace('<!--PWA-->','').replace('<!--MOCK-->','').replace('<!--APP-->',embedded_app))
 open(os.path.join(d,'apps-script/Core.gs'),'w',encoding='utf-8').write(core)
 print('built'+('' if gcid else ' (website owner login off: googleClientId empty in apps-script/Code.gs)'))
 

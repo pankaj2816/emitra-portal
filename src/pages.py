@@ -68,6 +68,13 @@ def fonts(shell, root, localized=False):
         css.append('html:lang(hi) :is(body,button,input,textarea,select,.btn){font-family:MuktaHindi,Mukta,"Noto Sans Devanagari",system-ui,sans-serif}')
     return shell.replace('<!--FONTS-->', '<style>' + ''.join(css) + '</style>')
 
+def logo(shell, root):
+    # The dark-screen logo has white letters. The picture tag downloads only the one in use.
+    size = 'width="176" height="42"'
+    markup = (f'<picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="{root}brand/logo-light.webp">'
+              f'<img src="{root}brand/logo.webp" {size} alt="Sugam Seva" decoding="sync"></picture>')
+    return shell.replace('<!--LOGO-->', markup).replace('<!--ASSETS-->', root)
+
 def landing(shell, source):
     # Use the same text, icons and illustration as vHome, in both languages.
     hero = re.search(r'return .(<section class="hero band">.*?</section>)', source, re.S).group(1)

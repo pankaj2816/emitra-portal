@@ -31,12 +31,15 @@ input,textarea,select{font:16px Mukta,system-ui,sans-serif;width:100%;padding:10
 textarea{min-height:96px}
 label{display:block;font-weight:600;margin:12px 0 4px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400}.chk input{width:22px;min-height:22px;margin-top:3px;flex:none;accent-color:var(--rani)}
-header{background:var(--rani);color:#fff;padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header{background:light-dark(#fff,#22121a);color:light-dark(#7a1636,#f7ece7);padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
 .brand{display:flex;gap:10px;align-items:center;cursor:pointer}.brand b{font-size:20px;line-height:1}.brand small{display:block;opacity:.85;font-size:14px}
+.brandlogo{display:block;flex:none}.brandlogo img{display:block;width:176px;height:42px}.brandlogo+small{width:min-content;max-width:110px;max-height:2.4em;overflow:hidden;line-height:1.2;font-size:13px;font-weight:600;padding-left:10px;border-left:1.5px solid var(--line)}@media(max-width:374px){.brandlogo+small{display:none}}
+#footlogo{flex-basis:auto;display:block}#footlogo[hidden]{display:none}#footlogo+#foot{align-self:center;margin-right:auto}
+.logo img{display:block;width:84%;height:auto}.logo.mark{background:#fff}
 .logo{width:40px;height:40px;border-radius:10px;background:var(--gold);color:var(--rani);display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
-header button{border-color:rgba(255,255,255,.5);color:#fff;min-height:38px;padding:0 12px;font-size:15px}
-header button.on{background:#fff;color:var(--rani);border-color:#fff}
+header button{border-color:var(--line);color:inherit;min-height:38px;padding:0 12px;font-size:15px}
+header button.on{background:var(--rani);color:#fff;border-color:var(--rani)}
 .hero{background:var(--rani);color:#fff}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
 .hero p{font-size:18px;opacity:.92;max-width:34em}
@@ -100,7 +103,7 @@ footer{background:var(--rani);color:#fff;padding:20px max(5vw,16px);font-size:14
 header{gap:14px}
 header nav.links{display:flex;gap:2px;margin-left:auto}
 header nav.links button{border:0;font-weight:600}
-header nav.links button:hover{background:rgba(255,255,255,.12)}
+header nav.links button:hover{background:var(--soft)}
 header .quiet{border-color:transparent;opacity:.85}
 @media(max-width:760px){header nav.links{display:none}header{position:static}}
 #bnav{display:none}
@@ -281,7 +284,7 @@ button:not(.pri):not(.gold):not(.bad):not(.quiet):not(.ghostw):not(.svc):not(.kp
 button.pri:hover,.btn.pri:hover{background:color-mix(in srgb,var(--rani) 88%,#000)}
 button.bad:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 button.quiet,.btn.quiet{border-color:transparent;color:var(--mut)}
-header button.quiet,header .btn.quiet{color:#fff}
+header button.quiet,header .btn.quiet{color:inherit}
 button.quiet:hover{color:var(--ink);background:var(--soft)}
 button.sm,.btn.sm{min-height:38px;border-radius:var(--r1);font-size:15px}
 .wide{width:100%}
@@ -369,12 +372,12 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 <div id="busy"></div>
 <div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
-<header id="top"><div class="brand"><div class="logo">S</div><div><b>Sugam Seva</b><small>eMitra Kendra</small></div></div></header>
+<header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="https://sugamseva.com/brand/logo-light.webp"><img src="https://sugamseva.com/brand/logo.webp" width="176" height="42" alt="Sugam Seva" decoding="sync"></picture><small>eMitra Kendra</small></div></header>
 <main id="app"><div class="band" style="min-height:70vh" aria-busy="true"></div></main>
 <aside id="oside"></aside>
 <nav id="bnav" aria-label="Menu"></nav>
 <div id="chat"></div>
-<footer><div class="wrap"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
+<footer><div class="wrap"><img id="footlogo" src="https://sugamseva.com/brand/logo-light.webp" width="176" height="42" alt="Sugam Seva" loading="lazy"><span id="foot">Sugam Seva · eMitra Kendra</span><span id="footnote"></span><span class="credit">Developed by <a href="https://www.pixeltocloud.com" target="_blank" rel="noopener">www.pixeltocloud.com</a></span></div></footer>
 <div id="modal" role="dialog" aria-modal="true"><div class="box"><div class="row sp"><b id="mt"></b><button class="sm" data-act="closeModal">Close / बंद करें</button></div><div id="mb"></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -391,6 +394,10 @@ const DEMO=!!window.MOCK;
 const API=window.API_URL||'';
 const ROOT=window.ROOT||'';
 const BRAND={gcid:(window.BRAND&&window.BRAND.gcid)||'',gacct:(window.BRAND&&window.BRAND.gacct)||''};
+const brandLogo=$('#top .brandlogo').outerHTML;
+const brandDir=$('#top .brandlogo img').getAttribute('src').replace(/[^/]*$/,'');
+const ownName=s=>/^sugam\s*seva$/i.test(s.name.trim());
+const shopMark=s=>ownName(s)?`<span class="logo mark"><img src="${brandDir}mark.webp" alt=""></span>`:`<span class="logo">${esc(s.name.trim()[0]||'S')}</span>`;
 const KP=DEMO?'demo-':'';
 const UKEY=KP+'mcc-emitra-ui2';
 if(!DEMO)try{if(!localStorage.getItem('ss-clean1')){const u=JSON.parse(localStorage.getItem(UKEY)||'{}');localStorage.setItem(UKEY,JSON.stringify({lang:u.lang,lc:u.lc,mine:[]}));['mcc-chat','mcc-visits','mcc-odraft'].forEach(k=>localStorage.removeItem(k));localStorage.setItem('ss-clean1','1');}}catch(e){}
@@ -795,9 +802,10 @@ const s=(P&&P.shop)||{name:'Sugam Seva',sub:'eMitra Kendra'};
 const cust=ui.role==='customer';
 const vOn=!!(P&&P.shop.visits&&P.shop.visits.on);
 const links=cust?[['home','home','Home','होम'],['toSvc','grid','Services','सेवाएँ'],['toTrack','track','Track','आवेदन देखें'],...(vOn?[['visit','cal','Book a visit','विज़िट बुक करें']]:[]),['help','help','Help','मदद']]:[];
-$('#top').innerHTML=`<div class="brand" data-act="home"><div class="logo">${esc(s.name.trim()[0]||'S')}</div><div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div></div>
+$('#top').innerHTML=`<div class="brand" data-act="home">${ownName(s)?brandLogo+(s.sub?`<small>${esc(s.sub)}</small>`:''):shopMark(s)+`<div><b>${esc(s.name)}</b><small>${esc(s.sub)}</small></div>`}</div>
   <nav class="links">${links.map(([a,i,e,h])=>`<button data-act="${a}">${L(e,h)}</button>`).join('')}</nav>
   <div class="tabs"><button data-act="lang" aria-label="Language">${ui.lang==='hi'?'English':'हिंदी'}</button>${API&&cust?'':`<button class="quiet" data-act="role" data-arg="${cust?'owner':'customer'}">${cust?ic('lock')+L('Owner','संचालक'):L('Customer view','ग्राहक पेज')}</button>`}</div>`;
+$('#footlogo').hidden=!ownName(s);
 $('#foot').textContent=[s.name,s.sub,s.addr,s.phone].filter(Boolean).join(' · ');
 if(API&&!window.OWNER_PAGE&&!location.hash)afterPaint(()=>{if(P?.shop===s)shopLd(s);});
 else shopLd(s);
@@ -938,7 +946,7 @@ let ldLast='';
 const shopLd=s=>{
 if(!API||!s||!s.name)return;
 const DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],h=s.hours||{},ph=String(s.phone||'').replace(/\D/g,'').slice(-10);
-const o={'@context':'https://schema.org','@type':'LocalBusiness',name:s.name+(s.sub?' '+s.sub:''),url:location.origin+'/',image:location.origin+'/icon-512.png',
+const o={'@context':'https://schema.org','@type':'LocalBusiness',name:s.name+(s.sub?' '+s.sub:''),url:location.origin+'/',image:location.origin+'/brand/share.png',logo:location.origin+'/icon-512.png',
 description:'Aadhaar, PAN, Jan Aadhaar, certificates, scholarship and exam forms. Send documents from your phone, sign online and pay by UPI.'};
 if(s.addr)o.address={'@type':'PostalAddress',streetAddress:s.addr,addressCountry:'IN'};
 if(ph.length===10)o.telephone='+91'+ph;
@@ -1006,8 +1014,8 @@ return`<div class="card"><h3>${L('Pay','भुगतान करें')} <span
   <label for="utr">${L('UTR / transaction number (12 digits)','UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot','स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid','मैंने भुगतान कर दिया')}</button>
   <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.','आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
 }
-,chat:function chat({box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom}){
-const head=`<div class="chead"><span class="logo" style="width:36px;height:36px;font-size:18px">${esc((P.shop.name.trim()[0])||'S')}</span><div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner','दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close','बंद करें')}">✕</button></div>`;
+,chat:function chat({shopMark,box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom}){
+const head=`<div class="chead">${shopMark(P.shop)}<div><b>${esc(P.shop.name)}</b><small>${L('Private chat with the shop owner','दुकान संचालक से निजी चैट')}</small></div><button data-act="chatClose" aria-label="${L('Close','बंद करें')}">✕</button></div>`;
 if(!CH){
 const me=ui.mine[0]||{};
 box.innerHTML=`<div id="chatbox" role="dialog" aria-label="${L('Chat','चैट')}">${head}${closedNote()}<div class="cbody">
@@ -1158,11 +1166,11 @@ const visits=out.filter(v=>v.status==='booked'?v.date>=istToday():daysLeft(v.dat
 return{keep,visits};
 })();
 }
-,approval:function approval({r,P,ui,L,esc,ackText,nm,rupee,fmt}){
+,approval:function approval({shopMark,r,P,ui,L,esc,ackText,nm,rupee,fmt}){
 const a=r.ack,toNum=ui.role==='owner'?a.mobile:((P.shop.phone||'').replace(/\D/g,'').slice(-10));
 const wa=`https://wa.me/${toNum?'91'+encodeURIComponent(toNum):''}?text=${encodeURIComponent(ackText(a))}`;
 return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px;max-width:640px">
-  <div class="row sp"><div><b style="font-size:20px">${esc(a.shop)}</b><div class="muted small">${L('Customer approval of filled form','भरे हुए फॉर्म की ग्राहक स्वीकृति')}</div></div><div class="big" style="font-size:28px">${esc(a.id)}</div></div>
+  <div class="row sp"><div class="row" style="flex:1 1 220px;flex-wrap:nowrap">${shopMark({name:a.shop})}<div><b style="font-size:20px">${esc(a.shop)}</b><div class="muted small">${L('Customer approval of filled form','भरे हुए फॉर्म की ग्राहक स्वीकृति')}</div></div></div><div class="big" style="font-size:28px">${esc(a.id)}</div></div>
   <h3 style="margin-top:14px">${esc(nm(a.svcName))}</h3><table class="kv"><tbody><tr><td>${L('Customer','ग्राहक')}</td><td><b>${esc(a.name)}</b> · ${esc(a.mobile)}</td></tr>${Object.entries(a.form).filter(x=>x[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}<tr><td>${L('Amount','राशि')}</td><td><b>${rupee(a.fee)}</b></td></tr>${a.preview?`<tr><td>${L('Preview file','प्रीव्यू फ़ाइल')}</td><td>${esc(a.preview)}</td></tr>`:''}</tbody></table>
   <p class="small" style="margin-top:12px">“${esc(a.consent)}”</p>
   ${r.sigImg?`<img class="sigimg" src="${esc(r.sigImg)}" alt="">`:''}<p class="small"><b>${esc(a.signName)}</b> · ${esc(fmt(a.at))}</p>
@@ -1948,7 +1956,7 @@ const current=()=>ui.role==='owner'?OR:R;
 const r=current(),view=ui.view;
 if(!r?.ack)return;
 try{
-const html=await featureTask('approval',{r,P,ui,L,esc,ackText,nm,rupee,fmt});
+const html=await featureTask('approval',{shopMark,r,P,ui,L,esc,ackText,nm,rupee,fmt});
 if(r===current()&&view===ui.view)openModal(L('Approval copy','स्वीकृति की कॉपी'),html);
 }catch(e){fail(e);}
 },
@@ -2260,7 +2268,7 @@ const n=CHD?CHD.unread:0;
 box.innerHTML=`<button id="chatfab" data-act="chatOpen" aria-label="${L('Chat with us','हमसे चैट करें')}">${ic('chat')}<span>${L('Chat with us','हमसे चैट करें')}</span>${n?`<span class="badge">${n}</span>`:''}</button>`;
 return;
 }
-return featureView("chat",{box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom});
+return featureView("chat",{shopMark,box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote,chatMsgs,hoursText,toBottom});
 }
 function chatMsgs(){
 if(!CHD)return`<p class="muted small">${L('Loading…','लोड हो रहा है…')}</p>`;
@@ -2626,7 +2634,7 @@ const notifyOwner=(title,body,tag)=>{
 if(!canNotify()||Notification.permission!=='granted'||localStorage.getItem(KP+'ss-notify')==='off')return;
 if(localStorage.getItem(KP+'ss-push')==='1')return;
 if(!document.hidden&&document.hasFocus&&document.hasFocus())return;
-navigator.serviceWorker.getRegistration().then(reg=>{const o={body,tag,icon:ROOT+'icon-192.png',badge:ROOT+'icon-192.png',data:{url:location.pathname+'#owner'}};if(reg)reg.showNotification(title,o);else new Notification(title,o);}).catch(()=>{});
+navigator.serviceWorker.getRegistration().then(reg=>{const o={body,tag,icon:ROOT+'owner-icon-192.png',badge:ROOT+'brand/badge.png',data:{url:location.pathname+'#owner'}};if(reg)reg.showNotification(title,o);else new Notification(title,o);}).catch(()=>{});
 };
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;});
 const isStandalone=()=>!!((window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone);
@@ -2750,7 +2758,7 @@ toast(L('Phone alerts are on','फ़ोन अलर्ट चालू हो 
 }catch(e){if(e&&/^[A-Z]{2,12}$/.test(e.message))ownerErr(e);else toast(L('Could not turn on alerts on this phone. Try again from the app on your home screen.','इस फ़ोन पर अलर्ट चालू नहीं हो सके। होम स्क्रीन वाले ऐप से फिर कोशिश करें।'));}
 return render();
 }
-if(!canNotify())return;try{const p=await Notification.requestPermission();if(p==='granted'){localStorage.removeItem(KP+'ss-notify');toast(L('Notifications are on','सूचनाएँ चालू हो गईं'));navigator.serviceWorker.getRegistration().then(r=>r&&r.showNotification(L('Notifications are on','सूचनाएँ चालू हैं'),{body:L('You will see new requests and chat messages here.','नए आवेदन और चैट संदेश यहाँ दिखेंगे।'),tag:'test',icon:ROOT+'icon-192.png'}));}}catch(e){}render();},
+if(!canNotify())return;try{const p=await Notification.requestPermission();if(p==='granted'){localStorage.removeItem(KP+'ss-notify');toast(L('Notifications are on','सूचनाएँ चालू हो गईं'));navigator.serviceWorker.getRegistration().then(r=>r&&r.showNotification(L('Notifications are on','सूचनाएँ चालू हैं'),{body:L('You will see new requests and chat messages here.','नए आवेदन और चैट संदेश यहाँ दिखेंगे।'),tag:'test',icon:ROOT+'owner-icon-192.png'}));}}catch(e){}render();},
 notifyOff:async()=>{
 try{localStorage.setItem(KP+'ss-notify','off');}catch(e){}
 const c=await pushCfg();
