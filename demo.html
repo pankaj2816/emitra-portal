@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <meta name="robots" content="noindex">
 <title>Sugam Seva · eMitra Kendra</title>
-<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('./fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-devanagari-800-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}</style>
+<style>@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:600;font-display:optional;src:url('./fonts/mukta-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:800;font-display:optional;src:url('./fonts/mukta-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Mukta;font-weight:400;font-display:optional;src:url('./fonts/mukta-devanagari-400-normal.woff2') format('woff2');unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+20F0,U+25CC,U+A830-A839,U+A8E0-A8FF,U+11B00-11B09}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffaf4,#160a0f);--ink:light-dark(#24121a,#f7ece7);--mut:light-dark(#6c5560,#c0a9b2);--card:light-dark(#fff,#22121a);--line:light-dark(#eedcd2,#3b2430);--rani:#7a1636;--rani2:light-dark(#7a1636,#e06a8e);--gold:#ffb02e;--soft:light-dark(#fbeee6,#2b1620);--bad:#d9412a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -413,6 +413,21 @@ function makeCore(db) {
   const MAX_REQ_BYTES = 30e6, MAX_REQ_PER_MOBILE = 5, MAX_REQ_PER_HOUR = 30;   // new requests: total upload size, and per hour
   const T = (s, n) => String(s == null ? '' : s).trim().slice(0, n || 300);
   const E = m => { throw new Error(m); };
+  const feeValue = value => {
+    const raw = String(value).trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(raw) ||
+        !['string','number'].includes(typeof value)) E('FEE');
+    const amount = Number(raw.replace(/,/g, ''));
+    if (!Number.isFinite(amount) || amount >= 1e13) E('FEE');
+    return amount;
+  };
+  const uniqueId = (prefix, exists) => {
+    for (let i = 0; i < 8; i++) {
+      const id = prefix + db.hash(db.rand() + ':' + db.now()).slice(0, 16).toUpperCase();
+      if (!exists(id)) return id;
+    }
+    E('BUSY');
+  };
   const tx = fn => (db.tx ? db.tx(fn) : fn());   // short write lock; file uploads happen outside it
   let C = null;                                   // config, read once per call
   const cfg = () => C || (C = db.cfg());
@@ -547,7 +562,7 @@ function makeCore(db) {
   });
   const ownerPreview = f => f ? Object.assign({ url: db.fileUrl(f.id) }, f) : null;
   const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
-    cleanupFile: r.cleanup === 'delete' ? r.cleanupFile || '' : '',
+    cleanupFile: r.cleanup ? r.cleanupFile || '' : '',
     ...(r.draft || {}), draftSaved: !!r.draft,
     note: r.note, log: r.log, consent: r.consent,
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
@@ -616,10 +631,10 @@ function makeCore(db) {
 
   /* Visit booking: customers pick a time to come to the shop, inside the shop hours.
      The visitor's browser keeps the booking ID and a secret key, so only they (and the owner) can see or cancel it. */
-  const visitOf = (id, key) => {
+  const visitOf = (id, key, rows) => {
     id = T(id, 20).toUpperCase(); const k = 'visit:' + id;
     // the booking key is a long random secret, so the right key always works; only wrong tries are limited
-    const v = db.visitGet(id);
+    const v = rows ? rows.get(id) : db.visitGet(id);
     if (v && key && v.key === T(key, 64)) return v;
     if ((db.tries ? db.tries(k) : 0) >= MAX_LOOKUP_FAILS) E('TRIES');
     if (db.bump) db.bump(k); E('VISIT');
@@ -660,11 +675,34 @@ function makeCore(db) {
     db.trash(r.id);
     for (const item of [...(r.voided || []), r.sign]) if (item && item.img) db.dropFile(item.img, (r.confirmedGone || []).includes(item.img));
   };
+  const finishPurge = r => {
+    r.ackOkAtPurge = !!r.ack && code(r) === r.ack.code;
+    if (r.sign) r.sign.img = '';
+    for (const v of r.voided || []) delete v.img;
+    if (r.pay && r.pay.proof) r.pay.proof = { name: r.pay.proof.name, id: '' };
+    r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' }));
+    for (const k of ['preview', 'receipt']) if (r[k]) r[k] = { name: r[k].name, id: '' };
+    r.form = {}; if (r.ack) r.ack.form = {}; r.note = ''; r.purged = true;
+    delete r.cleanupFile; delete r.confirmedGone; delete r.cleanup; delete r.draft;
+    r.log.push({ t: db.now(), s: 'done', by: 'auto-delete' });
+    bump(r); db.put(r);
+  };
+  const noteMissing = (job, error) => {
+    if (!error.unavailableFile) return;
+    tx(() => {
+      const current = db.get(job.id);
+      if (current && current.cleanup === job.cleanup && revision(current) === revision(job) &&
+          current.cleanupFile !== error.unavailableFile) {
+        current.cleanupFile = error.unavailableFile;
+        bump(current); db.put(current);
+      }
+    });
+  };
   const api = {
     getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
 
     // ---- visit booking: customer side ----
-    visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.visitAll(), db.now()); },
+    visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.activeSlots ? db.activeSlots() : db.visitAll(), db.now()); },
     // Recovery never creates or changes a booking. Only a matching attempt
     // from the originating tab can retrieve its receipt after a lost reply.
     visitReceipt(token) {
@@ -699,7 +737,7 @@ function makeCore(db) {
         // at most 2 upcoming visits for one mobile number
         if (all.filter(x => x.mobile === mobile && x.status === 'booked' && x.date >= today).length >= 2) E('VISITMAX');
         if (db.bump) db.bump('visitnew');
-        const v = { id: 'V-' + db.hash(db.rand() + ':' + db.now()).slice(0, 6).toUpperCase(), key: (db.hash(db.rand() + '|v1') + db.hash(db.rand() + '|v2')).slice(0, 32),
+        const v = { id: uniqueId('V-', id => all.some(row => row.id === id)), key: (db.hash(db.rand() + '|v1') + db.hash(db.rand() + '|v2')).slice(0, 32),
           name, mobile, date, time, svc: s ? s.id : '', svcName: s ? { en: s.en, hi: s.hi } : null, note: T(p.note, 200), status: 'booked', created: db.now() };
         if (token) v.attempt = token;
         db.visitPut(v); return v;
@@ -710,6 +748,18 @@ function makeCore(db) {
         'A customer booked a visit on your eMitra website.\n\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDate: ' + date + '\nTime: ' + time +
         (s ? '\nFor: ' + s.en : '') + (v.note ? '\nNote: ' + v.note : '') + '\n\nSee all visits in your owner link under Visits.\n\nवेबसाइट पर दुकान आने का समय बुक हुआ। संचालक लिंक में "विज़िट" देखें।');
       return { id: v.id, key: v.key, visit: forBooker(v) };
+    },
+    visitHistory(keys) {
+      if (!Array.isArray(keys) || keys.length > 6 || keys.some(k => !k || !k.id || !k.key)) E('DETAILS');
+      const rows = keys.length > 1 ? new Map(db.visitAll().map(v => [v.id, v])) : null;
+      return keys.map(k => {
+        try { return forBooker(visitOf(k.id, k.key, rows)); }
+        catch (e) {
+          if (e.message === 'VISIT') return null;
+          if (e.message === 'TRIES') return { retry: true };
+          throw e;
+        }
+      });
     },
     visitGet(id, key) { return forBooker(visitOf(id, key)); },
     visitCancel(id, key) {
@@ -792,7 +842,7 @@ function makeCore(db) {
       if (db.bump) { db.bump(km); db.bump('reqnew'); }
       const id = tx(() => db.nextId());
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
-        docs: [], status: 'new', created: db.now(), fee: Number(s.fee) || 0, form: {}, preview: null, msg: '', sign: null, ack: null,
+        docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
       r.docs = saveFiles(r.id, list);
       mark(r, 'new', 'customer');
@@ -858,6 +908,7 @@ function makeCore(db) {
       const r0 = cust(id, m, k); if (r0.status !== 'preview') E('STATE');
       p = p || {};
       check(r0, p.rev);
+      feeValue(r0.fee);
       const n = T(p.name, 80);
       if (!n || !p.ok || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p.img || '') || p.img.length > 6e5) E('SIGN');
       const at = db.now(), img = db.saveFile('approvals', r0.id + '-' + at + '.png', 'image/png', p.img);
@@ -917,10 +968,13 @@ function makeCore(db) {
       // at most 30 new chats an hour for the whole site (stops a robot from filling the sheet)
       if ((db.tries ? db.tries('chatnew') : 0) >= 30) E('BUSY');
       if (db.bump) db.bump('chatnew');
-      const c = { id: 'CH-' + db.hash(db.rand() + ':' + db.now()).slice(0, 8).toUpperCase(), key: (db.hash(db.rand() + '|k1') + db.hash(db.rand() + '|k2')).slice(0, 32),
+      const c = { id: '', key: (db.hash(db.rand() + '|k1') + db.hash(db.rand() + '|k2')).slice(0, 32),
         name, mobile, created: db.now(), last: db.now(), unreadO: 0, unreadV: 0, mailAt: db.now(), msgs: [] };
       addMsg(c, 'v', text);
-      tx(() => db.chatPut(c));
+      tx(() => {
+        c.id = uniqueId('CH-', id => db.chatGet(id));
+        db.chatPut(c);
+      });
       chatMail(c, text, true); pushOwner('💬 New chat from ' + one(c.name).slice(0, 40), (c.mobile ? c.mobile + ': ' : '') + one(text).slice(0, 120), 'chat-' + c.id);
       return { id: c.id, key: c.key, chat: forVisitor(c) };
     },
@@ -1005,20 +1059,24 @@ function makeCore(db) {
       owner(pin);
       p = p || {};
       const editing = ['new', 'review', 'correction', 'preview'];
-      if (['keep', 'archive', 'restore', 'delete'].includes(a)) {
+      if (['keep', 'archive', 'restore', 'delete', 'retryPurge'].includes(a)) {
+        const purge = a === 'retryPurge', cleaning = purge || a === 'delete';
         const record = tx(() => {
           const r = db.get(id) || E('NOTFOUND');
           // Review choices intentionally do not reset inactivity. Compare them separately.
           const current = reviewInfo(r);
           if (['activity', 'keep', 'archived'].some(k => p[k] !== undefined && p[k] !== current[k])) E('STATE');
-          if (p.rev !== revision(r) || (r.cleanup && a !== 'delete')) E('STATE');
+          if (p.rev !== revision(r) || (r.cleanup && !cleaning)) E('STATE');
+          if (purge && (r.cleanup !== 'purge' || r.status !== 'done' || r.purged ||
+              !r.doneAt || r.doneAt >= db.now() - KEEP_DAYS * 864e5)) E('STATE');
+          if (!purge && r.cleanup === 'purge') E('STATE');
           if (p.confirmGone) {
-            if (a !== 'delete' || r.cleanup !== 'delete' || r.cleanupFile !== p.confirmGone) E('STATE');
+            if (!cleaning || !r.cleanup || r.cleanupFile !== p.confirmGone) E('STATE');
             r.confirmedGone = [...new Set([...(r.confirmedGone || []), p.confirmGone])];
           }
           delete r.cleanupFile;
           bump(r);
-          if (a === 'delete') { r.cleanup = 'delete'; db.put(r); }
+          if (cleaning) { r.cleanup = purge ? 'purge' : 'delete'; db.put(r); }
           else {
             if (r.status === 'done') E('STATE');
             r.reviewChoice = a === 'restore' ? '' : a;
@@ -1026,7 +1084,7 @@ function makeCore(db) {
           }
           return r;
         });
-        if (a === 'delete') {
+        if (cleaning) {
           try {
             if (p.confirmGone) au('Owner confirmed permanently deleted signature for ' + id);
             retryApprovals(id, record.confirmedGone);
@@ -1034,26 +1092,18 @@ function makeCore(db) {
             tx(() => {
               const current = db.get(id);
               if (!current) return;
-              if (current.cleanup !== 'delete' || revision(current) !== revision(record)) E('STATE');
-              db.del(id);
+              if (current.cleanup !== record.cleanup || revision(current) !== revision(record)) E('STATE');
+              if (purge) finishPurge(current);
+              else db.del(id);
             });
           } catch (e) {
-            if (e.unavailableFile) {
-              tx(() => {
-                const current = db.get(id);
-                if (current && current.cleanup === 'delete' && revision(current) === revision(record)) {
-                  current.cleanupFile = e.unavailableFile;
-                  bump(current);
-                  db.put(current);
-                }
-              });
-            }
+            noteMissing(record, e);
             au('Manual cleanup pending ' + id);
             E('CLEANUP');
           }
         }
         au(a + ' ' + id);
-        return a === 'delete' ? null : forOwner(record);
+        return a === 'delete' ? null : forOwner(purge ? db.get(id) : record);
       }
       // a file upload is saved before taking the lock
       const replaced = [];
@@ -1065,7 +1115,7 @@ function makeCore(db) {
           const draft = r.draft || { form: r.form, fee: r.fee, preview: r.preview, msg: '' };
           const grab = () => {
             if (p.form) { const o = {}; Object.keys(p.form).slice(0, 40).forEach(k => { o[T(k, 80)] = T(p.form[k], 300); }); draft.form = o; }
-            if (p.fee !== undefined && p.fee !== '' && Number.isFinite(Number(p.fee))) draft.fee = Math.max(0, Number(p.fee));
+            if (p.fee !== undefined) draft.fee = feeValue(p.fee);
             if (p.msg !== undefined) draft.msg = T(p.msg, 500);
             r.draft = draft;
           };
@@ -1089,7 +1139,7 @@ function makeCore(db) {
             case 'verifyAmount':
               can('paid');
               if (!unknownAmount(r) || !Number.isFinite(p.amount) || p.amount < 0) E('PAY');
-              r.pay.amount = p.amount; r.pay.ok = true;
+              r.pay.amount = feeValue(p.amount); r.pay.ok = true;
               r.log.push({ t: db.now(), s: 'paid', by: 'owner', verifiedAmount: p.amount }); break;
             case 'confirmPay':
               can('paid'); if (!r.pay || r.pay.ok || unknownAmount(r)) E('PAY');
@@ -1129,7 +1179,7 @@ function makeCore(db) {
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
-      const o = { id: T(s.id, 40) || ('s' + db.now().toString(36)), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: Math.max(0, Number(s.fee) || 0), active: !!s.active, cat: ['id', 'cert', 'edu', 'bill', 'other'].includes(s.cat) ? s.cat : 'other',
+      const o = { id: T(s.id, 40) || ('s' + db.now().toString(36)), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: feeValue(s.fee), active: !!s.active, cat: ['id', 'cert', 'edu', 'bill', 'other'].includes(s.cat) ? s.cat : 'other',
         docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
@@ -1184,8 +1234,9 @@ function makeCore(db) {
       db.all().forEach(r0 => {
         if (r0.status !== 'done' || !r0.doneAt || r0.doneAt >= cut || r0.purged) return;
         if (r0.cleanup === 'delete') return;
+        let job;
         try {
-          const job = tx(() => {
+          job = tx(() => {
             const r = db.get(r0.id);
             if (!r || r.status !== 'done' || !r.doneAt || r.doneAt >= cut || r.purged || r.cleanup === 'delete') return null;
             if (!r.cleanup) { r.cleanup = 'purge'; bump(r); db.put(r); }
@@ -1196,21 +1247,18 @@ function makeCore(db) {
           tx(() => {
             const r = db.get(job.id);
             if (!r || r.cleanup !== 'purge' || revision(r) !== revision(job)) return;
-            r.ackOkAtPurge = !!r.ack && code(r) === r.ack.code;
-            if (r.sign) r.sign.img = '';
-            for (const v of r.voided || []) delete v.img;
-            if (r.pay && r.pay.proof) r.pay.proof = { name: r.pay.proof.name, id: '' };
-            r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' }));
-            for (const k of ['preview', 'receipt']) if (r[k]) r[k] = { name: r[k].name, id: '' };
-            r.form = {}; if (r.ack) r.ack.form = {}; r.note = ''; r.purged = true;
-            delete r.cleanup; delete r.draft;
-            r.log.push({ t: db.now(), s: 'done', by: 'auto-delete' });
-            bump(r); db.put(r); n++;
+            finishPurge(r); n++;
           });
-        } catch (e) { au('Completed cleanup pending ' + r0.id); }
+        } catch (e) { if (job) noteMissing(job, e); au('Completed cleanup pending ' + r0.id); }
       });
       // chats: deleted 30 days after the last message
-      if (db.chatAll) db.chatAll().forEach(c => { if (c.last < cut) { tx(() => db.chatDel(c.id)); n++; } });
+      if (db.chatAll) db.chatAll().forEach(c => {
+        if (c.last >= cut) return;
+        tx(() => {
+          const latest = db.chatGet(c.id);
+          if (latest && latest.last < cut) { db.chatDel(c.id); n++; }
+        });
+      });
       // visit bookings: deleted 30 days after the visit date
       const dcut = dayStr(cut);
       if (db.visitAll) db.visitAll().forEach(v => { if (v.date < dcut) { tx(() => db.visitDel(v.id)); n++; } });
@@ -1232,7 +1280,9 @@ function makeCore(db) {
     // Unknown versions (older clients, cache eviction) always get a full result.
     if (!v.chatv || v.chatv !== seen.chatv) o.chats = api.ownerChats(tok, true);
     if (w.list && (!v.rqv || v.rqv !== seen.rqv)) o.list = listSum();
-    if (w.visits) o.visits = api.ownerVisits(tok, true);
+    if (w.visits && (!v.visitv || v.visitv !== seen.visitv)) o.visits = api.ownerVisits(tok, true);
+    // Do not acknowledge a change while the visits tab is closed.
+    if (!w.visits) o.versions = { ...v, visitv: seen.visitv || '' };
     return o;
   };
   /* Phone alerts while the app is closed (needs the Google backend; not in the demo).
@@ -1365,7 +1415,13 @@ const fdate=(d,long)=>new Date(d+'T00:00:00Z').toLocaleDateString(ui.lang==='hi'
 const daysLeft=d=>Math.round((Date.parse(d+'T00:00:00Z')-Date.parse(istToday()+'T00:00:00Z'))/864e5);
 const rupee=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3500);};
+const validFee=value=>{
+const raw=String(value).trim();
+return/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(raw)&&
+Number(raw.replace(/,/g,''))<1e13;
+};
 const ERR={
+FEE:['Enter a non-negative amount with at most two decimal places.','शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
 SCHEMA:['Requirements or fees changed. Review the service again before sending.','दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
 CLEANUP:['Deletion incomplete. Open the request to retry cleanup.','हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
 INTERRUPTED:['Upload interrupted. Your files are still selected. Check your connection and try again.','अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
@@ -1507,8 +1563,17 @@ try{timing=pageTiming();}catch(e){}
 let quiet=false;
 const call=(fn,...a)=>new Promise((res,rej)=>{
 const show=!quiet;if(show){busy++;$('#busy').classList.add('on');}
-const done=()=>{if(show&&--busy<=0){busy=0;$('#busy').classList.remove('on');}};
-const ok=v=>{done();res(v);},bad=e=>{done();rej(e);};
+const measure=/^(getRequest|createRequest|uploadPart|visitBook|visitSlots|visitHistory|visitReceipt|ownerBoot|ownerPoll|ownerFiles?|getFile)$/.test(fn)&&
+globalThis.performance?.measure&&globalThis.navigator?.doNotTrack!=='1'&&!globalThis.navigator?.globalPrivacyControl;
+const start=measure&&performance.now();
+const done=success=>{
+if(measure)try{
+const label='portal:'+fn+(success?':ok':':failed');
+if(performance.getEntriesByName(label).length>=50)performance.clearMeasures(label);
+performance.measure(label,{start});
+}catch(e){}
+if(show&&--busy<=0){busy=0;$('#busy').classList.remove('on');}};
+const ok=v=>{done(true);res(v);},bad=e=>{done(false);rej(e);};
 try{
 if(API){
 const controller=new AbortController();
@@ -1865,6 +1930,7 @@ const days=s.days.length?`<p class="lab">${L('Choose a day','दिन चुन
 :`<p class="muted">${L('No free times in the next few days. Please call the shop.','अगले कुछ दिनों में कोई समय खाली नहीं। कृपया दुकान पर फ़ोन करें।')}</p>`;
 return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Book a visit','विज़िट बुक करें')}</h1><p class="muted">${L('Pick a time to come to the shop, so you do not have to wait.','दुकान आने का समय चुनें, ताकि आपको इंतज़ार न करना पड़े।')}${h.days?' '+L('Shop hours','दुकान का समय')+': '+esc(hoursText(h))+'.':''}</p></div>
   ${mine}
+  ${s.stale?`<button data-act="retrySlots">${L('Retry availability','फिर कोशिश करें')}</button>`:''}
   <div class="card"><h3>${L('When','कब')}</h3>${days}</div>
   ${s.days.length?`<div class="card"><h3>${L('Your details','आपकी जानकारी')}</h3><div class="two"><div><label for="vname">${L('Your name','आपका नाम')}</label><input id="vname" maxlength="60" autocomplete="name"></div><div><label for="vmob">${L('Mobile number','मोबाइल नंबर')}</label><input id="vmob" inputmode="tel" maxlength="16" autocomplete="tel-national"></div></div>
   <label for="vsvc">${L('What is it for? (optional)','किस काम के लिए? (वैकल्पिक)')}</label><select id="vsvc"><option value="">${L('Not sure / something else','पता नहीं / कुछ और')}</option>${P.services.map(x=>`<option value="${esc(x.id)}">${esc(nm(x))}</option>`).join('')}</select>
@@ -2006,9 +2072,21 @@ throw e;
 }
 return payload?sendApplication(payload):readFile(file);
 }
-,history:function historyList({keys,qcall,istToday,daysLeft}){
+,history:function historyList({keys,qcall,isOld,istToday,daysLeft}){
 return(async()=>{
 const out=[],keep=[];
+let batchResult;
+try{batchResult=await qcall('visitHistory',keys);}
+catch(e){if(!isOld(e))throw e;}
+if(Array.isArray(batchResult)&&batchResult.length===keys.length){
+batchResult.forEach((visit,index)=>{
+if(visit?.retry){keep.push(keys[index]);return;}
+if(visit&&visit.id===keys[index].id){
+out.push({...visit,key:keys[index].key});
+keep.push(keys[index]);
+}else if(visit!==null)throw Error('NET');
+});
+}else{
 for(let i=0;i<keys.length;i+=3){
 const batch=keys.slice(i,i+3);
 const results=await Promise.allSettled(batch.map(k=>qcall('visitGet',k.id,k.key)));
@@ -2019,12 +2097,35 @@ else if(/\bVISIT\b/.test(String(result.reason)))return;
 keep.push(k);
 });
 }
+}
 const visits=out.filter(v=>v.status==='booked'?v.date>=istToday():daysLeft(v.date)>=-3);
 return{keep,visits};
 })();
 }
 };
 const featurePaths={};
+const warmed=new Set();
+function warmFeature(name){
+const network=navigator.connection;
+if(!featurePaths[name]||views[name]||warmed.has(name)||navigator.onLine===false||
+network?.saveData||/2g|3g/.test(network?.effectiveType||''))return;
+warmed.add(name);
+const link=document.createElement('link');
+link.rel='modulepreload';
+link.href=ROOT+featurePaths[name];
+link.fetchPriority='low';
+link.onerror=()=>{warmed.delete(name);featurePaths[name]+='&retry=1';};
+document.head.appendChild(link);
+}
+function anticipate(event){
+const el=event.target;
+if(['tid','tmob','tkey'].includes(el.id))warmFeature('tracking');
+if(['cn','cm'].includes(el.id)||el.closest('[data-doc]'))warmFeature('files');
+if(el.closest('[data-act="visit"]'))warmFeature('booking');
+if(el.closest('[data-act="track"]'))warmFeature('tracking');
+if(el.closest('#sname,[data-act="sign"]'))warmFeature('payment');
+}
+for(const type of['focusin','pointerdown'])document.addEventListener(type,anticipate);
 const loadingViews=new Map(),failedViews=new Set();
 function featureView(name,props){
 if(views[name])return views[name](props);
@@ -2146,14 +2247,14 @@ return`<section class="band"><div class="wrap">
   </div></section>`;
 }
 function vOReq(){
-const missing=OR?.cleanup==='delete'&&OR.cleanupFile;
+const missing=OR?.cleanup&&OR.cleanupFile;
 const review=missing?`<div class="note">
     <p>${L('Drive could not find a signature. Check the original file and Drive Trash. If access was lost, restore access and retry.','ड्राइव पर हस्ताक्षर नहीं मिला। मूल फ़ाइल और ट्रैश जाँचें। अनुमति की समस्या हो तो अनुमति बहाल कर फिर प्रयास करें।')}</p>
     <a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/${encodeURIComponent(missing)}/view">${L('Check signature in Drive','ड्राइव पर हस्ताक्षर जाँचें')}</a>
     <p class="small" style="overflow-wrap:anywhere">${esc(missing)}</p>
-    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Finish deletion if it is still missing.','मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। न मिलने पर भी आवेदन हटाएँ।')}</span></label>
+    <label class="chk"><input type="checkbox" id="confirmGone" value="${esc(missing)}"><span>${L('I verified this signature was permanently deleted. Continue cleanup if it is still missing.','मैंने जाँच लिया है कि यह हस्ताक्षर स्थायी रूप से हट चुका है। न मिलने पर भी आवेदन हटाएँ।')}</span></label>
   </div>`:'';
-if(OR&&OR.cleanup)return`<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${review}${OR.cleanup==='delete'?`<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>`:''}</div></section>`;
+if(OR&&OR.cleanup)return`<section class="band"><div class="wrap card"><button data-act="ov" data-arg="reqs">${L('All requests','सभी आवेदन')}</button><h2>${esc(OR.id)}</h2><p>${L('Document cleanup pending','दस्तावेज़ हटाना बाकी है')}</p>${review}${OR.cleanup==='delete'?`<button data-act="delReq">${L('Retry deletion','फिर से हटाएँ')}</button>`:`<p>${L('Keep the completed request and remove its documents.','पूरा आवेदन रखें और उसके दस्तावेज़ हटाएँ।')}</p><button data-act="retryPurge">${L('Retry 30-day cleanup','30 दिन की सफ़ाई फिर करें')}</button>`}</div></section>`;
 const r=OR;if(!r)return vReqs();
 const knownBytes=r.docs.reduce((n,d)=>n+(d.bytes||0),0);
 const fileSize=knownBytes?(knownBytes/1e6).toFixed(2)+' MB'+(r.docs.some(d=>!d.bytes)?'+':''):L('Size unknown','आकार अज्ञात');
@@ -2166,7 +2267,7 @@ if(editable){
 act=`<div class="card actcard"><h3>${r.status==='preview'?L('Preview sent. Edit if needed','प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें'):L('Fill the form and send preview','फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${L('Fill the form on the eMitra / government portal as usual, then send the customer a screenshot or PDF of it to check and sign. Typing the details below is optional.','eMitra / सरकारी पोर्टल पर हमेशा की तरह फॉर्म भरें, फिर उसका स्क्रीनशॉट या PDF ग्राहक को जाँचने और साइन करने के लिए भेजें। नीचे जानकारी लिखना वैकल्पिक है।')}</p>
     ${fields.length?`<details class="ofields"${Object.values(r.form||{}).some(v=>String(v||'').trim())?' open':''}><summary>${L('Form details for the customer to check','ग्राहक के जाँचने के लिए फॉर्म की जानकारी')} <span class="muted small">(${L('optional','वैकल्पिक')})</span></summary>${fields.map((f,i)=>`<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form||{})[f]||'')}">`).join('')}</details>`:''}
     ${r.status==='preview'?`<p class="note">${L('Saving a draft or changing the file pauses signing until you send the preview again.','ड्राफ्ट सहेजने या फ़ाइल बदलने पर फिर से प्रीव्यू भेजना होगा।')}</p>`:''}
-    <label for="ffee">${L('Total to collect (₹)','कुल राशि (₹)')}</label><input id="ffee" inputmode="numeric" value="${esc(r.fee)}">
+    <label for="ffee">${L('Total to collect (₹)','कुल राशि (₹)')}</label><input id="ffee" inputmode="decimal" value="${esc(r.fee)}">
     <label>${L('Form screenshot or PDF (optional)','फॉर्म का स्क्रीनशॉट या PDF (वैकल्पिक)')}</label><div class="row"><label class="btn sm">${ic('upload')}${r.preview?L('Change file','फ़ाइल बदलें'):L('Choose file','फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview?`<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>`:''}</div>
     <label for="fmsg">${L('Message to customer (optional)','ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg" rows="2">${esc(r.status==='correction'&&!r.draftSaved?'':r.msg)}</textarea>
     <p></p><button class="pri big" data-act="oact" data-arg="preview" style="width:100%">${r.status==='preview'?L('Update preview','प्रीव्यू अपडेट करें'):L('Send preview to customer','ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft','ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${L('Ask for correction','सुधार माँगें')}</button></div></div>`;
@@ -2210,7 +2311,7 @@ function vOSvc(){
 const s=O.cfg.services.find(x=>x.id===ui.svc)||{id:'',en:'',hi:'',fee:'',active:true,docs:[],fields:[]};
 return`<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services','सभी सेवाएँ')}</button><div class="card" style="margin-top:14px"><h3>${s.id?L('Edit service','सेवा बदलें'):L('New service','नई सेवा')}</h3>
   <div class="two"><div><label for="sen">${L('Name in English','अंग्रेज़ी में नाम')}</label><input id="sen" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi','हिंदी में नाम')}</label><input id="shi" value="${esc(s.hi)}"></div></div>
-  <div class="two"><div><label for="sfee">${L('Service fee (₹)','सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="numeric" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active?'checked':''}><span>${L('Show to customers','ग्राहकों को दिखाएँ')}</span></label></div></div>
+  <div class="two"><div><label for="sfee">${L('Service fee (₹)','सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="decimal" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active?'checked':''}><span>${L('Show to customers','ग्राहकों को दिखाएँ')}</span></label></div></div>
   <label for="scat">${L('Category','श्रेणी')}</label><select id="scat">${CATS.filter(c=>c[0]!=='all').map(([c,e,h])=>`<option value="${c}" ${catOf(s)===c?'selected':''}>${L(e,h)}</option>`).join('')}</select>
   <label for="sdocs">${L('Documents needed, one per line','ज़रूरी दस्तावेज़, हर लाइन में एक')}</label><textarea id="sdocs" rows="6">${esc(s.docs.map(d=>(d.opt?'?':'')+d.en+(d.hi?' | '+d.hi:'')).join('\n'))}</textarea>
   <p class="muted small">${L('Format: English | Hindi. Start a line with ? if the document is optional. A document with "Signature" in its name gets a Sign on screen button.','तरीका: English | हिंदी। वैकल्पिक दस्तावेज़ की लाइन ? से शुरू करें। जिस दस्तावेज़ के नाम में "Signature" हो, उसमें स्क्रीन पर साइन का बटन आएगा।')}</p>
@@ -2381,6 +2482,31 @@ list(c.updates,u=>named(u)&&(u.date==null||str(u.date)))&&
 list(c.dates,d=>named(d)&&str(d.date)&&/^\d{4}-\d{2}-\d{2}$/.test(d.date));
 }
 const PKEY='ss-pub',PTIME='ss-pub-at';
+async function sharedCatalogue(){
+const locks=navigator.locks;
+if(!locks?.request)return qcall('getPublic');
+const started=Date.now();
+let entered=false;
+try{
+return await locks.request('ss-public-refresh',async()=>{
+entered=true;
+try{
+const at=Number(localStorage.getItem(PTIME));
+if(at>=started&&at<=Date.now()&&
+Math.floor((at+19800000)/86400000)===Math.floor((Date.now()+19800000)/86400000)){
+const cached=JSON.parse(localStorage.getItem(PKEY));
+if(validCatalogue(cached)){timing?.cacheHit();return cached;}
+}
+}catch(e){}
+const result=await qcall('getPublic');
+if(validCatalogue(result))cachePublic(JSON.stringify(result));
+return result;
+});
+}catch(e){
+if(entered)throw e;
+return qcall('getPublic');
+}
+}
 function cachePublic(json){
 if(API)try{
 localStorage.setItem(PKEY,json);
@@ -2419,15 +2545,30 @@ const ownerErr=e=>{if(e&&e.message==='STALE')return;const k=fail(e);if(k==='PIN'
 const retryKey=KP+'ss-submission';
 let attempt=null;
 const hexBytes=data=>Array.from(data,b=>b.toString(16).padStart(2,'0')).join('');
-let visitAttempt;
+let visitAttempt,bookingBusy=false;
+function savedVisitAttempt(){
+try{
+const item=JSON.parse(sessionStorage.getItem(visitRetryKey));
+const valid=x=>/^[a-f0-9]{32}$/.test(x?.token)&&/^[a-f0-9]{64}$/.test(x?.digest);
+if(valid(item))return{token:item.token,digest:item.digest,
+older:Array.isArray(item.older)?item.older.filter(valid):[]};
+}catch(e){}
+return null;
+}
+function pendingVisits(){
+return visitAttempt?[visitAttempt,...(visitAttempt.older||[])]:[];
+}
 const visitRetryKey=KP+'ss-visit-attempt';
 async function bookingToken(details){
 const text=JSON.stringify(details);
 const digest=crypto.subtle?hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))):'';
-if(digest&&!visitAttempt)try{visitAttempt=JSON.parse(sessionStorage.getItem(visitRetryKey));}catch(e){}
-if(visitAttempt&&(digest?visitAttempt.digest===digest:visitAttempt.text===text))return visitAttempt.token;
+if(digest&&!visitAttempt)visitAttempt=savedVisitAttempt();
+const attempts=pendingVisits();
+const prior=attempts.find(x=>digest?x.digest===digest:x.text===text);
+if(prior)return prior.token;
 const token=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
-visitAttempt=digest?{digest,token}:{text,token};
+const older=attempts.map(({token,digest,text})=>({token,digest,text}));
+visitAttempt=digest?{digest,token,older}:{text,token,older};
 if(digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
 return token;
 }
@@ -2609,6 +2750,16 @@ const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentTe
 const{token,retry}=await submissionToken(payload);
 payload.submission=token;
 const prior=retry&&await call('createRequest',{...payload,docs:[],receiptOnly:true});
+if(!prior&&API&&docs.reduce((n,d)=>n+d.data.length,0)>1800000){
+const live=await call('getPublic');
+if(!validCatalogue(live))throw Error('NET');
+const current=live.services.find(x=>x.id===s.id);
+if(!current||serviceSchema(current)!==payload.schema){
+const change=Error('SCHEMA');
+change.catalogue=live;
+throw change;
+}
+}
 const result=prior||await sendApplication(payload);
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
@@ -2624,7 +2775,7 @@ sending=false;
 }catch(e){sending=false;
 if(fail(e)==='SCHEMA'){
 try{
-P=await call('getPublic');cachePublic(JSON.stringify(P));
+P=e.catalogue||await call('getPublic');cachePublic(JSON.stringify(P));
 const latest=P.services.find(x=>x.id===s.id);
 if(!latest){pendFor='';go('home');toast(L(...ERR.SCHEMA));return;}
 const uploads={};
@@ -2722,6 +2873,7 @@ ofile:async fid=>{const d=[...OR.docs,OR.preview,OR.receipt,OR.pay&&OR.pay.proof
 oact:async(a,b)=>{
 const p={};
 if(['draft','preview','fix'].includes(a)){p.form={};document.querySelectorAll('[data-field]').forEach(i=>{p.form[i.dataset.field]=i.value.trim();});p.fee=val('ffee');p.msg=val('fmsg');}
+if(p.fee!==undefined&&!validFee(p.fee))return toast(L(...ERR.FEE));
 if(a==='fix'&&!p.msg)return toast(L('Write what the customer must fix in the message box.','संदेश बॉक्स में लिखें कि ग्राहक को क्या सुधारना है।'));
 if(a==='verifyAmount'){
 const value=val('verifiedAmount');
@@ -2757,6 +2909,15 @@ payBadBox:()=>{const b=$('#payBadBox');b.hidden=!b.hidden;},
 reviewChoice:async(action,b)=>{
 if(await writeRequest(action,reviewSnapshot(OR),b))renderKeep();
 },
+retryPurge:async(a,b)=>{
+if(OR?.cleanup!=='purge'||writingRequest||b.disabled)return;
+const params=reviewSnapshot(OR),box=$('#confirmGone');
+if(box?.checked&&box.value===OR.cleanupFile)params.confirmGone=box.value;
+if(await writeRequest('retryPurge',params,b)){
+render();
+toast(L('Documents removed. Completed request retained.','दस्तावेज़ हट गए। पूरा आवेदन सुरक्षित है।'));
+}
+},
 delReq:async(a,b)=>{
 if(!OR||b.disabled||writingRequest===OR)return;
 if(b.dataset.sure!==OR.id){
@@ -2773,6 +2934,7 @@ await writeRequest('delete',params,b);
 },
 editSvc:a=>go('osvc',{svc:a}),
 saveSvc:async a=>{
+if(!validFee(val('sfee')))return toast(L(...ERR.FEE));
 const en=val('sen');if(!en)return toast(L('Enter a name','नाम लिखें'));
 const docs=val('sdocs').split('\n').map(x=>x.trim()).filter(Boolean).map(l=>{const opt=l[0]==='?';const[e,h]=l.replace(/^\?/,'').split('|');return{en:e.trim(),hi:(h||'').trim(),opt};});
 if(docs.length>20||new Set(docs.map(d=>d.en)).size!==docs.length||docs.some(d=>!d.en||d.en.length>120))
@@ -2874,6 +3036,7 @@ selectDoc(t.dataset.doc,d);renderKeep();return;
 if(t.id==='payf'){if(scope!==corrections||proof!==proofRead||!attachmentScope)return;payProof=d;updatePayment('.payproof');return;}
 if(t.id==='pvf'||t.id==='rcf'){
 const p={file:{...d,label:t.id==='pvf'?'Form preview':'Receipt'}};
+if(t.id==='pvf'&&!validFee(val('ffee')))return toast(L(...ERR.FEE));
 if(t.id==='pvf'){p.form={};document.querySelectorAll('[data-field]').forEach(i=>{p.form[i.dataset.field]=i.value.trim();});p.fee=val('ffee');}
 if(!t.isConnected||OR!==fileRequest)return;
 if(await writeRequest(t.id==='pvf'?'previewFile':'receipt',p,t)){
@@ -3107,11 +3270,17 @@ const mine=$('#myVisits');
 if(mine&&views.booking&&ui.view==='visit')mine.innerHTML=bookingBody(true);
 }
 function clearVisitAttempt(token){
-if(!token||visitAttempt?.token!==token)return;
-visitAttempt=null;
+const current=visitAttempt;
+if(!token||!current)return;
+const attempts=[current,...(current.older||[])];
+if(!attempts.some(item=>item.token===token))return;
+const[first,...older]=attempts.filter(item=>item.token!==token);
+visitAttempt=first?{...first,older}:null;
 try{
 const stored=JSON.parse(sessionStorage.getItem(visitRetryKey));
-if(stored?.token===token)sessionStorage.removeItem(visitRetryKey);
+if(stored?.token!==current.token)return;
+if(visitAttempt)sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));
+else sessionStorage.removeItem(visitRetryKey);
 }catch(e){}
 }
 function storeReceipt(r,token){
@@ -3122,31 +3291,35 @@ MV=[{...r.visit,key:r.key},...MV.filter(x=>x.id!==r.id)];
 async function loadMyVisits(){
 const version=++historyVersion;
 const keys=myVisitKeys().slice(0,6);
-if(!visitAttempt)try{visitAttempt=JSON.parse(sessionStorage.getItem(visitRetryKey));}catch(e){}
-const token=visitAttempt?.token;
-checkingReceipt=!!token;
-if(!keys.length&&!token)return;
+if(!visitAttempt)visitAttempt=savedVisitAttempt();
+const tokens=bookingBusy?[]:pendingVisits().map(x=>x.token);
+checkingReceipt=!!tokens.length;
+if(!keys.length&&!checkingReceipt)return;
 const current=()=>version===historyVersion&&ui.view==='visit';
-let restored;
+const restored=[];
 const history=async()=>{
 if(!keys.length)return;
-const{visits,keep}=await featureTask('history',{keys,qcall,istToday,daysLeft});
+const{visits,keep}=await featureTask('history',{keys,qcall,isOld,istToday,daysLeft});
 if(!current())return;
-MV=restored?[restored,...visits.filter(v=>v.id!==restored.id)]:visits;
+MV=[...restored,...visits.filter(v=>!restored.some(x=>x.id===v.id))];
 if(keep.length!==keys.length&&JSON.stringify(myVisitKeys())===JSON.stringify(keys))saveVisitKeys(keep);
 paintVisitHistory();
 };
 const recover=async()=>{
-if(!token)return;
+if(!tokens.length)return;
+let failed=false,missing=false;
+try{
+for(const token of tokens.reverse()){
 try{
 const r=await qcall('visitReceipt',token);
-if(!current()||visitAttempt?.token!==token)return;
-if(r){
-storeReceipt(r,token);
-restored=MV[0];
-}else{
-toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
+if(!current())return;
+if(!pendingVisits().some(x=>x.token===token))continue;
+if(r){storeReceipt(r,token);restored.unshift(MV[0]);}
+else missing=true;
+}catch(e){failed=true;}
 }
+if(failed)throw Error('NET');
+if(current()&&missing)toast(L('No receipt found yet. Check again before booking.','अभी रसीद नहीं मिली। बुक करने से पहले फिर जाँचें।'));
 }finally{
 if(current()){checkingReceipt=false;paintVisitHistory();}
 }
@@ -3180,9 +3353,14 @@ try{
 const slots=await qcall('visitSlots');
 if(version!==slotVersion||ui.view!=='visit')return;
 VS=slots;renderKeep();
-}catch(e){if(ui.view==='visit')toast(L('Reopen this page to refresh times.','समय अपडेट करने के लिए पेज फिर खोलें।'));}
+}catch(e){
+if(version!==slotVersion||ui.view!=='visit')return;
+if(VS)VS.stale=true;
+renderKeep();
+toast(L('Could not refresh times.','समय अपडेट नहीं हुए।'));
 }
-function vVisit(){return`<div id="bookingPanel">${bookingBody()}</div>`;}
+}
+function vVisit(){return`<fieldset id="bookingPanel" style="display:contents" ${bookingBusy?'disabled':''}>${bookingBody()}</fieldset>`;}
 function bookingBody(mineOnly=false){
 return featureView("booking",{mineOnly,checkingReceipt,P,VS,MV,DAYN,ui,L,esc,nm,fdate,hm,vchip,ic,hoursText,istToday});
 }
@@ -3294,19 +3472,27 @@ saveBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),safeName(((P&&P.shop&&P
 visit:()=>{ui.role='customer';startBooking();go('visit');},
 vday:a=>{ui.vday=a;ui.vtime='';renderKeep();},
 vtime:a=>{ui.vtime=a;renderKeep();},
+retrySlots:()=>refreshSlots(),
 visitBook:async(a,b)=>{
+if(bookingBusy)return;
 if(checkingReceipt)return toast(L('Checking your last booking…','पिछली बुकिंग जाँच रहे हैं…'));
 const name=val('vname'),mobile=mob(val('vmob'));
 if(!ui.vtime)return toast(L('Please choose a time.','कृपया समय चुनें।'));
 if(!name||!/^[6-9]\d{9}$/.test(mobile))return toast(L('Please enter your name and a 10-digit mobile number.','कृपया नाम और 10 अंकों का मोबाइल नंबर लिखें।'));
-b.disabled=true;
+const day=ui.vday,time=ui.vtime;
+if(!VS?.days.find(d=>d.date===day)?.slots.some(t=>t.t===time&&t.free>0))
+return toast(L(...ERR.SLOTFULL));
+bookingBusy=true;
+$('#bookingPanel').disabled=true;
+const generation=++slotVersion;
 try{
 const details={name,mobile,date:ui.vday,time:ui.vtime,svc:val('vsvc'),note:val('vnote'),website:val('vweb')};
 const token=await bookingToken(details);
 let r;
 try{r=await call('visitBook',{...details,attempt:token});}
 catch(e){
-if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(e.message))
+const reason=String(e.message||e).replace(/^Error:\s*/,'');
+if(['SLOT','SLOTFULL','VISITMAX','NOVISIT','SERVICE','DETAILS','BUSY'].includes(reason))
 clearVisitAttempt(token);
 throw e;
 }
@@ -3321,7 +3507,20 @@ openModal(L('Booking status','बुकिंग की स्थिति'),`<p
 return;
 }
 openModal(L('Visit booked','विज़िट बुक हो गई'),`<div class="okbig">${ic('check')}</div><p style="text-align:center"><b>${esc(fdate(v.date,true))}, ${esc(hm(v.time))}</b><br>${esc(P.shop.name)}${P.shop.addr?'<br><span class="muted small">'+esc(P.shop.addr)+'</span>':''}</p><p class="muted small" style="text-align:center">${L('Booking ID','बुकिंग ID')}: <b>${esc(v.id)}</b>. ${L('You can see or cancel it on this page on this device.','इसी डिवाइस पर इस पेज से देख या रद्द कर सकते हैं।')}</p><button class="pri wide" data-act="closeModal">${L('OK','ठीक है')}</button>`);
-}catch(e){b.disabled=false;const k=fail(e);if(k==='SLOT'||k==='SLOTFULL'){ui.vtime='';try{VS=await call('visitSlots');}catch(x){}renderKeep();}}
+}catch(e){
+const k=fail(e);
+if(ui.view==='visit'&&generation===slotVersion&&(k==='SLOT'||k==='SLOTFULL')){
+ui.vtime='';
+const rejected=VS?.days.find(d=>d.date===day)?.slots.find(t=>t.t===time);
+if(rejected)rejected.free=0;
+renderKeep();
+await refreshSlots();
+}
+}finally{
+bookingBusy=false;
+const panel=$('#bookingPanel');
+if(panel)panel.disabled=false;
+}
 },
 visitCancel:async(a,b)=>{
 if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again to cancel','रद्द करने के लिए फिर दबाएँ');return;}
@@ -3436,7 +3635,7 @@ return;
 }
 }catch(e){}
 try{
-const fresh=await(shown?qcall:call)('getPublic'),s=JSON.stringify(fresh);
+const fresh=API&&shown&&!OWN&&!pendingLink?await sharedCatalogue():await(shown?qcall:call)('getPublic'),s=JSON.stringify(fresh);
 if(!validCatalogue(fresh))throw Error('CATALOGUE');
 cachePublic(s);
 catalogueLoading=false;

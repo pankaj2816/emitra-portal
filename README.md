@@ -41,6 +41,12 @@ The signing screen shows the request's published fee, including zero, above the 
 
 If manual deletion stops at a missing signature, open the pending request. Check the linked signature with the owning account and check Drive Trash. If access was lost, restore access and retry. Only tick the confirmation when you have verified permanent deletion of that exact file. Retry deletion and confirm the second tap. Each missing signature needs its own confirmation. Reachable files are still moved to Trash. Unrecognized Drive errors stay pending.
 
+For completed requests only, the daily job removes documents after 30 days. If a missing signature blocks this job, use the same file check above, then **Retry 30-day cleanup**. This keeps the completed request and its approval record. If an older pending request has no file link yet, retry once to identify the file. Unfinished applications still require manual deletion.
+
+The booking form retains unresolved attempts in the current tab. A rejected replacement does not discard an earlier uncertain result. Saved visits load in one batch. Availability uses a short-lived cache of occupied times, and the server checks the actual rows again under lock before booking.
+
+For local diagnostics, inspect Chrome Performance user timings beginning with `portal:` for tracking, uploads, booking, owner loading and document reads. These durations stay in the browser and exclude customer details. A staged application checks the service fee and document list before sending parts, which adds a catalogue round trip when nothing has changed.
+
 ## Updating an existing deployment
 
 Publish the three files in `apps-script/` together before publishing the static pages and `sw.js`. When deploying with clasp, create **two separate versions** with identical source. Use `ANYONE_ANONYMOUS` for the customer version and `MYSELF` for the owner version, both with `USER_DEPLOYING`. Update each existing deployment ID only with its matching version. Confirm that a signed-out request to the private owner URL redirects to Google sign-in and that the customer endpoint returns the public catalogue. Keep the same separation for rollback. The new backend still accepts older clients. A new client can show a receipt from an older backend, but duplicate prevention requires both updates. No new sheet column is required.

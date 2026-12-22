@@ -778,7 +778,7 @@ test('static home includes both translations and excludes owner actions, credent
     assert.doesNotMatch(body, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
     for (const subset of ['latin','devanagari']) for (const weight of [400,600,800]) {
       const path = 'fonts/mukta-' + subset + '-' + weight + '-normal.woff2';
-      assert.equal(body.includes(path), subset !== 'devanagari' || weight !== 600);
+      assert.equal(body.includes(path), subset !== 'devanagari' || weight === 400);
       assert.equal(readFileSync(path).subarray(0,4).toString(), 'wOF2');
     }
   }
@@ -1111,4 +1111,150 @@ test('booking rejection clears only the matching attempt, even with concurrent c
   assert.equal(clear('wrong').token,'old');
   assert.equal(clear('old'),null);
   assert.equal(JSON.parse(session.get('retry')).token,'new');
+});
+
+test('completed cleanup records the missing signature and resumes without losing the receipt', () => {
+  const {api,act,sign,id,db,owner,read}=workflow();
+  assert.throws(()=>act('retryPurge'),/STATE/);
+  act('preview',{fee:'1,500.50'}); sign(); act('cash'); act('submitted'); act('done');
+  const row=db.get(id), file=row.sign.img;
+  assert.throws(()=>act('retryPurge'),/STATE/);
+  row.doneAt-=31*864e5; db.put(row);
+  db.dropFile(file); db.dropFile=driveCleanup(absent);
+  api.purgeOld();
+  const pending=owner();
+  assert.equal(pending.cleanup,'purge');
+  assert.equal(pending.cleanupFile,file);
+  assert.throws(()=>act('delete'),/STATE/);
+  assert.throws(()=>act('retryPurge',{confirmGone:'other'}),/STATE/);
+  assert.throws(()=>act('retryPurge',{confirmGone:file,rev:pending.rev-1}),/STATE/);
+  api.purgeOld();
+  assert.equal(owner().rev,pending.rev);
+  const saved=act('retryPurge',{confirmGone:file});
+  assert.ok(saved.purged && saved.ackOk);
+  assert.equal(read().fee,1500.5);
+  assert.equal(db.get(id).confirmedGone,undefined);
+  assert.throws(()=>act('retryPurge'),/STATE/);
+});
+
+test('permission loss never bypasses 30-day cleanup confirmation',()=>{
+  const {api,act,sign,id,db,owner}=workflow();
+  act('preview'); sign(); act('cash'); act('submitted'); act('done');
+  const row=db.get(id); row.doneAt-=31*864e5; db.put(row);
+  db.dropFile=driveCleanup(absent); api.purgeOld();
+  db.dropFile=driveCleanup(()=>{throw Error('403 access denied')});
+  assert.throws(()=>act('retryPurge',{confirmGone:row.sign.img}),/CLEANUP/);
+  assert.equal(owner().purged,false);
+  let trashed=false;
+  db.dropFile=driveCleanup(()=>({isTrashed:()=>false,setTrashed:v=>trashed=v}));
+  api.purgeOld();
+  assert.ok(trashed && owner().purged);
+});
+
+test('fee validation agrees across catalogue, preview and owner form',()=>{
+  const {api,token,act,owner}=workflow();
+  const valid=vm.runInNewContext(section('const validFee =','const ERR =')+'\nvalidFee');
+  const service=api.getPublic().services[0];
+  for(const fee of ['-10','12.345','10,00','', '1e3','NaN','1,2,345','10000000000000']){
+    assert.equal(valid(fee),false);
+    assert.throws(()=>act('preview',{fee}),/FEE/);
+    assert.throws(()=>api.ownerSaveService(token,{...service,fee}),/FEE/);
+  }
+  for(const fee of ['1,23,456.50','0','1,500','123,456.78']){
+    assert.ok(valid(fee));
+    act('preview',{fee});
+    assert.equal(owner().fee,Number(fee.replaceAll(',','')));
+  }
+});
+
+test('chat updated between scan and lock is retained',()=>{
+  const {db,api}=setup();
+  const old=Date.now()-31*864e5;
+  for(const id of ['old','active'])db.chatPut({id,last:old});
+  const scan=db.chatAll;
+  db.chatAll=()=>{const list=scan();db.chatPut({id:'active',last:Date.now()});return list};
+  api.purgeOld();
+  assert.ok(db.chatGet('active')); assert.equal(db.chatGet('old'),null);
+});
+
+test('duplicate ID candidates never overwrite visits or chats',()=>{
+  const {db,api}=setup(),day=api.visitSlots().days.find(d=>d.slots.some(t=>t.free));
+  const taken='A'.repeat(16);
+  db.visitPut({id:'V-'+taken,status:'cancelled',name:'Existing'});
+  db.chatPut({id:'CH-'+taken,name:'Existing'});
+  const hash=db.hash;
+  db.hash=s=>s.includes(':')?'a'.repeat(32):hash(s);
+  assert.throws(()=>api.visitBook({date:day.date,time:day.slots.find(t=>t.free).t,name:'Test',mobile:payload().mobile}),/BUSY/);
+  assert.throws(()=>api.chatStart({name:'Test',text:'Hi'}),/BUSY/);
+  assert.equal(db.chatGet('CH-'+taken).name,'Existing');
+  assert.equal(db.visitGet('V-'+taken).name,'Existing');
+  db.hash=hash;
+  const chat=api.chatStart({name:'Test',text:'Hi'});
+  assert.equal(chat.id.length,19);
+  assert.ok(api.chatGet(chat.id,chat.key));
+});
+
+test('visit history validates each saved key with one read and preserves order',()=>{
+  const {db,api}=setup();
+  const keys=Array.from({length:6},(_,i)=>({id:'V-'+i,key:'k'+i}));
+  keys.forEach(k=>db.visitPut({...k,status:'booked'}));
+  const all=db.visitAll;let scans=0;
+  db.visitAll=()=>{scans++;return all()};
+  keys[2].key='old';
+  const list=api.visitHistory(keys);
+  assert.equal(scans,1);
+  assert.equal(list[2],null);
+  assert.equal(list[4].id,keys[4].id);
+  assert.equal(list[4].key,undefined);
+  assert.throws(()=>api.visitHistory([...keys,keys[0]]),/DETAILS/);
+});
+
+test('visit polls skip unchanged rows and preserve unseen versions when tab is closed',()=>{
+  const {db,api}=setup(),token=api.ownerLogin('123456');
+  let v='a',reads=0;db.versions=()=>({visitv:v});db.visitAll=()=>{reads++;return []};
+  let versions=api.ownerBoot(token).versions;
+  api.ownerPoll(token,{versions,visits:1});assert.equal(reads,1);
+  v='b';versions=api.ownerPoll(token,{versions}).versions;
+  assert.equal(versions.visitv,'a');
+  assert.ok(api.ownerPoll(token,{versions,visits:1}).visits);
+  assert.equal(reads,2);
+});
+
+test('cached availability never determines the booking outcome',()=>{
+  const {db,api}=setup();
+  db.activeSlots=()=>[];
+  const day=api.visitSlots().days.find(d=>d.slots.some(t=>t.free));
+  const time=day.slots.find(t=>t.free).t;
+  for(let i=0;i<10;i++)db.visitPut({id:'V-'+i,status:'booked',date:day.date,time});
+  assert.throws(()=>api.visitBook({name:'Test',mobile:payload().mobile,date:day.date,time}),/SLOTFULL/);
+});
+
+test('Apps Script slot cache stores only occupancy and invalidates on write, deletion and eviction',()=>{
+  const code=read('apps-script/Code.gs'),entries=new Map();
+  const cache={get:k=>entries.get(k),put:(k,v)=>entries.set(k,v),remove:k=>entries.delete(k)};
+  let reads=0;
+  const rows=[{id:'V-1',status:'booked',date:'2030-01-01',time:'12:00',name:'Private',key:'secret'}];
+  const finder={matchEntireCell(){return this},findNext:()=>({getRow:()=>2})};
+  const sheet={getLastRow:()=>rows.length+1,deleteRow:()=>rows.pop(),getRange:()=>({
+    createTextFinder:()=>finder,
+    getValues(){reads++;return rows.map(row=>[JSON.stringify(row)])},
+    setValues(list){rows[0]=JSON.parse(list[0][6])}
+  })};
+  const make=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_',{
+    CacheService:{getScriptCache:()=>cache},PropertiesService:{getScriptProperties:()=>({getProperty:()=>'id'})},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}, Utilities:{getUuid:()=>crypto.randomUUID()},
+    pushDb_:()=>null,API_CTX_:false,sha_:String
+  });
+  const db=make();
+  assert.equal(db.activeSlots().length,1);
+  assert.deepEqual(Object.keys(make().activeSlots()[0]).sort(),['date','status','time']);
+  assert.equal(reads,1);
+  entries.delete('visitv');
+  assert.equal(db.activeSlots().length,1);assert.equal(reads,2);
+  db.tx(()=>db.visitPut({...rows[0],status:'cancelled'}));
+  assert.equal(db.activeSlots().length,0);assert.equal(reads,3);
+  const rev=cache.get('visitv');
+  db.tx(()=>db.visitDel('V-1'));
+  assert.notEqual(cache.get('visitv'),rev);
 });

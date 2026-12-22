@@ -10,7 +10,7 @@ catalogue.shop.visits.on = true;
 const requests = [], errors = [], reports = [];
 let failChat = true, failQR = false, paymentGate, slotsGate, closed = false;
 const writes = [];
-let rejected = '', receiptLookups = 0;
+let rejected = '', receiptLookups = 0, historyCalls = 0, bookGate, slotFailure = false, bookingPosts = 0;
 let withdrawal, historyGate, bookingMode, storedBooking, bookingCalls = 0, sameSnapshot = false;
 async function tab(locale = 'en-US') {
   const page = await browser.newPage({ locale, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -43,6 +43,11 @@ async function tab(locale = 'en-US') {
       await withdrawal;
       reply.getPublic = {...catalogue,services:catalogue.services.filter(s=>s.id!=='aadhaar')};
     }
+    if (fn === 'visitHistory') {
+      historyCalls++;
+      if (historyGate) await historyGate;
+      reply.visitHistory = [storedBooking.visit];
+    }
     if (fn === 'visitGet') {
       if (historyGate) await historyGate;
       reply.visitGet = storedBooking.visit;
@@ -54,6 +59,8 @@ async function tab(locale = 'en-US') {
       reply.visitReceipt = storedBooking;
     }
     if (fn === 'visitBook') {
+      bookingPosts++;
+      if (bookGate) await bookGate;
       if (rejected) return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:rejected}});
       bookingCalls++;
       if (!storedBooking) {
@@ -74,6 +81,7 @@ async function tab(locale = 'en-US') {
       reply[fn] = {...reply.getRequest,id:a[0],status:fn==='custPaid'?'paid':'new',pay:{utr:a[3]}};
     }
     if (fn === 'visitSlots') {
+      if (slotFailure) return route.abort();
       if (slotsGate) await slotsGate;
       if (bookingMode === 'full') reply.visitSlots.days[0].slots[0].free = 0;
       if (closed) reply.visitSlots = {on:false,days:[]};
@@ -351,6 +359,7 @@ try {
   await recover.fill('#vname','Still typing');
   release();await recover.waitForSelector('.vrow');
   assert.equal(await recover.inputValue('#vname'),'Still typing');
+  assert.equal(historyCalls,1);
   historyGate=null;storedBooking=null;
   const retry=await tab();await book(retry);await retry.click('[data-act=visitBook]');
   await retry.waitForSelector('#modal.on');
@@ -379,6 +388,35 @@ try {
   await uncertain.waitForSelector('#toast.on');
   assert.equal(receiptLookups,previousLookups+1);
   console.log('PASS rejected bookings clear attempts, uncertain results retain recovery');
+  rejected=''; storedBooking=null;
+  const overlap=await tab();
+  bookGate=new Promise(resolve=>{release=resolve});
+  const initial=bookingPosts;
+  const first=book(overlap);
+  await overlap.waitForSelector('#bookingPanel[disabled]');
+  assert.ok(await overlap.isDisabled('#vname'));
+  assert.ok(await overlap.isDisabled('[data-act=vtime]'));
+  await overlap.evaluate(()=>document.querySelector('[data-act=visitBook]').click());
+  release();bookGate=null;
+  await first;
+  assert.equal(bookingPosts,initial+1);
+  const attempt=()=>overlap.evaluate(()=>JSON.parse(sessionStorage.getItem('ss-visit-attempt'))?.token);
+  const original=await attempt();assert.ok(original);
+  await overlap.fill('#vnote','Different visit');
+  rejected='SLOTFULL';slotFailure=true;
+  await overlap.click('[data-act=visitBook]');
+  await overlap.waitForSelector('[data-act=retrySlots]:enabled');
+  assert.ok(await overlap.isDisabled('[data-act=vtime]'));
+  assert.equal(await attempt(),original);
+  assert.equal(await overlap.inputValue('#vnote'),'Different visit');
+  slotFailure=false;rejected='';
+  await overlap.click('[data-act=retrySlots]');
+  await overlap.waitForSelector('[data-act=vtime]:enabled');
+  assert.ok(await overlap.evaluate(()=>performance.getEntriesByName('portal:visitBook:failed').length===2));
+  await overlap.reload();
+  await overlap.waitForSelector('.vrow');
+  assert.equal(await attempt(),undefined);
+  console.log('PASS form lock, failed slot refresh, original receipt after second rejection and local timings');
   assert.deepEqual(errors,[]);
   console.log('PASS invalid cache recovery, privacy opt-out and no page errors');
 } finally { await browser.close(); }

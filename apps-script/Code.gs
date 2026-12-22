@@ -93,7 +93,7 @@ function doGet() {
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
-  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitGet', 'visitCancel',
+  'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
@@ -309,8 +309,9 @@ function gdb_(catalogueRevision) {
     },
     versions: () => {
       try {
-        const v = cache.getAll(['rqv', 'chatv']);
+        const v = cache.getAll(['rqv', 'chatv', 'visitv']);
         // A cold cache must still receive a version, even on a quiet day.
+        if (!v.visitv) { v.visitv = Utilities.getUuid(); cache.put('visitv', v.visitv, 21600); }
         if (!v.chatv) { v.chatv = Utilities.getUuid(); cache.put('chatv', v.chatv, 21600); }
         return v;
       } catch (e) { return {}; }
@@ -429,14 +430,40 @@ function gdb_(catalogueRevision) {
     // Visit bookings: sheet "Visits" in the same private spreadsheet (made the first time someone books)
     visitGet: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return null; const i = chatRow(sh, id); return i > 1 ? JSON.parse(sh.getRange(i, 7).getValue()) : null; },
     visitAll: () => { const sh = SS().getSheetByName('Visits'); if (!sh || sh.getLastRow() < 2) return []; return sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
+    // Availability only. Booking and cancellation always use live rows under the lock.
+    activeSlots: () => {
+      let key;
+      try {
+        const rev = cache.get('visitv');
+        if (rev) {
+          key = 'slots:' + rev;
+          const hit = cache.get(key);
+          if (hit) return JSON.parse(hit);
+        } else {
+          const fresh = Utilities.getUuid();
+          cache.put('visitv', fresh, 21600);
+          key = 'slots:' + fresh;
+        }
+      } catch (e) {}
+      const sh = SS().getSheetByName('Visits'), n = sh && sh.getLastRow();
+      const rows = n > 1 ? sh.getRange(2, 7, n - 1, 1).getValues() : [];
+      const slots = [];
+      for (const [raw] of rows) if (raw) {
+        const { status, date, time } = JSON.parse(raw);
+        if (status === 'booked') slots.push({ status, date, time });
+      }
+      if (key) try { cache.put(key, JSON.stringify(slots), 60); } catch (e) {}
+      return slots;
+    },
     visitPut: v => {
+      changed.add('visitv');
       let sh = SS().getSheetByName('Visits');
       if (!sh) { sh = SS().insertSheet('Visits'); sh.appendRow(['Visit ID', 'Date', 'Time', 'Name', 'Mobile', 'Status', 'Data (do not edit)']); sh.setFrozenRows(1); sh.getRange('B:C').setNumberFormat('@'); }
       const vals = [safe(v.id), v.date, v.time, safe(v.name), safe(v.mobile), safe(v.status), JSON.stringify(v)];
       const i = chatRow(sh, v.id);
       if (i > 1) sh.getRange(i, 1, 1, 7).setValues([vals]); else sh.appendRow(vals);
     },
-    visitDel: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) sh.deleteRow(i); },
+    visitDel: id => { const sh = SS().getSheetByName('Visits'); if (!sh) return; const i = chatRow(sh, id); if (i > 1) { changed.add('visitv'); sh.deleteRow(i); } },
     // Chat email alerts go to the shop's Google account (the account that owns this script)
     mailTo: () => Session.getEffectiveUser().getEmail(),
     // optional fileId: that Drive file (a payment screenshot) is attached to the email
@@ -654,6 +681,7 @@ function ownerTestEmail(t) { return run_('ownerTestEmail', [t]); }
 function visitSlots() { return run_('visitSlots', []); }
 function visitReceipt(token) { return run_('visitReceipt', [token]); }
 function visitBook(p) { return run_('visitBook', [p]); }
+function visitHistory(keys) { return run_('visitHistory', [keys]); }
 function visitGet(id, k) { return run_('visitGet', [id, k]); }
 function visitCancel(id, k) { return run_('visitCancel', [id, k]); }
 function ownerVisits(t, peek) { return run_('ownerVisits', [t, peek]); }

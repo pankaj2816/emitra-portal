@@ -57,6 +57,7 @@ try {
   async function fill(large = false) {
     await page.goto('https://portal.test/#svc=aadhaar');
     await page.waitForSelector('#cn');
+    await page.focus('#cn');
     for (const i of [0,1]) {
       await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
         name: 'sample.pdf', mimeType: 'application/pdf', buffer: large ? Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(850000, 65)]) : Buffer.from('%PDF-1.4\n%%EOF')
@@ -147,6 +148,31 @@ try {
   assert.match(await page.locator('.docrow').nth(1).innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
   assert.equal(await page.inputValue('#cn'), 'Schema Test');
   console.log('PASS cache hit and expiry, delayed reorder, pinned files, fresh consent required');
+  const sentParts=calls.filter(x=>x==='uploadPart').length;
+  const changed=db.cfg();
+  changed.services.find(s=>s.id==='aadhaar').fee+=50;
+  db.setCfg(changed);
+  await fill(true);
+  await page.waitForFunction(()=>!document.querySelector('#cok')?.checked);
+  assert.equal(calls.filter(x=>x==='uploadPart').length,sentParts);
+  assert.equal(await page.locator('.dpdf').count(),2);
+  assert.equal(await page.inputValue('#cn'),'Synthetic Test');
+  assert.ok(await page.evaluate(()=>document.querySelector('link[rel=modulepreload][href*="files.js"]')));
+  console.log('PASS intent preload and large-upload fee recheck before sending any parts');
+  await page.evaluate(()=>localStorage.removeItem('ss-pub-at'));
+  const baseline=publicCount();
+  release=null;mode='reorder';
+  const second=await context.newPage();
+  await page.goto('https://portal.test/?one');
+  await page.waitForSelector('#sgrid button');
+  await second.goto('https://portal.test/?two');
+  await second.waitForSelector('#sgrid button');
+  await second.waitForFunction(async()=> (await navigator.locks.query()).pending.some(x=>x.name==='ss-public-refresh'));
+  mode='changed';release();
+  await second.waitForFunction(async()=>!(await navigator.locks.query()).held.some(x=>x.name==='ss-public-refresh'));
+  assert.equal(publicCount(),baseline+1);
+  await second.close();
+  console.log('PASS two simultaneous tabs share one catalogue request');
   await page.goto('https://portal.test/demo.html');
   await page.waitForSelector('[data-act="svc"]');
   await page.locator('[data-act="role"][data-arg="owner"]').first().click();
@@ -220,6 +246,10 @@ try {
   await page.locator('[data-act="oreq"]').filter({ hasText: 'Rahul Meena' }).click();
   assert.equal(await page.inputValue('#fmsg'), 'Changed during save');
   console.log('PASS actions locked and in-flight edits retained after save and reopen');
+  await page.fill('#ffee','-50');
+  await page.click('[data-act="oact"][data-arg="draft"]');
+  await page.waitForFunction(()=>/non-negative|शून्य/.test(document.querySelector('#toast').textContent));
+  await page.fill('#ffee','1,500.50');
   // A failed deletion must never check the missing-file acknowledgement itself.
   await page.evaluate(()=>{
     const get=window.MOCK.ownerGet;
@@ -241,6 +271,23 @@ try {
   await page.waitForSelector('[data-act="oreq"]');
   assert.deepEqual(await page.evaluate(()=>window.missingRetries),['','missing-image']);
   console.log('PASS owner reviews exact missing signature and explicitly retries deletion');
+  await page.evaluate(()=>{
+    const read=window.MOCK.ownerGet;
+    window.MOCK.ownerGet=(...args)=>({...read(...args),cleanup:'purge',cleanupFile:'expired-image',status:'done'});
+    window.MOCK.ownerAct=(t,id,action,p)=>{
+      window.cleanupAction=[action,p.confirmGone];
+      return {...window.MOCK.ownerGet(t,id),cleanup:'',cleanupFile:'',purged:true};
+    };
+  });
+  await page.locator('[data-act=oreq]').first().click();
+  await page.waitForSelector('[data-act=retryPurge]');
+  assert.equal(await page.locator('[data-act=delReq]').count(),0);
+  assert.equal(await page.isChecked('#confirmGone'),false);
+  await page.check('#confirmGone');
+  await page.click('[data-act=retryPurge]');
+  await page.waitForFunction(()=>!!window.cleanupAction);
+  assert.deepEqual(await page.evaluate(()=>window.cleanupAction),['retryPurge','expired-image']);
+  console.log('PASS owner fee validation and dedicated completed cleanup action');
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.locator('[data-act="logout"]:visible').first().click();
   await page.waitForSelector('#pin');
