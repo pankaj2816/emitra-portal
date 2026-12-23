@@ -1564,18 +1564,26 @@ for(const[at,next]of window.paintLanguages||[])if(at<=paint)lang=next;
 return Number(lang==='hi');
 };
 const events=[];
-let worker,unavailable=false;
+let worker,unavailable=false,cached=false,savedPaint=false;
 function rescue([name,ms,ok]){
-if(name!=='finish'||(ok&&ms<4000))return;
+const call=name==='finish';
+if(!call&&name!=='hide')return;
 try{
 const prefix='ss-pending-speed-';
 if(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length>=12)return;
 const key=prefix+Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
-if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
-ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0)),
-catalogueCount:1,catalogue:ms,catalogueMax:ms,catalogueFailures:Number(!ok),
-slow:[2000,4000,6000].map(n=>Number(ms>=n))
-}));
+if(localStorage.getItem(key))return;
+const data={ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0))};
+const paint=performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime;
+if(!savedPaint&&paint!=null){
+data.navigationCount=1;
+data.paintBins=Array(24).fill(0);
+data.paintBins[language(paint)*12+Number(cached)*6+[150,300,1000,3000,6000].filter(n=>paint>=n).length]=1;
+}
+if(call)Object.assign(data,{catalogueCount:1,catalogue:ms,catalogueMax:ms,
+catalogueFailures:Number(!ok),groups:[0,0,Number(ms>=2000),ms>=2000?ms:0,Number(!ok),ok?0:ms],slow:[2000,4000,6000].map(n=>Number(ms>=n))});
+if(call||data.paintBins)localStorage.setItem(key,JSON.stringify(data));
+if(data.paintBins)savedPaint=true;
 }catch(e){}
 }
 const notify=(...args)=>{
@@ -1596,13 +1604,16 @@ worker=w;
 events.splice(0).forEach(args=>notify(...args));
 }).catch(()=>retry?fallback():setTimeout(()=>init(true),800));
 };
-if(typeof requestAnimationFrame==='function')afterPaint(()=>init(false));
+if(typeof requestAnimationFrame==='function')afterPaint(()=>{
+if(window.requestIdleCallback)window.requestIdleCallback(()=>init(false),{timeout:700});
 else setTimeout(()=>init(false),0);
-window.addEventListener('pagehide',()=>worker?notify('hide'):fallback(),{once:true});
+});
+else setTimeout(()=>init(false),0);
+window.addEventListener('pagehide',()=>{if(!worker)fallback();notify('hide');},{once:true});
 setTimeout(()=>notify('checkpoint'),5000);
 setTimeout(fallback,10000);
 return{
-cacheHit(){notify('cacheHit');},
+cacheHit(){cached=true;notify('cacheHit');},
 begin(){notify('begin');},
 finish(start,ok,serverMs){
 notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
@@ -2395,6 +2406,9 @@ if(Array.isArray(previous?.paintBins)&&previous.paintBins.length===24&&
 previous.paintBins.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.paintBins=previous.paintBins;
 if(Array.isArray(previous?.slow)&&previous.slow.length===3&&
 previous.slow.every(n=>Number.isInteger(n)&&n>=0&&n<=999))report.slow=previous.slow;
+const groups=previous?.groups;
+if(Array.isArray(groups)&&groups.length===6&&
+groups.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=(i%2?60000*groups[i-1]:Math.min(999,report.catalogueCount||0))))report.groups=groups;
 return report;
 }
 const pending=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix)&&/^\d{1,16}$/.test(k.slice(prefix.length)));
@@ -2409,6 +2423,12 @@ return id;
 let prior,begun;
 const deliver=(batch,data,retry=false)=>{
 try{
+if(retry){
+const key=prefix+batch,old=JSON.parse(localStorage.getItem(key));
+if(!old||old.retryAt>Date.now())return;
+const attempts=Math.min(6,(Number(old.attempts)||0)+1);
+localStorage.setItem(key,JSON.stringify({...data,attempts,retryAt:Date.now()+15000*2**attempts}));
+}
 fetch(API,{method:'POST',credentials:'omit',keepalive:true,
 body:JSON.stringify({fn:'reportSpeed',batch,timing:data,retry})})
 .then(r=>r.json()).then(r=>{if(r.recorded)ack(batch);}).catch(()=>{});
@@ -2448,19 +2468,17 @@ function begin(){
 if(begun)return;
 begun=true;
 try{
-let normal;
+const rank=d=>d.catalogueFailures?3:d.catalogueMax>=2000?2:d.catalogueCount?1:0;
+const valid=d=>'ttfb'in d&&(d.catalogueCount||d.paintBins);
 for(const k of pending().slice(0,12)){
 const id=Number(k.slice(prefix.length)),data=read(k);
-if(!('ttfb'in data)||!(data.catalogueCount||data.paintBins)){ack(id);continue;}
-if(data.catalogueFailures||data.catalogueMax>=2000){
-prior=[id,data];return;
+if(!valid(data)){ack(id);continue;}
+if(JSON.parse(localStorage.getItem(k))?.retryAt>Date.now())continue;
+if(!prior||rank(data)>rank(prior[1]))prior=[id,data];
 }
-normal||=[id,data];
-}
-if(normal){prior=normal;return;}
 if(base||!draft||queue.changed(draft))return;
 const data=read();
-if(!('ttfb'in data)||!(data.catalogueCount||data.paintBins))return;
+if(!valid(data)||(prior&&rank(data)<=rank(prior[1])))return;
 const id=seal(data);
 if(id==null)return;
 prior=[id,data];
@@ -2476,7 +2494,8 @@ if(Number.isFinite(ms))sample[k]=Math.min(60000,Math.max(0,Math.round(ms)));
 };
 let painted=false;
 let calls=0,sum=0,max=0,failures=0;
-const slow=[0,0,0];
+const slow=[0,0,0],groups=Array(6).fill(0);
+const add=(i,ms)=>{if(groups[i]<999){groups[i]++;groups[i+1]+=ms;}};
 let pairs=0,processing=0,outside=0;
 const save=()=>{
 const prior=base;
@@ -2497,6 +2516,10 @@ const n=prior.catalogueCount||('catalogue'in prior?1:0);
 out.catalogueCount=Math.min(999,n+calls);
 out.catalogue=Math.round(((prior.catalogue||0)*n+sum)/(n+calls));
 out.catalogueMax=Math.max(prior.catalogueMax||prior.catalogue||0,max);
+out.groups=groups.map((n,i)=>n+(prior.groups?.[i]||0));
+for(let i=0;i<6;i+=2)if(out.groups[i]>999){
+out.groups[i+1]=Math.round(999*out.groups[i+1]/out.groups[i]);out.groups[i]=999;
+}
 out.slow=slow.map((n,i)=>Math.min(999,n+(prior.slow?.[i]||0)));
 out.catalogueFailures=Math.min(999,(prior.catalogueFailures||0)+failures);
 }
@@ -2527,6 +2550,7 @@ if(e.entryType==='largest-contentful-paint')record('lcp',e.startTime);
 }catch(e){}
 let committed,tailMax=0;
 function persist(exiting){
+if(!painted)record('fcp',performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime);
 if(!base)({base,last}=initial());
 if(queue.changed(last)){
 base={};
@@ -2535,6 +2559,7 @@ painted=true;
 calls-=committed.calls;sum-=committed.sum;failures-=committed.failures;
 pairs-=committed.pairs;processing-=committed.processing;outside-=committed.outside;
 slow.forEach((n,i)=>slow[i]=n-committed.slow[i]);
+groups.forEach((n,i)=>groups[i]=n-committed.groups[i]);
 max=tailMax;
 }
 committed=null;
@@ -2547,10 +2572,10 @@ if(result===true){
 painted=true;
 base={};last=null;committed=null;tailMax=0;
 calls=sum=max=failures=pairs=processing=outside=0;
-slow.fill(0);
+slow.fill(0);groups.fill(0);
 }else if(typeof result==='string'){
 last=result;
-committed={calls,sum,failures,pairs,processing,outside,slow:slow.slice()};
+committed={calls,sum,failures,pairs,processing,outside,slow:slow.slice(),groups:groups.slice()};
 tailMax=0;
 }
 }
@@ -2561,6 +2586,10 @@ hide(){active=false;persist(true);},
 checkpoint(){if(active)persist(false);},
 finish(ms,ok,serverMs){
 if(prior){deliver(...prior,true);prior=null;}
+begun=false;
+if(Math.random()<0.1)add(0,ms);
+if(ms>=2000)add(2,ms);
+if(!ok)add(4,ms);
 tailMax=Math.max(tailMax,ms);
 calls++;sum+=ms;max=Math.max(max,ms);
 [2000,4000,6000].forEach((limit,i)=>{if(ms>=limit)slow[i]++;});
@@ -2925,8 +2954,24 @@ else if(h.startsWith('#svc=')&&catalogueLoading)pendingLink=location.hash;
 else if(h.startsWith('#svc=')&&P)toast(L('This service is not available right now.','यह सेवा अभी उपलब्ध नहीं है।'));
 Object.assign(ui,extra,{role:'customer',view:v});render();if(v==='home'&&h&&!pendingLink)pushView(true);window.scrollTo(0,0);
 };
-if(HIST)window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return;}if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;return;}if(ui.role==='customer')fromHash();});
-window.addEventListener('beforeunload',e=>{if(ui.view==='service'&&Object.keys(pending).length){e.preventDefault();e.returnValue='';}});
+function dirtyApplication(){
+return ui.view==='service'&&(reading.size||Object.keys(pending).length||
+['cn','cm','cnote'].some(id=>$('#'+id)?.value.trim())||$('#cok')?.checked);
+}
+function canLeaveApplication(){
+return!dirtyApplication()||window.confirm(sending&&lockedDraft===draftId
+?L('Leave while sending? Your request may still be saved. Check your requests before sending again.','भेजते समय बाहर जाएँ? आवेदन सेव हो सकता है। दोबारा भेजने से पहले अपने आवेदन देखें।')
+:L('Discard this unfinished form and its selected files?','यह अधूरा फ़ॉर्म और चुनी हुई फ़ाइलें हटा दें?'));
+}
+if(HIST)window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return;}if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;return;}if(ui.role==='customer'){
+if(dirtyApplication()&&(location.hash===viewHash()||!canLeaveApplication())){
+pushView(false);
+return;
+}
+fromHash();
+}
+});
+window.addEventListener('beforeunload',e=>{if(dirtyApplication()){e.preventDefault();e.returnValue='';}});
 function openModal(title,html){if(HIST&&ui.role==='customer'&&!$('#modal').classList.contains('on'))try{history.pushState({m:1},'',location.href);}catch(e){}$('#modal [data-act="closeModal"]').textContent=L('Close','बंद करें');$('#mt').textContent=title;$('#mb').innerHTML=html;$('#modal').classList.add('on');}
 const val=id=>($('#'+id)?.value||'').trim();
 const mob=v=>{const d=String(v||'').replace(/\D/g,'');return d.length>10?d.slice(-10):d;};
@@ -3317,7 +3362,7 @@ const updated=e.catalogue||await call('getPublic');
 if(current!==draftId)return;
 P=updated;cachePublic(JSON.stringify(P));
 const latest=P.services.find(x=>x.id===s.id);
-if(!latest){pendFor='';go('home');toast(L(...ERR.SCHEMA));return;}
+if(!latest){renderKeep();toast(L(...ERR.SERVICE));return;}
 const uploads={};
 latest.docs.forEach((d,i)=>{
 const j=s.docs.findIndex(old=>old.en===d.en&&old.hi===d.hi);
@@ -3410,6 +3455,10 @@ const[count,,max,errors,slow,,,randomCount,randomSum]=item;
 return`<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
             ${L('Random sample mean','यादृच्छिक नमूने का औसत')} (${randomCount||0}) ${randomCount?Math.round(randomSum/randomCount)+' ms':'–'} · ${L('Max','अधिकतम')} ${max} ms · ≥2s ${item[5]??"–"} · ≥4s ${item[6]??"–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
 }).join('');
+const means=day.groups?[L('Random browser sample','यादृच्छिक ब्राउज़र नमूना'),L('Slow calls (2s+)','धीमे अनुरोध (2 सेकंड+)'),L('Failed calls','विफल अनुरोध')].map((label,i)=>{
+const count=day.groups[i*2];
+return'<p>'+label+' ('+count+') · '+(count?Math.round(day.groups[i*2+1]/count)+' ms':'–')+'</p>';
+}).join(''):'';
 const pair=day.pair;
 const breakdown=pair?.[0]?`<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
           ${L('Mean server time','औसत सर्वर समय')} ${Math.round(pair[1]/pair[0])} ms ·
@@ -3423,12 +3472,12 @@ return`<h3>${esc(new Date(day.day*86400000).toISOString().slice(0,10))} IST</h3>
           ${day.bins.some(Boolean)?`<table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
           ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>`:L('No browser paint samples yet.','ब्राउज़र की पहली झलक के नमूने अभी नहीं मिले हैं।')}
           ${day.ttfb>0?`<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>`:''}
-          ${server}${operations}${breakdown}
+          ${server}${operations}${means}${breakdown}
           ${day.sources?'<p>'+L('Browser calls by delivery method','ब्राउज़र अनुरोध भेजने का तरीका')+' · '+L('Later refresh','अगली जाँच')+' '+day.sources[0]+' · '+L('Slow or failed batch','धीमा या विफल समूह')+' '+day.sources[1]+' · '+L('Random exit sample','यादृच्छिक नमूना')+' '+day.sources[2]+'</p>':''}
           ${day.slow?'<p>'+L('Browser round trips','ब्राउज़र अनुरोध')+' ≥2s '+day.slow[0]+' · ≥4s '+day.slow[1]+' · ≥6s '+day.slow[2]+'</p>':''}
-          ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
+          ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mixed reports mean','मिली-जुली रिपोर्ट का औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
 }).join('<hr>');
-openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Slow calls (2s+) and errors are prioritized. About 1 in 5 normal calls is sampled. Server time excludes network and startup. Browser timings arrive separately or on later checks, grouped by report day. Cached means the browser reused the catalogue.','धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। लगभग हर पाँच में से एक सामान्य अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अलग से या अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Slow calls (2s+) and errors are prioritized. Server sampling is 5% for new measured catalogue checks and 20% otherwise. The 10% browser draw can overlap slow and failed calls. Mixed reports favor slow calls. Server time excludes network and startup. Browser timings arrive separately or on later checks, grouped by report day. Cached means the browser reused the catalogue.','धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। नई मापी गई सेवा सूची के लिए 5% और अन्य के लिए 20% सर्वर नमूने हैं। 10% ब्राउज़र नमूने में धीमे और विफल अनुरोध भी हो सकते हैं। मिली-जुली रिपोर्ट में धीमे अनुरोध ज़्यादा आते हैं। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अलग से या अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
 }catch(e){if(ui.pin===token)ownerErr(e);}
 finally{button.disabled=false;}
 },
@@ -3601,6 +3650,8 @@ setInterval(()=>{if(ui.pin&&Date.now()-seen>15*60e3){A.logout('idle');toast(L(..
 document.addEventListener('click',e=>{
 if(e.target.id==='modal')return A.closeModal();
 const b=e.target.closest('[data-act]');if(!b)return;
+if(['home','toSvc','findSvc','toTrack','visit','help','role','svc'].includes(b.dataset.act)&&
+!canLeaveApplication()){e.preventDefault();return;}
 const f=A[b.dataset.act];if(f){e.preventDefault();f(b.dataset.arg||'',b);}
 });
 document.addEventListener('keydown',e=>{
@@ -3832,7 +3883,27 @@ if(ui.role==='customer'&&CH){const gap=idle?300e3:document.hidden?120e3:ui.chatO
 if(ui.role==='owner'&&ui.pin&&O){if(document.hidden&&ui.push==='on')return;const gap=document.hidden?60e3:ui.view==='chats'?8e3:20e3;if(now-ownerChatAt>=gap)pollOwner();}
 if(ui.role==='customer'&&ui.view==='track'&&R&&!document.hidden&&!idle&&now-trackAt>=30e3)pollTrack();
 },4e3);
+function refreshHomeSections(){
+top();
+for(const[id,html]of[['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]){
+const old=$('#'+id);
+if(old&&old.innerHTML!==html)old.innerHTML=html;
+}
+}
+async function resumeHome(){
+if(!API||window.OWNER_PAGE||document.hidden||catalogueLoading||
+ui.role!=='customer'||ui.view!=='home'||!P)return;
+try{
+const next=recentCatalogue()||await sharedCatalogue();
+if(ui.role!=='customer'||ui.view!=='home'||!validCatalogue(next)||
+JSON.stringify(P)===JSON.stringify(next))return;
+P=next;
+refreshHomeSections();
+}catch(e){}
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeHome();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
+resumeHome();
 acknowledgeChat();
 if(ui.role==='customer'&&ui.view==='track'&&R&&Date.now()-trackAt>5e3)pollTrack();
 if(ui.role==='owner'&&ui.pin&&O&&Date.now()-ownerChatAt>5e3)pollOwner();
@@ -4334,11 +4405,7 @@ P=fresh;
 if(!shown)render();
 else if(ui.role!=='customer')top();
 else if(ui.view==='home'){
-top();
-for(const[id,html]of[['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]){
-const old=$('#'+id);
-if(old&&old.innerHTML!==html)old.innerHTML=html;
-}
+refreshHomeSections();
 }else if(ui.view==='help')renderKeep();
 else if(ui.view==='visit')top();
 else if(ui.view==='service'&&!P.services.some(x=>x.id===ui.svc)){

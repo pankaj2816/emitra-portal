@@ -1751,6 +1751,7 @@ test('separate slow browser reports have bounded counts, preserve server counter
   const row=JSON.parse(stored)[0];
   assert.deepEqual(row.slow,[1,1,1]);assert.equal(row.server.count,1);assert.equal(row.calls,1);
   assert.equal(row.pair[2],9000);
+  assert.deepEqual(row.groups.slice(2),[1,9050,0,0]);
   assert.equal(local.size,0);
   assert.equal(send(posted).recorded,true);
   assert.equal(JSON.parse(stored)[0].calls,1,'lost acknowledgement must not double count');
@@ -1886,4 +1887,48 @@ test('customer handler translations remain in the matching versioned module',()=
     assert.ok(keys.length>0);
     for(const key of keys)assert.ok(page.includes('.'+key),key);
   }
+});
+
+test('slow draft beats a pending ordinary report and retries back off without losing data',async()=>{
+  const sent=[],storage={},pending='ss-pending-speed-';
+  Object.defineProperties(storage,{
+    getItem:{value:k=>storage[k]??null},setItem:{value:(k,v)=>{storage[k]=v}},removeItem:{value:k=>{delete storage[k]}}
+  });
+  const seed=ms=>JSON.stringify({ttfb:20,catalogueCount:1,catalogue:ms,catalogueMax:ms});
+  storage[pending+1]=seed(300);
+  storage['ss-timing-v1']=seed(2900);
+  let now=1e6;
+  const ctx={API:'local',Date:{now:()=>now},ui:{lang:'en'},location:{hash:''},navigator:{},localStorage:storage,
+    window:{performance:{},addEventListener(){}},performance:{now:()=>100,getEntriesByType:()=>[{responseStart:21,requestStart:1}]},
+    fetch:async(_,o)=>{sent.push(JSON.parse(o.body));return {json:()=>({recorded:false})}}};
+  const visit=async()=>{const t=await startTiming(ctx);t.begin();t.finish(0,true,40)};
+  await visit();await visit();
+  assert.deepEqual(sent.map(x=>x.timing.catalogueMax),[2900,300]);
+  now+=31000;await visit();
+  assert.equal(sent[2].batch,sent[0].batch);
+  assert.ok(storage[pending+sent[0].batch]);
+  assert.equal(sent[2].timing.retryAt,undefined);
+});
+
+test('quick cached Hindi exit before idle work keeps the correct paint and respects opt-out',()=>{
+  let hide,stored;
+  const ctx={API:'local',ui:{lang:'hi'},location:{hash:''},navigator:{},setTimeout(){},
+    window:{performance:{},addEventListener:(k,f)=>hide=f},
+    localStorage:{getItem:()=>null,setItem:(k,v)=>stored=JSON.parse(v)},
+    performance:{getEntriesByName:()=>[{startTime:160}],getEntriesByType:()=>[{responseStart:30}]}};
+  const init=()=>vm.runInNewContext(section('function pageTiming()', 'function afterPaint(')+'\npageTiming()',ctx);
+  init().cacheHit();hide();
+  assert.equal(stored.paintBins[19],1);
+  assert.equal(stored.navigationCount,1);
+  ctx.navigator.globalPrivacyControl=true;assert.equal(init(),null);
+});
+
+test('independent browser sample and slow and failed groups retain separate sums',async()=>{
+  let saved;
+  const ctx={API:'local',ui:{lang:'en'},location:{hash:''},navigator:{},
+    Math:Object.create(Math,{random:{value:()=>0.01}}),
+    window:{performance:{},addEventListener(){}},localStorage:{getItem:()=>saved??null,setItem:(k,v)=>saved=v},
+    performance:{now:()=>3000,getEntriesByType:()=>[{responseStart:21,requestStart:1}]}};
+  const t=await startTiming(ctx);t.finish(0,true,30);t.finish(2500,false);
+  assert.deepEqual(JSON.parse(saved).groups,[2,3500,1,3000,1,500]);
 });

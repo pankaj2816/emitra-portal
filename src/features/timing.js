@@ -13,6 +13,9 @@ export default function timing({language, API}) {
         previous.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.paintBins = previous.paintBins;
     if (Array.isArray(previous?.slow) && previous.slow.length === 3 &&
         previous.slow.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) report.slow = previous.slow;
+    const groups = previous?.groups;
+    if (Array.isArray(groups) && groups.length === 6 &&
+        groups.every((n,i)=>Number.isInteger(n) && n>=0 && n<=(i%2 ? 60000*groups[i-1] : Math.min(999,report.catalogueCount || 0)))) report.groups = groups;
     return report;
   }
   // One random number per batch, never a visitor or account identifier.
@@ -28,6 +31,13 @@ export default function timing({language, API}) {
   let prior, begun;
   const deliver = (batch,data,retry=false) => {
     try {
+      if (retry) {
+        const key = prefix+batch, old = JSON.parse(localStorage.getItem(key));
+        if (!old || old.retryAt > Date.now()) return;
+        // Reserve retries before sending, even if the tab closes during fetch.
+        const attempts = Math.min(6,(Number(old.attempts)||0)+1);
+        localStorage.setItem(key,JSON.stringify({...data,attempts,retryAt:Date.now()+15000*2**attempts}));
+      }
       fetch(API,{method:'POST',credentials:'omit',keepalive:true,
         body:JSON.stringify({fn:'reportSpeed',batch,timing:data,retry})})
         .then(r=>r.json()).then(r=>{ if (r.recorded) ack(batch); }).catch(()=>{});
@@ -70,19 +80,17 @@ export default function timing({language, API}) {
     if (begun) return;
     begun = true;
     try {
-      let normal;
+      const rank = d => d.catalogueFailures ? 3 : d.catalogueMax >= 2000 ? 2 : d.catalogueCount ? 1 : 0;
+      const valid = d => 'ttfb' in d && (d.catalogueCount || d.paintBins);
       for (const k of pending().slice(0,12)) {
         const id = Number(k.slice(prefix.length)), data = read(k);
-        if (!('ttfb' in data) || !(data.catalogueCount || data.paintBins)) { ack(id); continue; }
-        if (data.catalogueFailures || data.catalogueMax >= 2000) {
-          prior = [id,data]; return;
-        }
-        normal ||= [id,data];
+        if (!valid(data)) { ack(id); continue; }
+        if (JSON.parse(localStorage.getItem(k))?.retryAt > Date.now()) continue;
+        if (!prior || rank(data)>rank(prior[1])) prior = [id,data];
       }
-      if (normal) { prior = normal; return; }
       if (base || !draft || queue.changed(draft)) return;
       const data = read();
-      if (!('ttfb' in data) || !(data.catalogueCount || data.paintBins)) return;
+      if (!valid(data) || (prior && rank(data)<=rank(prior[1]))) return;
       const id = seal(data);
       if (id == null) return;
       prior = [id,data];
@@ -102,7 +110,9 @@ export default function timing({language, API}) {
 
   let painted = false;
   let calls = 0, sum = 0, max = 0, failures = 0;
-  const slow = [0,0,0];
+  const slow = [0,0,0], groups = Array(6).fill(0);
+  // Count and sum for a latency-independent draw, slow calls, and failures.
+  const add = (i,ms) => { if (groups[i]<999) { groups[i]++; groups[i+1]+=ms; } };
   let pairs = 0, processing = 0, outside = 0;
   const save = () => {
     const prior = base;
@@ -123,6 +133,10 @@ export default function timing({language, API}) {
       out.catalogueCount = Math.min(999, n + calls);
       out.catalogue = Math.round(((prior.catalogue || 0) * n + sum) / (n + calls));
       out.catalogueMax = Math.max(prior.catalogueMax || prior.catalogue || 0, max);
+      out.groups = groups.map((n,i)=>n+(prior.groups?.[i]||0));
+      for (let i=0;i<6;i+=2) if (out.groups[i]>999) {
+        out.groups[i+1]=Math.round(999*out.groups[i+1]/out.groups[i]); out.groups[i]=999;
+      }
       out.slow = slow.map((n,i) => Math.min(999,n + (prior.slow?.[i] || 0)));
       out.catalogueFailures = Math.min(999, (prior.catalogueFailures || 0) + failures);
     }
@@ -154,6 +168,7 @@ export default function timing({language, API}) {
   } catch (e) {}
   let committed, tailMax = 0;
   function persist(exiting) {
+    if (!painted) record('fcp', performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime);
     if (!base) ({base,last} = initial());
     // Another page may already have queued this draft since the last save.
     if (queue.changed(last)) {
@@ -163,6 +178,7 @@ export default function timing({language, API}) {
         calls -= committed.calls; sum -= committed.sum; failures -= committed.failures;
         pairs -= committed.pairs; processing -= committed.processing; outside -= committed.outside;
         slow.forEach((n,i) => slow[i] = n - committed.slow[i]);
+        groups.forEach((n,i)=>groups[i]=n-committed.groups[i]);
         max = tailMax;
       }
       committed = null;
@@ -175,10 +191,10 @@ export default function timing({language, API}) {
       painted = true;
       base = {}; last = null; committed = null; tailMax = 0;
       calls = sum = max = failures = pairs = processing = outside = 0;
-      slow.fill(0);
+      slow.fill(0); groups.fill(0);
     } else if (typeof result === 'string') {
       last = result;
-      committed = {calls,sum,failures,pairs,processing,outside,slow:slow.slice()};
+      committed = {calls,sum,failures,pairs,processing,outside,slow:slow.slice(),groups:groups.slice()};
       tailMax = 0;
     }
   }
@@ -189,6 +205,10 @@ export default function timing({language, API}) {
     checkpoint() { if (active) persist(false); },
     finish(ms,ok,serverMs) {
       if (prior) { deliver(...prior,true); prior = null; }
+      begun = false;
+      if (Math.random()<0.1) add(0,ms);
+      if (ms>=2000) add(2,ms);
+      if (!ok) add(4,ms);
       tailMax = Math.max(tailMax,ms);
       calls++; sum += ms; max = Math.max(max, ms);
       [2000,4000,6000].forEach((limit,i) => { if (ms >= limit) slow[i]++; });

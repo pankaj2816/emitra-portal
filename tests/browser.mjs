@@ -107,6 +107,7 @@ try {
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
   assert.ok(await page.locator('#cnote').isDisabled());
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
+  page.once('dialog',d=>d.accept());
   await page.locator('#app [data-act=home]').first().click();
   await page.locator('#sgrid [data-arg=aadhaar]').first().click();
   await page.fill('#cn','Second draft');
@@ -203,6 +204,7 @@ try {
   await fill();
   for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
   assert.ok(release);
+  page.once('dialog',d=>d.accept());
   await page.locator('#app [data-act=home]').first().click();
   await page.fill('#tmob','9999999999');
   release();

@@ -505,18 +505,26 @@ for(const[at,next]of window.paintLanguages||[])if(at<=paint)lang=next;
 return Number(lang==='hi');
 };
 const events=[];
-let worker,unavailable=false;
+let worker,unavailable=false,cached=false,savedPaint=false;
 function rescue([name,ms,ok]){
-if(name!=='finish'||(ok&&ms<4000))return;
+const call=name==='finish';
+if(!call&&name!=='hide')return;
 try{
 const prefix='ss-pending-speed-';
 if(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).length>=12)return;
 const key=prefix+Math.floor(Math.random()*Number.MAX_SAFE_INTEGER);
-if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
-ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0)),
-catalogueCount:1,catalogue:ms,catalogueMax:ms,catalogueFailures:Number(!ok),
-slow:[2000,4000,6000].map(n=>Number(ms>=n))
-}));
+if(localStorage.getItem(key))return;
+const data={ttfb:Math.min(60000,Math.round(performance.getEntriesByType('navigation')[0]?.responseStart||0))};
+const paint=performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime;
+if(!savedPaint&&paint!=null){
+data.navigationCount=1;
+data.paintBins=Array(24).fill(0);
+data.paintBins[language(paint)*12+Number(cached)*6+[150,300,1000,3000,6000].filter(n=>paint>=n).length]=1;
+}
+if(call)Object.assign(data,{catalogueCount:1,catalogue:ms,catalogueMax:ms,
+catalogueFailures:Number(!ok),groups:[0,0,Number(ms>=2000),ms>=2000?ms:0,Number(!ok),ok?0:ms],slow:[2000,4000,6000].map(n=>Number(ms>=n))});
+if(call||data.paintBins)localStorage.setItem(key,JSON.stringify(data));
+if(data.paintBins)savedPaint=true;
 }catch(e){}
 }
 const notify=(...args)=>{
@@ -537,13 +545,16 @@ worker=w;
 events.splice(0).forEach(args=>notify(...args));
 }).catch(()=>retry?fallback():setTimeout(()=>init(true),800));
 };
-if(typeof requestAnimationFrame==='function')afterPaint(()=>init(false));
+if(typeof requestAnimationFrame==='function')afterPaint(()=>{
+if(window.requestIdleCallback)window.requestIdleCallback(()=>init(false),{timeout:700});
 else setTimeout(()=>init(false),0);
-window.addEventListener('pagehide',()=>worker?notify('hide'):fallback(),{once:true});
+});
+else setTimeout(()=>init(false),0);
+window.addEventListener('pagehide',()=>{if(!worker)fallback();notify('hide');},{once:true});
 setTimeout(()=>notify('checkpoint'),5000);
 setTimeout(fallback,10000);
 return{
-cacheHit(){notify('cacheHit');},
+cacheHit(){cached=true;notify('cacheHit');},
 begin(){notify('begin');},
 finish(start,ok,serverMs){
 notify('finish',Math.min(60000,Math.max(0,Math.round(performance.now()-start))),ok,serverMs);
@@ -958,7 +969,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/190faaf4d776/tracking.js?v=190faaf4d776","form":"./src/features/e4f9207e187c/form.js?v=e4f9207e187c","files":"./src/features/02947f842193/files.js?v=02947f842193","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/fc20e3c18f63/faq.js?v=fc20e3c18f63","timing":"./src/features/4a5738a7c9d6/timing.js?v=4a5738a7c9d6"};
+const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/190faaf4d776/tracking.js?v=190faaf4d776","form":"./src/features/e4f9207e187c/form.js?v=e4f9207e187c","files":"./src/features/02947f842193/files.js?v=02947f842193","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/fc20e3c18f63/faq.js?v=fc20e3c18f63","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -1310,8 +1321,24 @@ else if(h.startsWith('#svc=')&&catalogueLoading)pendingLink=location.hash;
 else if(h.startsWith('#svc=')&&P)toast(L('This service is not available right now.','यह सेवा अभी उपलब्ध नहीं है।'));
 Object.assign(ui,extra,{role:'customer',view:v});render();if(v==='home'&&h&&!pendingLink)pushView(true);window.scrollTo(0,0);
 };
-if(HIST)window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return;}if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;return;}if(ui.role==='customer')fromHash();});
-window.addEventListener('beforeunload',e=>{if(ui.view==='service'&&Object.keys(pending).length){e.preventDefault();e.returnValue='';}});
+function dirtyApplication(){
+return ui.view==='service'&&(reading.size||Object.keys(pending).length||
+['cn','cm','cnote'].some(id=>$('#'+id)?.value.trim())||$('#cok')?.checked);
+}
+function canLeaveApplication(){
+return!dirtyApplication()||window.confirm(sending&&lockedDraft===draftId
+?L('Leave while sending? Your request may still be saved. Check your requests before sending again.','भेजते समय बाहर जाएँ? आवेदन सेव हो सकता है। दोबारा भेजने से पहले अपने आवेदन देखें।')
+:L('Discard this unfinished form and its selected files?','यह अधूरा फ़ॉर्म और चुनी हुई फ़ाइलें हटा दें?'));
+}
+if(HIST)window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return;}if($('#modal').classList.contains('on')){$('#modal').classList.remove('on');mPad=null;return;}if(ui.role==='customer'){
+if(dirtyApplication()&&(location.hash===viewHash()||!canLeaveApplication())){
+pushView(false);
+return;
+}
+fromHash();
+}
+});
+window.addEventListener('beforeunload',e=>{if(dirtyApplication()){e.preventDefault();e.returnValue='';}});
 function openModal(title,html){if(HIST&&ui.role==='customer'&&!$('#modal').classList.contains('on'))try{history.pushState({m:1},'',location.href);}catch(e){}$('#modal [data-act="closeModal"]').textContent=L('Close','बंद करें');$('#mt').textContent=title;$('#mb').innerHTML=html;$('#modal').classList.add('on');}
 const val=id=>($('#'+id)?.value||'').trim();
 const mob=v=>{const d=String(v||'').replace(/\D/g,'');return d.length>10?d.slice(-10):d;};
@@ -1702,7 +1729,7 @@ const updated=e.catalogue||await call('getPublic');
 if(current!==draftId)return;
 P=updated;cachePublic(JSON.stringify(P));
 const latest=P.services.find(x=>x.id===s.id);
-if(!latest){pendFor='';go('home');toast(L(...ERR.SCHEMA));return;}
+if(!latest){renderKeep();toast(L(...ERR.SERVICE));return;}
 const uploads={};
 latest.docs.forEach((d,i)=>{
 const j=s.docs.findIndex(old=>old.en===d.en&&old.hi===d.hi);
@@ -1795,6 +1822,10 @@ const[count,,max,errors,slow,,,randomCount,randomSum]=item;
 return`<p><b>${label}</b> · ${count} ${L('samples','नमूने')}<br>
             ${L('Random sample mean','यादृच्छिक नमूने का औसत')} (${randomCount||0}) ${randomCount?Math.round(randomSum/randomCount)+' ms':'–'} · ${L('Max','अधिकतम')} ${max} ms · ≥2s ${item[5]??"–"} · ≥4s ${item[6]??"–"} · ≥6s ${slow} · ${L('Errors','त्रुटियाँ')} ${errors}</p>`;
 }).join('');
+const means=day.groups?[L('Random browser sample','यादृच्छिक ब्राउज़र नमूना'),L('Slow calls (2s+)','धीमे अनुरोध (2 सेकंड+)'),L('Failed calls','विफल अनुरोध')].map((label,i)=>{
+const count=day.groups[i*2];
+return'<p>'+label+' ('+count+') · '+(count?Math.round(day.groups[i*2+1]/count)+' ms':'–')+'</p>';
+}).join(''):'';
 const pair=day.pair;
 const breakdown=pair?.[0]?`<p>${L('Catalogue round trips','सेवा सूची के अनुरोध')} (${pair[0]})<br>
           ${L('Mean server time','औसत सर्वर समय')} ${Math.round(pair[1]/pair[0])} ms ·
@@ -1808,12 +1839,12 @@ return`<h3>${esc(new Date(day.day*86400000).toISOString().slice(0,10))} IST</h3>
           ${day.bins.some(Boolean)?`<table class="kv"><thead><tr><th>${L('First paint','पहली झलक')}</th><th>${L('Visits','विज़िट')}</th><th>≥3s</th><th>≥6s</th></tr></thead><tbody>
           ${group(0,'English')}${group(1,L('English cached','English कैश'))}${group(2,'हिन्दी')}${group(3,L('Hindi cached','हिन्दी कैश'))}</tbody></table>`:L('No browser paint samples yet.','ब्राउज़र की पहली झलक के नमूने अभी नहीं मिले हैं।')}
           ${day.ttfb>0?`<p>${L('Slowest first byte','सबसे धीमा पहला बाइट')} ${day.ttfb} ms</p>`:''}
-          ${server}${operations}${breakdown}
+          ${server}${operations}${means}${breakdown}
           ${day.sources?'<p>'+L('Browser calls by delivery method','ब्राउज़र अनुरोध भेजने का तरीका')+' · '+L('Later refresh','अगली जाँच')+' '+day.sources[0]+' · '+L('Slow or failed batch','धीमा या विफल समूह')+' '+day.sources[1]+' · '+L('Random exit sample','यादृच्छिक नमूना')+' '+day.sources[2]+'</p>':''}
           ${day.slow?'<p>'+L('Browser round trips','ब्राउज़र अनुरोध')+' ≥2s '+day.slow[0]+' · ≥4s '+day.slow[1]+' · ≥6s '+day.slow[2]+'</p>':''}
-          ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mean','औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
+          ${day.calls?`<p>${L('Catalogue calls','सेवा सूची अनुरोध')} ${day.calls} · ${L('Mixed reports mean','मिली-जुली रिपोर्ट का औसत')} ${Math.round(day.total/day.calls)} ms · ${L('Max','अधिकतम')} ${day.max} ms · ${L('Failed','विफल')} ${day.failures}</p>`:''}`;
 }).join('<hr>');
-openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Slow calls (2s+) and errors are prioritized. About 1 in 5 normal calls is sampled. Server time excludes network and startup. Browser timings arrive separately or on later checks, grouped by report day. Cached means the browser reused the catalogue.','धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। लगभग हर पाँच में से एक सामान्य अनुरोध का नमूना लिया जाता है। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अलग से या अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
+openModal(L('Website speed','वेबसाइट की गति'),cards?`<p>${L('Slow calls (2s+) and errors are prioritized. Server sampling is 5% for new measured catalogue checks and 20% otherwise. The 10% browser draw can overlap slow and failed calls. Mixed reports favor slow calls. Server time excludes network and startup. Browser timings arrive separately or on later checks, grouped by report day. Cached means the browser reused the catalogue.','धीमे अनुरोध (2 सेकंड या अधिक) और त्रुटियों को प्राथमिकता दी जाती है। नई मापी गई सेवा सूची के लिए 5% और अन्य के लिए 20% सर्वर नमूने हैं। 10% ब्राउज़र नमूने में धीमे और विफल अनुरोध भी हो सकते हैं। मिली-जुली रिपोर्ट में धीमे अनुरोध ज़्यादा आते हैं। सर्वर समय में नेटवर्क और शुरुआत का समय शामिल नहीं है। ब्राउज़र के आँकड़े अलग से या अगली जाँच में रिपोर्ट के दिन के अनुसार आते हैं। कैश का मतलब ब्राउज़र ने सहेजी गई सेवा सूची का उपयोग किया।')}</p>`+cards:L('No samples yet.','अभी आँकड़े नहीं हैं।'));
 }catch(e){if(ui.pin===token)ownerErr(e);}
 finally{button.disabled=false;}
 },
@@ -1986,6 +2017,8 @@ setInterval(()=>{if(ui.pin&&Date.now()-seen>15*60e3){A.logout('idle');toast(L(..
 document.addEventListener('click',e=>{
 if(e.target.id==='modal')return A.closeModal();
 const b=e.target.closest('[data-act]');if(!b)return;
+if(['home','toSvc','findSvc','toTrack','visit','help','role','svc'].includes(b.dataset.act)&&
+!canLeaveApplication()){e.preventDefault();return;}
 const f=A[b.dataset.act];if(f){e.preventDefault();f(b.dataset.arg||'',b);}
 });
 document.addEventListener('keydown',e=>{
@@ -2217,7 +2250,27 @@ if(ui.role==='customer'&&CH){const gap=idle?300e3:document.hidden?120e3:ui.chatO
 if(ui.role==='owner'&&ui.pin&&O){if(document.hidden&&ui.push==='on')return;const gap=document.hidden?60e3:ui.view==='chats'?8e3:20e3;if(now-ownerChatAt>=gap)pollOwner();}
 if(ui.role==='customer'&&ui.view==='track'&&R&&!document.hidden&&!idle&&now-trackAt>=30e3)pollTrack();
 },4e3);
+function refreshHomeSections(){
+top();
+for(const[id,html]of[['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]){
+const old=$('#'+id);
+if(old&&old.innerHTML!==html)old.innerHTML=html;
+}
+}
+async function resumeHome(){
+if(!API||window.OWNER_PAGE||document.hidden||catalogueLoading||
+ui.role!=='customer'||ui.view!=='home'||!P)return;
+try{
+const next=recentCatalogue()||await sharedCatalogue();
+if(ui.role!=='customer'||ui.view!=='home'||!validCatalogue(next)||
+JSON.stringify(P)===JSON.stringify(next))return;
+P=next;
+refreshHomeSections();
+}catch(e){}
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)resumeHome();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;
+resumeHome();
 acknowledgeChat();
 if(ui.role==='customer'&&ui.view==='track'&&R&&Date.now()-trackAt>5e3)pollTrack();
 if(ui.role==='owner'&&ui.pin&&O&&Date.now()-ownerChatAt>5e3)pollOwner();
@@ -2719,11 +2772,7 @@ P=fresh;
 if(!shown)render();
 else if(ui.role!=='customer')top();
 else if(ui.view==='home'){
-top();
-for(const[id,html]of[['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]){
-const old=$('#'+id);
-if(old&&old.innerHTML!==html)old.innerHTML=html;
-}
+refreshHomeSections();
 }else if(ui.view==='help')renderKeep();
 else if(ui.view==='visit')top();
 else if(ui.view==='service'&&!P.services.some(x=>x.id===ui.svc)){

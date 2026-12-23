@@ -1,8 +1,18 @@
-// Two balanced rounds against the public site. Store timings only.
+// Three balanced rounds against the public site. Store timings only.
 const { chromium } = require('playwright-core');
 const { readFileSync } = require('node:fs');
 const assert = require('node:assert/strict');
 const site = 'https://sugamseva.com/';
+
+// Preserve zero (connection reuse) and distinguish unavailable phases.
+function phases(r) {
+  const t=r.timing();
+  const delta=(a,b)=>a>=0 && b>=a ? Math.round(b-a) : null;
+  return {dns:delta(t.domainLookupStart,t.domainLookupEnd),
+    tcp:delta(t.connectStart,t.secureConnectionStart>=0?t.secureConnectionStart:t.connectEnd),
+    tls:delta(t.secureConnectionStart,t.connectEnd),sendAt:t.requestStart,
+    wait:delta(t.requestStart,t.responseStart),transfer:delta(t.responseStart,t.responseEnd)};
+}
 
 async function visit(page, type, lang, mode="home", constrained=false) {
   const requests = [];
@@ -30,6 +40,8 @@ async function visit(page, type, lang, mode="home", constrained=false) {
     assert.ok(response.ok());
     if (type === 'fresh') await page.waitForFunction(() => localStorage.getItem('ss-pub-at'), null, {timeout:35000});
     await page.waitForTimeout(650);
+    await page.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length &&
+      performance.getEntriesByType('navigation')[0]?.loadEventEnd, null, {timeout:20000});
     const row = await page.evaluate(() => {
       const nav = performance.getEntriesByType('navigation')[0];
       return {
@@ -40,6 +52,8 @@ async function visit(page, type, lang, mode="home", constrained=false) {
         fonts:performance.getEntriesByType('resource').filter(e=>e.name.includes('.woff')).length
       };
     });
+    row.navigation=phases(response.request());
+    row.renderMs=Math.round(row.fcp-row.ttfb);
     assert.equal(row.lang,lang);
     assert.ok(row.fcp && row.load);
     if (type === 'fresh') {
@@ -48,6 +62,8 @@ async function visit(page, type, lang, mode="home", constrained=false) {
       assert.ok(post && last);
       const reply = await (await last.response()).json();
       assert.ok(reply.v?.shop || reply.v?.unchanged);
+      row.initialConnection=phases(post);
+      row.redirectConnection=last===post?null:phases(last);
       row.api = last.timing().startTime + last.timing().responseEnd - post.timing().startTime;
       row.ready = last.timing().startTime + last.timing().responseEnd - row.start;
       row.server = reply.serverMs;
@@ -85,7 +101,7 @@ function summarize(rows) {
     result[lang+'Load'] = median(group,'load');
   }
   for (const field of ['ttfb','fcp','load','bytes','api','ready','server']) result[field]=median(fresh,field);
-  for (const field of ['grid','post','redirect','outside','extraBytes']) {
+  for (const field of ['renderMs','grid','post','redirect','outside','extraBytes']) {
     if(fresh.every(row=>Number.isFinite(row[field]))) result[field]=median(fresh,field);
   }
   if (fresh.every(r=>Number.isFinite(r.timingBytes))) {
@@ -98,6 +114,7 @@ function summarize(rows) {
   result.full=all.filter(r=>!r.unchanged).length;
   const waits=all.map(row=>row.api).sort((a,b)=>a-b);
   result.p95=Math.round(waits[Math.ceil(waits.length*.95)-1]);
+  result.over6000=waits.filter(n=>n>=6000).length;
   result.max=Math.round(waits.at(-1));
   for (const field of ['fcp','load']) result['repeat_'+field]=median(rows.filter(row=>row.type==='return'&&!row.constrained),field);
   return result;
@@ -106,7 +123,7 @@ function summarize(rows) {
 async function main() {
   const before = process.argv[2] && summarize(JSON.parse(readFileSync(process.argv[2],'utf8')));
   const rows = [];
-  for (let round=0; round<2; round++) {
+  for (let round=0; round<3; round++) {
     const browser=await chromium.launch({channel:'chrome',headless:true});
     try {
       for (let i=0; i<16; i++) {

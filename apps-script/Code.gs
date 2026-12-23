@@ -685,6 +685,9 @@ function logWebTiming_(sample, stats, op, batch, retry) {
     if (Number.isInteger(n) && n >= 0 && n <= 60000) timing[field] = field === 'worker' ? Number(n > 0) : /Count$|Failures$/.test(field) ? Math.min(n, 999) :
       (field === 'processing' || field === 'outside') ? n : Math.round(n / 100) * 100;
   }
+  if (Array.isArray(sample.groups) && sample.groups.length === 6 && sample.groups.every((n,i)=>
+      Number.isInteger(n) && n>=0 && n<=(i%2 ? 60000*sample.groups[i-1] : timing.catalogueCount)))
+    timing.groups = sample.groups;
   if (Array.isArray(sample.paintBins) && sample.paintBins.length === 24 &&
       sample.paintBins.every(n => Number.isInteger(n) && n >= 0 && n <= 999)) timing.paintBins = sample.paintBins;
   if (Array.isArray(sample.slow) && sample.slow.length === 3 &&
@@ -744,6 +747,10 @@ function recordSpeed_(sample, stats, started, op, batch, retry) {
     }
     if (sample.paintBins) sample.paintBins.forEach((n,i) => { row.bins[i] += n; });
     if (sample.catalogueCount && Number.isFinite(sample.catalogue)) {
+      if (sample.groups) {
+        const groups = row.groups || (row.groups = [0,0,0,0,0,0]);
+        sample.groups.forEach((n,i)=>groups[i]+=n);
+      }
       if (sample.slow) {
         if (!row.slow) row.slow = [0,0,0];
         sample.slow.forEach((n,i) => { row.slow[i] += n; });

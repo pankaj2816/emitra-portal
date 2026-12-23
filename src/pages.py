@@ -103,8 +103,19 @@ def views(read, source, embedded=False):
 
 def customer(source):
     result = re.sub(r'^// @owner-begin\n.*?^// @owner-end\n', '', source, flags=re.M | re.S)
-    result = re.sub(r'const heroArt = .<svg.*?</svg>.;',
-                    """const heroArt = document.querySelector('#initial .hero .wrap > svg').outerHTML;""", result, count=1, flags=re.S)
+    # Reuse the already-painted heading, controls and illustration. Keep only
+    # the active translation in the accessibility tree after startup.
+    result = re.sub(r'const heroArt = .<svg.*?</svg>.;', """const hero = $('#initial .hero');
+const heroText = {en:$('.hero .initial-en'), hi:$('.hero .initial-hi')};""",result,count=1,flags=re.S)
+    result = re.sub(r'(function vHome\(\) \{\s*return .)<section class="hero band">.*?</section>', r'\1',result,count=1,flags=re.S)
+    assert 'heroArt' not in result
+    result = result.replace("  $('#app').innerHTML = h;", """  if (ui.view === 'home' && ui.role === 'customer') {
+    const current = heroText[ui.lang];
+    heroText[ui.lang === 'hi' ? 'en' : 'hi'].remove();
+    if (!current.parentNode) hero.firstElementChild.prepend(current);
+    $('#app').replaceChildren(hero);
+    hero.insertAdjacentHTML('afterend',h);
+  } else $('#app').innerHTML = h;""")
     # Keep customer errors, including FEE for old previews. Remove dashboard-only strings.
     result = re.sub(r'^  (?:PIN|FULL|CLEANUP|GWRONG|CODE|PINFMT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
@@ -214,6 +225,15 @@ html.lite-fonts :is(body,button,input,textarea,select,.btn,svg text){font-family
   const connection = navigator.connection;
   if (connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType))
     document.documentElement.classList.add('lite-fonts');
+  // Resolve both Google origins while the rest of the document arrives.
+  if (!location.hash && !document.hidden && !connection?.saveData) try {
+    const age = Date.now()-Number(localStorage.getItem('ss-pub-at'));
+    if (!(age>=0 && age<300000)) for (const host of ['script.google.com','script.googleusercontent.com']) {
+      const hint = document.createElement('link');
+      hint.rel='dns-prefetch'; hint.href='https://'+host;
+      document.head.append(hint);
+    }
+  } catch {}
   if (location.hash === '#owner') location.replace('./owner/#owner');
 })();
 </script>"""
