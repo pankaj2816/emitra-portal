@@ -352,6 +352,8 @@ try {
   console.log('PASS hidden homepage delays refresh until visible');
   const early = await tab('hi-IN');
   await early.addInitScript(()=>{
+    window.workerStarts=[];
+    Object.defineProperty(navigator,'serviceWorker',{value:{register: async path=>window.workerStarts.push(path)}});
     const frame=window.requestAnimationFrame;
     window.requestAnimationFrame=cb=>{window.requestAnimationFrame=frame;return 0};
     document.addEventListener('DOMContentLoaded',()=>{
@@ -365,6 +367,8 @@ try {
   assert.equal(await early.evaluate(()=>window.clickedEarly),true);
   assert.equal(await early.getAttribute('html','lang'),'hi');
   assert.equal(await early.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).lang),'hi');
+  await early.waitForFunction(()=>window.workerStarts.length);
+  assert.deepEqual(await early.evaluate(()=>window.workerStarts),['sw.js']);
   await early.close();
   const rapid = await tab();
   await rapid.addInitScript(()=>{
@@ -412,6 +416,7 @@ try {
   assert.ok(await lite.evaluate(()=>document.documentElement.classList.contains('lite-fonts')));
   assert.deepEqual(liteFonts,[]);
   assert.equal(await lite.locator('link[rel=preconnect]').count(),0);
+  assert.equal(await lite.locator('link[rel=dns-prefetch]').count(),0);
   assert.equal(await lite.locator('link[rel=preload][as=font]').count(),0);
   console.log('PASS local system fonts in data saver mode with both languages');
   const privateTab = await tab();

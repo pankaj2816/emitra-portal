@@ -1718,6 +1718,8 @@ test('public homepage fits compressed budgets and keeps form code off the initia
   const {gzipSync}=await import('node:zlib');
   const page=read('index.html');
   assert.ok(gzipSync(page).length<38000);
+  assert.doesNotMatch(page,/\.stack td:not/);
+  assert.match(read('owner/index.html'),/\.stack td:not/);
   assert.ok(Buffer.byteLength(page)<125000);
   assert.doesNotMatch(page,/Signature-on-screen|Sign the way you sign on paper|Maximum 20 documents allowed|\.docrow\{/);
   assert.match(page,/local\("Nirmala UI"\)/);
