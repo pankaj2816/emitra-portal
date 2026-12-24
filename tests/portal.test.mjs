@@ -2206,3 +2206,98 @@ test('icon edits persist, detect stale editor saves and do not invalidate a cust
   assert.throws(()=>change('photo'),/SVCCHANGED/);
   assert.equal(api.createRequest(p).request.svcDocs[0].icon,'pan');
 });
+
+test('only a committed new request queues an alert and queue failure falls back to immediate delivery',()=>{
+  const {db,api}=setup(),events=[];
+  db.notify=()=>events.push('mail');
+  db.push={count:()=>1,send:()=>events.push('push')};
+  db.queueAlert=id=>{assert.ok(db.get(id));events.push(id);return 'ticket'};
+  const first=api.createRequest(payload());
+  assert.equal(first.alertTicket,'ticket');
+  assert.equal(api.createRequest(payload()).alertTicket,undefined);
+  assert.equal(api.createRequest({...payload(),receiptOnly:true,docs:[]}).id,first.id);
+  assert.deepEqual(events,[first.id]);
+  api.announceSaved_(first.id);
+  assert.deepEqual(events,[first.id,'push','mail']);
+  db.queueAlert=()=>{throw Error('permission')};
+  const second=api.createRequest({...payload(),submission:'b'.repeat(32)});
+  assert.ok(second.key && !second.alertTicket);
+  assert.deepEqual(events,[first.id,'push','mail','push','mail']);
+  db.put=()=>{throw Error('write failed')};
+  assert.throws(()=>api.createRequest({...payload(),submission:'c'.repeat(32)}),/write failed/);
+  assert.equal(events.length,5);
+});
+
+test('alert worker requires a valid ticket, handles competing wakes and recovers an abandoned claim',()=>{
+  const code=read('apps-script/Code.gs'),values=new Map(),sent=[];
+  const store={getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v),deleteProperty:k=>values.delete(k),getKeys:()=>[...values.keys()]};
+  let now=0,created=0,locked=false,fail=false,job;
+  const trigger={timeBased:()=>trigger,everyMinutes:n=>{assert.equal(n,5);return trigger},create:()=>created++};
+  const worker=vm.runInNewContext(code.slice(code.indexOf('function queueAlert_'),code.indexOf('/* Phone alerts while'))+
+    '\n({queueAlert_,dispatchAlert_,drainAlerts_})',{
+    PropertiesService:{getScriptProperties:()=>store},LockService:{getScriptLock:()=>({
+      waitLock:()=>{assert.ok(!locked);locked=true},releaseLock:()=>locked=false})},
+    ScriptApp:{getProjectTriggers:()=>created?[{getHandlerFunction:()=>'drainAlerts_'}]:[],newTrigger:()=>trigger},
+    Utilities:{getUuid:()=>crypto.randomUUID()},Date:{now:()=>now},gdb_:()=>({}),
+    makeCore:()=>({announceSaved_:id=>{
+      if(fail) throw Error('temporary');
+      assert.equal(worker.dispatchAlert_(job),false);
+      sent.push(id);
+    }})
+  });
+  job=worker.queueAlert_('MC-1');
+  assert.equal(worker.dispatchAlert_('invalid'),false);
+  assert.equal(worker.dispatchAlert_(crypto.randomUUID()),false);
+  worker.dispatchAlert_(job);
+  assert.equal(worker.dispatchAlert_(job),false);
+  job=worker.queueAlert_('MC-2');
+  assert.equal(created,1);
+  fail=true;worker.drainAlerts_();
+  fail=false;worker.drainAlerts_();
+  assert.deepEqual(sent,['MC-1']);
+  now+=430000;
+  worker.drainAlerts_();
+  assert.deepEqual(sent,['MC-1','MC-2']);
+  assert.equal(values.size,0);
+});
+
+test('number allocation reserves ranges only after flush and fresh folders avoid lookup',()=>{
+  const code=read('apps-script/Code.gs'),values=new Map([['SHEET','shop']]);
+  let config={next:1001},writes=0,fail=false,folders=0,stored=0;
+  const sheet={getLastRow:()=>1,getRange:()=>({getValues:()=>[[JSON.stringify(config)]],setNumberFormat(){},
+    setValues:rows=>{writes++;config=JSON.parse(rows[0][0]);}}),appendRow:()=>stored++};
+  const create=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_',{
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v)})},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush:()=>{if(fail)throw Error('flush')}},
+    CacheService:{getScriptCache:()=>({put(){},remove(){}})},pushDb_:()=>({}),
+    Utilities:{getUuid:()=>crypto.randomUUID(),newBlob(){},base64Decode(){}},
+    DriveApp:{getFolderById:()=>({createFolder:()=>{folders++;return {createFile:()=>({getId:()=>1})}}})},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
+  });
+  const allocate=db=>db.tx(()=>db.nextId());
+  assert.throws(()=>create().nextId(),/STATE/);
+  fail=true;assert.throws(()=>allocate(create()),/flush/);
+  assert.equal(values.has('requestRange1'),false);fail=false;
+  const ids=new Set();
+  for(let i=0;i<17;i++){
+    const db=create(),id=allocate(db);
+    ids.add(id);
+    for(let j=0;j<2;j++)db.saveFile(id,'x','image/png',file('x').data);
+    db.tx(()=>db.put({id,created:1}));
+  }
+  assert.equal(writes,3);
+  assert.equal(ids.size,17);assert.equal(folders,17);assert.equal(stored,17);
+  values.delete('requestRange1');
+  assert.ok(!ids.has(allocate(create())));
+});
+
+test('save timings count nested work once and contain no customer details',()=>{
+  const code=read('apps-script/Code.gs'),ms={sheets:0,drive:0,alerts:0};
+  let now=0;
+  const run=vm.runInNewContext(code.slice(code.indexOf('function run_('),code.indexOf('function queueAlert_'))+'\nrun_',{
+    Date:{now:()=>now},queueAlert_:()=>{now+=6},gdb_:()=>({cfg:()=>{now+=10},saveFile:()=>{now+=20},tx:f=>{now+=5;f()}}),
+    makeCore:db=>({createRequest:()=>{db.tx(()=>db.cfg());db.saveFile();db.queueAlert('private')}})
+  });
+  run('createRequest',[],null,null,ms);
+  assert.deepEqual(ms,{sheets:15,drive:20,alerts:6});
+});

@@ -2651,6 +2651,7 @@ return sendApplication(p,job&&job.submission===p.submission?job.promise.then(doc
 },active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
+if(result.alertTicket)qcall('dispatchAlert',result.alertTicket).catch(()=>{});
 remember(request||{id,key,mobile:m,name:n,svcName:{en:s.en,hi:s.hi}});
 attempt=null;
 try{sessionStorage.removeItem(retryKey);}catch(e){}

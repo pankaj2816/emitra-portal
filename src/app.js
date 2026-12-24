@@ -1648,6 +1648,7 @@ const A = {
         }, active: () => draftId === current}});
       if (!result || !result.id || !result.key) throw new Error('UNCERTAIN');
       const { id, key, request } = result;
+      if (result.alertTicket) qcall('dispatchAlert', result.alertTicket).catch(()=>{});
       // Older scripts return just the receipt. Keep it even if tracking is unavailable.
       remember(request || { id, key, mobile: m, name: n, svcName: { en: s.en, hi: s.hi } });
       attempt = null;

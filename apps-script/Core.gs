@@ -83,10 +83,10 @@ function makeCore(db) {
       if ((d.kind === 'pdf') !== f.data.startsWith('data:application/pdf;')) E('FORMAT');
     }
   }
-  const saveFiles = (rid, list) => {
+  const saveFiles = (rid, list, validated = false) => {
     const saved = [];
     try {
-      for (const d of checkFiles(list)) {
+      for (const d of validated ? list : checkFiles(list)) {
         const type = d.data.slice(5, d.data.indexOf(';')), name = T(d.name, 120).replace(/[\\/:*?"<>|]/g, '_') || 'file';
         saved.push({ label: T(d.label, 120), name, type, bytes: Math.floor((d.data.length - d.data.indexOf(',') - 1) * 3 / 4), id: db.saveFile(rid, name, type, d.data) });
       }
@@ -365,7 +365,18 @@ function makeCore(db) {
       }
     });
   };
+  const announceRequest = r => {
+      const { name, mobile } = r;
+      pushOwner('📝 New request from ' + one(name).slice(0, 40), r.id + ' · ' + one(r.svcN.en).slice(0,50) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
+      mailOwner('New request ' + r.id + ': ' + one(r.svcN.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
+        'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(r.svcN.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
+  };
   const api = {
+    // Internal worker only. Excluded from the HTTP allowlist.
+    announceSaved_(id) {
+      const r = db.get(id);
+      if (r && !r.cleanup) announceRequest(r);
+    },
     getPublic() {
       const c = cfg(), services = c.services.filter(s => s.active);
       const categories = (c.categories || []).filter(cat => !cat.removed && services.some(s => serviceCategory(s) === cat.id));
@@ -540,7 +551,7 @@ function makeCore(db) {
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
-      r.docs = saveFiles(r.id, list);
+      r.docs = saveFiles(r.id, list, true);
       mark(r, 'new', 'customer');
       if (submission) r.submission = submission;
       let existing;
@@ -558,9 +569,11 @@ function makeCore(db) {
         });
       } catch (e) { discardUncommitted(id, r.docs); throw e; }
       if (existing) { drop(r.docs); return receipt(existing); }
-      pushOwner('📝 New request from ' + one(name).slice(0, 40), reqLine(r) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
-      mailOwner('New request ' + r.id + ': ' + one(s.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
-        'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(s.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
+      // The successful commit is the only place that can enqueue an alert.
+      let ticket;
+      try { if (db.queueAlert) ticket = db.queueAlert(r.id); } catch (e) { console.warn('Alert queue unavailable'); }
+      if (ticket) return { ...receipt(r), alertTicket:ticket };
+      announceRequest(r);
       return receipt(r);
     },
     getRequest(id, m, k) { return forCustomer(cust(id, m, k)); },

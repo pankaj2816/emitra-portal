@@ -94,7 +94,7 @@ function doGet() {
 //   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
-const API_FNS_ = ['reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+const API_FNS_ = ['dispatchAlert', 'reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerManage', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
@@ -208,7 +208,7 @@ function restoreParts_(p) {
 }
 function doPost(e) {
   const began = Date.now();
-  let out, operation, stats, browserTiming, measure, batch, parsed;
+  let out, operation, stats, browserTiming, measure, batch, parsed, saveMs;
   try {
     const q = JSON.parse(e.postData.contents);
     parsed = Date.now();
@@ -223,7 +223,15 @@ function doPost(e) {
     API_G_ = typeof q.g === 'string' ? q.g : '';
     API_D_ = typeof q.d === 'string' ? q.d : '';
     const args = Array.isArray(q.a) ? q.a : [];
-    if (q.fn === 'createRequest' && args[0] && args[0].staged) restoreParts_(args[0]);
+    if (q.fn==='dispatchAlert') {
+      const result = dispatchAlert_(args[0]);
+      return ContentService.createTextOutput(JSON.stringify({v:result})).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (q.fn === 'createRequest' && args[0] && !args[0].receiptOnly) {
+      saveMs = {parse:parsed-began,restore:0,drive:0,sheets:0,alerts:0};
+      if (args[0].staged) restoreParts_(args[0]);
+      saveMs.restore = Date.now()-parsed;
+    }
     if (q.fn === 'reportSpeed') {
       out = {recorded: !!logWebTiming_(q.timing, null, null, batch, q.retry === true)};
     } else if (q.fn === 'getPublic') {
@@ -231,7 +239,7 @@ function doPost(e) {
       browserTiming = q.timing;
       measure = q.measure === true;
       out = { v: publicCatalogue_(q.snapshot, stats) };
-    } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args) };
+    } else out = { v: q.fn === 'uploadPart' ? uploadPart_(...args) : run_(q.fn, args, undefined, undefined, saveMs) };
   } catch (err) {
     // only our own short error codes go back to the browser, never internal error text
     const m = String(err && err.message || err);
@@ -253,6 +261,11 @@ function doPost(e) {
     if (measure) out.recorded = !!recorded;
     if (priority && !recorded) console.log('Unstored operation', operation, elapsed, !!out.e);
   } catch (ignored) {}
+  if (saveMs && out && !out.e) {
+    saveMs.total = Date.now()-began;
+    out.saveMs = saveMs;
+    console.log('Submission ms', JSON.stringify(saveMs));
+  }
   if (measure && out && !out.e) {
     out.serverMs = Math.max(0, Date.now() - began);
     out.phases = {
@@ -285,9 +298,15 @@ function gdb_(catalogueRevision, stats) {
   let inTx = false;   // inside the write lock the config is always read from the sheet, never from the cache
   const rowOf = id => { const f = RQ().getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   // Keep the folder handle only for this invocation, never across requests.
+  let freshId, reserved;
   const folders = new Map();
   const folder = name => {
     if (!folders.has(name)) {
+      // Only the allocator can issue a fresh ID. Corrections still reuse the original folder.
+      if (name === freshId) {
+        folders.set(name, ROOT().createFolder(name));
+        return folders.get(name);
+      }
       const it = ROOT().getFoldersByName(name);
       folders.set(name, it.hasNext() ? it.next() : ROOT().createFolder(name));
     }
@@ -350,10 +369,16 @@ function gdb_(catalogueRevision, stats) {
         const out = fn();
         SpreadsheetApp.flush();
         flushed = true;
+        // Only expose a new range after the high-water mark is durable.
+        if (reserved) {
+          try { props.setProperty('requestRange1', reserved); } catch (ignored) {}
+          reserved = null;
+        }
         return out;
       } finally {
         // Publish versions after the sheet write is visible. A cache failure must
         // not turn a successful write into a failed response.
+        reserved = null;
         inTx = false;
         try {
           changed.forEach(k => {
@@ -422,6 +447,7 @@ function gdb_(catalogueRevision, stats) {
     put: r => {
       changed.add('rqv');
       const vals = [safe(r.id), new Date(r.created), safe(r.status), safe(r.name), safe(r.mobile), safe(r.svc), JSON.stringify(r)];
+      if (r.id === freshId) { RQ().appendRow(vals); freshId = null; return; }
       const i = rowOf(r.id);
       if (i > 1) RQ().getRange(i, 1, 1, 7).setValues([vals]); else RQ().appendRow(vals);
     },
@@ -430,7 +456,27 @@ function gdb_(catalogueRevision, stats) {
     sumVer: () => { let v = cache.get('rqv'); if (!v) { v = Utilities.getUuid(); cache.put('rqv', v, 21600); } return v; },
     sumGet: () => { try { const v = cache.get('rqv'), h = v && cache.get('lsum4'); if (!h) return null; const o = JSON.parse(h); return o.v === v ? o.l : null; } catch (e) { return null; } },
     sumPut: (v, l) => { try { cache.put('lsum4', JSON.stringify({ v: v, l: l }), 21600); } catch (e) { try { cache.remove('lsum4'); } catch (e2) {} } },
-    nextId: () => { const c = cfgRead(); const n = c.next++; cfgWrite(c); return 'MC-' + n; },
+    // Reserve a bounded range under the same script lock as legacy writers.
+    // Abandon unused numbers on a missing range rather than reissuing them.
+    nextId: () => {
+      if (!inTx) throw Error('STATE');
+      const range = JSON.parse(props.getProperty('requestRange1') || 'null');
+      let n;
+      if (range && range.sheet === sheetId && Number.isSafeInteger(range.next) &&
+          Number.isSafeInteger(range.end) && range.next > 0 && range.next < range.end) {
+        n = range.next++;
+        props.setProperty('requestRange1', JSON.stringify(range));
+      } else {
+        const c = cfgRead();
+        n = c.next;
+        if (!Number.isSafeInteger(n) || n < 1) throw Error('STATE');
+        c.next += 16;
+        cfgWrite(c);
+        reserved = JSON.stringify({sheet:sheetId,next:n+1,end:c.next});
+      }
+      freshId = 'MC-' + n;
+      return freshId;
+    },
     saveFile: (f, name, type, data) => folder(f).createFile(Utilities.newBlob(Utilities.base64Decode(data.split(',')[1]), type, name)).getId(),
     readFile: id => {
       try { const b = DriveApp.getFileById(id).getBlob(); return { type: b.getContentType(), data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
@@ -551,9 +597,66 @@ function testEmail() {
 function who_() { return API_CTX_ ? 'web:' + webUser_() : Session.getActiveUser().getEmail(); }
 function sha_(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
 
-function run_(fn, args, revision, stats) {
-  // No global lock here: the core takes a short lock only where it writes (see tx in gdb_).
-  return makeCore(gdb_(revision, stats))[fn].apply(null, args);
+function run_(fn, args, revision, stats, saveMs) {
+  const db = gdb_(revision, stats);
+  if (saveMs) {
+    db.queueAlert = queueAlert_;
+    // Time each outer operation once. A transaction includes lock wait and flush.
+    let timing = false;
+    for (const [name,phase] of Object.entries({tx:'sheets',bySubmission:'sheets',cfg:'sheets',
+        saveFile:'drive',queueAlert:'alerts',notify:'alerts'})) {
+      const original = db[name];
+      db[name] = (...a) => {
+        if (timing) return original(...a);
+        timing=true;
+        const start=Date.now();
+        try { return original(...a); }
+        finally { saveMs[phase]+=Date.now()-start; timing=false; }
+      };
+    }
+  }
+  return makeCore(db)[fn].apply(null, args);
+}
+
+// A browser may only wake a previously committed job using its opaque ticket.
+// The five-minute fallback also handles tabs closed before the receipt arrived.
+function queueAlert_(id) {
+  const props=PropertiesService.getScriptProperties(), lock=LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    if (!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='drainAlerts_'))
+      ScriptApp.newTrigger('drainAlerts_').timeBased().everyMinutes(5).create();
+    const ticket=Utilities.getUuid();
+    props.setProperty('alert1:'+ticket,JSON.stringify({id}));
+    return ticket;
+  } finally { lock.releaseLock(); }
+}
+function dispatchAlert_(ticket) {
+  if (typeof ticket!=='string' || !/^[0-9a-f-]{36}$/i.test(ticket)) return false;
+  const props=PropertiesService.getScriptProperties(), key='alert1:'+ticket;
+  if (!props.getProperty(key)) return false;
+  const start=Date.now(), lock=LockService.getScriptLock();
+  lock.waitLock(5000);
+  let job;
+  try {
+    job=JSON.parse(props.getProperty(key)||'null');
+    if (!job || job.until>Date.now()) return false;
+    job.until=Date.now()+420000;
+    props.setProperty(key,JSON.stringify(job));
+  } finally { lock.releaseLock(); }
+  makeCore(gdb_()).announceSaved_(job.id);
+  props.deleteProperty(key);
+  const ms=Date.now()-start;
+  console.log('Request alert ms',ms);
+  return {ms};
+}
+function drainAlerts_() {
+  const props=PropertiesService.getScriptProperties();
+  const start=Date.now();
+  for (const key of props.getKeys().filter(k=>k.startsWith('alert1:'))) {
+    if (Date.now()-start>180000) break;
+    try { dispatchAlert_(key.slice(7)); } catch (e) { console.warn('Alert job pending'); }
+  }
 }
 
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).
