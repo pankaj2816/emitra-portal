@@ -176,13 +176,17 @@ function restoreParts_(p) {
     total += d.length;
   }
   if (!total || total > 30e6) throw Error('BIG');
+  const last = p.lastBlock;
+  if (last !== undefined && (typeof last !== 'string' || !last.length || last.length > PART_SIZE_ ||
+      total <= 2*PART_SIZE_ || (total-last.length) % (2*PART_SIZE_) || /[^A-Za-z0-9+/=]/.test(last))) throw Error('FILE');
+  const stagedSize = total - (last ? last.length : 0);
   const cache = CacheService.getUserCache(), used = [], slices = [];
   try {
     // Fetch two adjacent blocks together, keeping cache responses bounded.
-    for (let i = 0; i * PART_SIZE_ < total; i += 2) {
+    for (let i = 0; i * PART_SIZE_ < stagedSize; i += 2) {
       const batch = [];
-      for (let j = i; j < i + 2 && j * PART_SIZE_ < total; j++) {
-        const size = Math.min(PART_SIZE_, total - j * PART_SIZE_);
+      for (let j = i; j < i + 2 && j * PART_SIZE_ < stagedSize; j++) {
+        const size = Math.min(PART_SIZE_, stagedSize - j * PART_SIZE_);
         batch.push({size, keys:partKeys_(p.submission, p.mobile, j, size)});
       }
       const values = cache.getAll(batch.flatMap(b=>b.keys));
@@ -192,6 +196,7 @@ function restoreParts_(p) {
         slices.push(part); used.push(...keys);
       }
     }
+    if (last) { slices.push(last); delete p.lastBlock; }
     const data = slices.join('');
     let offset = 0;
     for (const d of p.docs) {

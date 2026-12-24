@@ -2021,7 +2021,7 @@ test('Drive folder lookup occurs once per application within an invocation',()=>
 test('medium transfer avoids staging only on fast unmetered links and larger uploads stay staged',async()=>{
   const source=read('src/features/files.js').replace('export default ','')+'\nfiles';
   for(const [connection,size,parts] of [[{effectiveType:'4g'},2200000,0],[{effectiveType:'3g'},2200000,2],
-      [{effectiveType:'4g',saveData:true},2200000,2],[undefined,2200000,2],[{effectiveType:'4g'},3800000,3]]) {
+      [{effectiveType:'4g',saveData:true},2200000,2],[undefined,2200000,2],[{effectiveType:'4g'},3800000,2],[{effectiveType:'3g'},3800000,3],[{effectiveType:'4g'},5600000,4]]) {
     const files=vm.runInNewContext(source,{navigator:{connection}});
     const calls=[],el={removeAttribute(){}};
     const payload={mobile:'9000000001',submission:'c'.repeat(32),docs:[{...file('Test'),data:'data:image/png;base64,'+'A'.repeat(size)}]};
@@ -2029,6 +2029,7 @@ test('medium transfer avoids staging only on fast unmetered links and larger upl
       calls.push(fn);
       if(fn==='uploadPart') return args[3].length;
       assert.equal(Boolean(args[0].staged),parts>0);
+      assert.equal(args[0].lastBlock?.length || 0,size===3800000 && parts===2?200000:0);
       return {id:'ok'};
     }});
     assert.equal(result.id,'ok');
@@ -2047,4 +2048,21 @@ test('lost final acknowledgement checks only the receipt and never resends files
     if(found)assert.equal((await send).id,'saved');else await assert.rejects(send,/UNCERTAIN/);
     assert.equal(uploads,1);assert.equal(checks,1);
   }
+});
+
+test('final upload block is validated and restored in order across file boundaries',()=>{
+  const {entries,uploadPart_,restoreParts_}=uploadFixture(),p=payload();
+  const header='data:application/pdf;base64,';
+  const first='A'.repeat(1800000),second='B'.repeat(1800000),last='CCCCDDDD';
+  p.docs=[{data:header,length:3600004},{data:header,length:4}];
+  for(const bad of ['','CCCC','!'.repeat(8),null,1]) assert.throws(()=>restoreParts_({...p,lastBlock:bad}),/FILE/);
+  assert.throws(()=>restoreParts_({...p,lastBlock:last}),/PARTS/);
+  uploadPart_(p.submission,p.mobile,1,second);
+  uploadPart_(p.submission,p.mobile,0,first);
+  p.lastBlock=last;
+  restoreParts_(p);
+  assert.equal(p.docs[0].data,header+first+second+'CCCC');
+  assert.equal(p.docs[1].data,header+'DDDD');
+  assert.equal(p.lastBlock,undefined);
+  assert.equal(entries.size,0);
 });

@@ -3,21 +3,38 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const site='https://sugamseva.com/';
+const local=process.argv.includes('--local');
+const site=local?'https://portal.test/':'https://sugamseva.com/';
+const html=local && (process.argv.includes('--baseline') ?
+  execFileSync('git',['show','edb9d54:index.html']) : readFileSync('index.html'));
 const api=readFileSync('build.py','utf8').match(/API='([^']+)'/)[1];
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  if(local) await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{effectiveType:'4g'}}));
   const calls=[],errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const req=route.request();
-    if (req.method()==='GET') return route.continue();
+    if (req.method()==='GET') {
+      if (!local) return route.continue();
+      const url=new URL(req.url());
+      if(url.href===site) return route.fulfill({body:html,contentType:'text/html; charset=utf-8'});
+      if(url.origin===new URL(site).origin && /^\/src\/features\/[a-f0-9]{12}\/\w+\.js$/.test(url.pathname))
+        return route.fulfill({path:'.'+url.pathname,contentType:'application/javascript'});
+      return route.abort();
+    }
     const msg=req.postDataJSON();
     if(req.url()!==api || req.method()!=='POST')return route.abort();
-    if(msg.fn==='getPublic'){calls.push(msg.fn);return route.continue();}
+    if(msg.fn==='getPublic'){
+      calls.push(msg.fn);
+      if(!local)return route.continue();
+      await new Promise(r=>setTimeout(r,500));
+      return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:JSON.parse(readFileSync('src/pub-snapshot.json','utf8'))}});
+    }
     if(!['createRequest','uploadPart'].includes(msg.fn))return route.abort();
     calls.push(msg.fn);
     // Fixed-delay responses make differences in serial network waits observable.
@@ -54,7 +71,7 @@ try {
     console.log('Bytes per file',bytes,'UI ms',t,'calls',calls.join(','));
   }
   assert.deepEqual(errors,[]);
-  for(let i=0;i<3;i++){
+  if(!local) for(let i=0;i<3;i++){
     const start=performance.now();
     // No service ID and no files. The receiptOnly branch exits before any writes.
     const res=await fetch(api,{method:'POST',body:JSON.stringify({fn:'createRequest',a:[{receiptOnly:true,svc:'',name:'Timing check',mobile:'9000000001',submission:randomBytes(16).toString('hex'),consent:true,docs:[]}]})});

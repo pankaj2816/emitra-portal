@@ -36,13 +36,18 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
         const start = d.data.indexOf(',') + 1;
         return { label: d.label, name: d.name, data: d.data.slice(0, start), length: d.data.length - start };
       });
+      // Two workers handle full pairs. Include a lone final block in the
+      // commit on fast links instead of waiting for another Google redirect.
+      const blocks = Math.ceil(data.length / step);
+      const stagedSize = fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
+      const lastBlock = stagedSize < data.length ? data.slice(stagedSize) : undefined;
       let sent = 0;
       const update = () => show(L('Uploaded ', 'अपलोड हुआ ') + Math.floor(sent * 100 / data.length) + '%', sent, data.length);
       update();
       try {
         let next = 0, failure;
         async function worker() {
-          while (!failure && next < data.length) {
+          while (!failure && next < stagedSize) {
             const offset = next; next += step;
             const chunk = data.slice(offset, offset + step);
             try {
@@ -59,12 +64,13 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
         }
         await Promise.all([worker(), worker()]);
         if (failure) throw failure;
-        saving();
-        return await call('createRequest', { ...payload, docs, staged: true });
+        if (lastBlock) show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
+        else saving();
+        return await call('createRequest', { ...payload, docs, staged: true, lastBlock });
       } catch (e) {
         // Only retry directly if the server confirmed no write or lacks this feature.
         if (e.message === 'PARTS' || isOld(e)) return await direct();
-        if (sent < data.length && ['NET', 'TIMEOUT'].includes(e.message)) throw new Error('INTERRUPTED');
+        if (sent < stagedSize && ['NET', 'TIMEOUT'].includes(e.message)) throw new Error('INTERRUPTED');
         throw e;
       }
     } finally { panel.hidden = true; }

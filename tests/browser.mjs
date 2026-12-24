@@ -12,6 +12,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await context.newPage();
+  await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{effectiveType:'4g'}}));
   page.setDefaultTimeout(5000);
   const errors = [], calls = [], submissions = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
@@ -81,7 +82,7 @@ try {
   await submit.click();
   await page.waitForSelector('#modal.on .big');
 
-  assert.equal(calls.filter(x => x === 'uploadPart').length, 4);
+  assert.equal(calls.filter(x => x === 'uploadPart').length, 3);
   assert.equal(parts.entries.size, 0);
   assert.equal(submissions.length, 3);
   assert.equal(submissions[1],submissions[2]);
