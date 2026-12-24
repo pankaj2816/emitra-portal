@@ -43,6 +43,8 @@ const validFee = value => {
     Number(raw.replace(/,/g, '')) < 1e13;
 };
 const ERR = {
+  CONSENT_SIGN: ['I have checked all details above. They are correct and I allow the shop to submit this form for me.', 'मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'],
+  CONSENT_UP: ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'],
   FORMAT: ['Choose the file type shown for this document.', 'इस दस्तावेज़ के लिए बताया गया फ़ाइल प्रकार चुनें।'],
 // @owner-begin
   CHANGED: ['The saved details changed. Reopen and review them.', 'जानकारी बदल गई है। दोबारा खोलकर जाँचें।'],
@@ -278,6 +280,7 @@ const serviceSchema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d
 const reading = new Map();
 let trackingEpoch = 0;
 function clearDraft() {
+  earlyUpload = feeCheck = null;
   draftId++;
   pending = {};
   pendFor = '';
@@ -313,8 +316,6 @@ const svcById = id => (P ? P.services : []).concat(O ? O.cfg.services : []).find
 const isSig = d => d.kind ? d.kind === 'signature' : /signature/i.test(d.en);
 // document labels are stored in English; show the Hindi name of that document when the page is in Hindi
 const trDoc = l => { if (!l || ui.lang !== 'hi') return l; const list = (typeof R !== 'undefined' && R && (R.svcDocs || (svcById(R.svc) || {}).docs)) || []; const x = list.find(y => y.en === l); return (x && x.hi) || l; };
-const CONSENT_SIGN = ['I have checked all details above. They are correct and I allow the shop to submit this form for me.', 'मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'];
-const CONSENT_UP = ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 
 /* ---------- files ---------- */
 // Static pages import non-visual helpers only when used. Embedded pages
@@ -584,7 +585,7 @@ function svcCards() {
 }
 function vService() {
   return featureView('form', {service:true, pinnedService, pending, selectedDoc, isSig, icOf, ic, L, esc,
-    nm, rupee, P, ui, toast, vHome, CONSENT_UP});
+    nm, rupee, P, ui, toast, vHome, CONSENT_UP:ERR.CONSENT_UP, early:API});
 }
 const pad = canvas => views.tracking({canvas});
 const STEP_S = ['sent', 'received', 'preview', 'signed', 'paid', 'submitted', 'done'];
@@ -601,7 +602,7 @@ function vTrack() {
   return `<div id="trackingPanel">${trackingBody()}</div>`;
 }
 function trackingBody() {
-  return featureView("tracking", { R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, CONSENT_SIGN,
+  return featureView("tracking", { R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, CONSENT_SIGN:ERR.CONSENT_SIGN,
     ic, payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, ui });
 }
 function updateTracking() {
@@ -1141,6 +1142,7 @@ function renderKeep() {
   if (ink && sigPad) sigPad.restore(ink);
   if (issue && $('#issueBox')) $('#issueBox').hidden = false;
   for (const id in keep) { const i = document.getElementById(id); if (!i || i.type === 'file') continue; if (i.type === 'checkbox') i.checked = keep[id]; else i.value = keep[id]; }
+  if (earlyUpload) updateEarly();
   window.scrollTo(0, y);
 }
 const go = (v, extra = {}, replace) => {
@@ -1155,7 +1157,7 @@ const HIST = !!(API || DEMO);
 let sending = false, lockedDraft = -1;
 function lockDraft() {
   if (ui.view !== 'service' || draftId !== lockedDraft) return;
-  for (const el of document.querySelectorAll('#app input,#app textarea,#app .docrow button,#app [data-act="submitReq"]')) {
+  for (const el of document.querySelectorAll('#app input,#app textarea,#app .docrow button,#app [data-act="submitReq"],#app [data-act="earlyUpload"]')) {
     el.disabled = true;
     if (el.dataset.act === 'submitReq') el.textContent = L('Sending…','भेज रहे हैं…');
   }
@@ -1368,18 +1370,33 @@ async function bookingToken(details) {
   if (digest) try { sessionStorage.setItem(visitRetryKey, JSON.stringify(visitAttempt)); } catch (e) {}
   return token;
 }
-async function submissionToken(payload) {
+async function submissionToken(payload, preparedToken) {
   // Translated wording is recorded on the first receipt. Identity uses the consent version.
   const text = JSON.stringify({ ...payload, consentText: undefined, schema: undefined });
   const digest = crypto.subtle ? hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))) : '';
   if (!attempt && digest) try { attempt = JSON.parse(sessionStorage.getItem(retryKey)); } catch (e) {}
   if (attempt && (digest ? attempt.digest === digest : attempt.text === text)) return { token: attempt.token, retry: true };
-  const token = hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+  const token = preparedToken || hexBytes(crypto.getRandomValues(new Uint8Array(16)));
   attempt = digest ? { digest, token } : { text, token };
   if (digest) try { sessionStorage.setItem(retryKey, JSON.stringify(attempt)); } catch (e) {}
   return { token, retry: false };
 }
-const sendApplication = payload => featureTask('files', { payload, $, L, API, call, isOld });
+let earlyUpload, feeCheck;
+function checkFee() {
+  if (feeCheck && Date.now()-feeCheck.start < 15000) return feeCheck.promise;
+  const check = {start:Date.now(),promise:liveCatalogue || call('getPublic')};
+  feeCheck = check;
+  check.promise.catch(()=>{ if (feeCheck===check) feeCheck=null; });
+  return check.promise;
+}
+function updateEarly() {
+  return earlyUpload?.update(pinnedService,pending);
+}
+document.addEventListener('input',e=>{if(e.target.id==='cm' && earlyUpload) updateEarly();});
+document.addEventListener('change',e=>{
+  if (e.target.id==='cok' && e.target.checked && $('#earlyStatus')) checkFee();
+});
+const sendApplication = (payload, prepared) => featureTask('files', { payload, $, L, API, call, isOld, prepared });
 // @owner-begin
 // A response belongs to the open request and session that initiated it.
 let writingRequest = null;
@@ -1595,6 +1612,11 @@ const A = {
       payProof = null; corrections.clear(); proofRead++;
     }
     render(); toast(L('Removed from this device', 'इस डिवाइस से हटा दिया')); },
+  earlyUpload: () => {
+    if (!API || sending || filesBusy() || !$('#earlyStatus') || updateEarly()) return;
+    views.form({earlyTask:{mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,
+      get:()=>earlyUpload,set:job=>{earlyUpload=job;},updateEarly},pending,pinnedService,toast,L});
+  },
   submitReq: async (a, b) => {
     if (sending) return toast(L('Still sending the previous application.', 'पिछला आवेदन भेज रहे हैं।'));
     if (filesBusy()) return;
@@ -1612,9 +1634,13 @@ const A = {
     warmFeature('tracking');
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
-      const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), consentVersion: 'upload-1', schema: serviceSchema(s), docs, website: val('cweb') };
-      const result = await views.form({submit: {payload, submissionToken, call: (fn,...a) => fn === 'getPublic' && liveCatalogue ? liveCatalogue : call(fn,...a), API, validCatalogue, serviceSchema,
-        sendApplication, active: () => draftId === current}});
+      const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...ERR.CONSENT_UP), consentVersion: 'upload-1', schema: serviceSchema(s), docs, website: val('cweb') };
+      // If Send wins the race with the fee check, use the normal transfer path.
+      if (earlyUpload && !earlyUpload.started) earlyUpload=null;
+      const job=updateEarly();
+      const result = await views.form({submit: {payload, submissionToken:p=>submissionToken(p,job?.submission),
+        call: (fn,...a) => fn === 'getPublic' ? checkFee() : call(fn,...a), API, validCatalogue, serviceSchema,
+        sendApplication:p=>sendApplication(p,job && job.submission===p.submission ? job.promise.then(docs=>{if(current!==draftId) throw Error('INTERRUPTED'); return docs;}) : null), active: () => draftId === current}});
       if (!result || !result.id || !result.key) throw new Error('UNCERTAIN');
       const { id, key, request } = result;
       // Older scripts return just the receipt. Keep it even if tracking is unavailable.
@@ -1655,6 +1681,7 @@ const A = {
     } finally {
       sending = false;
       lockedDraft = -1;
+      if (current===draftId) earlyUpload=feeCheck=null;
       if (current === draftId && ui.view === 'service') renderKeep();
     }
   },
@@ -1672,7 +1699,7 @@ const A = {
     const n = val('sname');
     if (!sigPad || !sigPad.has() || !n || !$('#sok').checked) return toast(L('Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
     b.disabled = true;
-    try { const result = await customerChange('custSign', { rev: R.rev, name: n, ok: true, img: sigPad.img(), consentText: L(...CONSENT_SIGN) }); if (!result) return; R = result; render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
+    try { const result = await customerChange('custSign', { rev: R.rev, name: n, ok: true, img: sigPad.img(), consentText: L(...ERR.CONSENT_SIGN) }); if (!result) return; R = result; render(); window.scrollTo(0, 0); A.viewAck(); toast(L('Signed. Your approval copy is ready.', 'साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।')); }
     catch (e) { customerError(e); } finally { b.disabled = false; }
   },
   paid: async (a, b) => { if (filesBusy() || !attachmentScope || attachmentScope !== requestScope()) return; const u = val('utr').replace(/\s/g, '');
@@ -1972,7 +1999,7 @@ const A = {
     b.disabled=true;
     try {
       const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
-        isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,CONSENT_UP});
+        isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,CONSENT_UP:ERR.CONSENT_UP});
       if (!b.isConnected || serviceDraft!==draft) return;
       openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
       for (const node of document.querySelectorAll('#servicePreview [data-act],#servicePreview input,#servicePreview textarea')) {
@@ -2135,7 +2162,8 @@ document.addEventListener('change', async e => {
         renderKeep();
       }
     }
-    t.value = ''; if (err?.message === 'NET') return fail(err); return toast(/EMPTY/.test(err && err.message) ? L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।') : /FILE/.test(err && err.message) ? L(...ERR.FILE) : L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।')); }
+    t.value = ''; if (!views.files || err?.message==='NET') return fail(err);
+    return toast(views.files({readError:err.message||'FILE',fsz,L}) || L(...ERR.FILE)); }
   finally { if (reading.get(slot) === ticket) reading.delete(slot); }
   if (t.dataset.doc !== undefined) {
     if (view !== ui.view || scope !== corrections || selection !== pending) return;

@@ -7,15 +7,19 @@ import {execFileSync} from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const local=process.argv.includes('--local');
+const early=process.argv.includes('--early');
 const site=local?'https://portal.test/':'https://sugamseva.com/';
 const html=local && (process.argv.includes('--baseline') ?
-  execFileSync('git',['show','edb9d54:index.html']) : readFileSync('index.html'));
+  execFileSync('git',['show','edb9d54:index.html']) : process.argv.includes('--previous') ?
+  execFileSync('git',['show','e9f10d4:index.html']) : readFileSync('index.html'));
 const api=readFileSync('build.py','utf8').match(/API='([^']+)'/)[1];
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   if(local) await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{effectiveType:'4g'}}));
   const calls=[],errors=[];
+  const parts=new Map();
+  let final,mode='';
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const req=route.request();
@@ -37,12 +41,20 @@ try {
     }
     if(!['createRequest','uploadPart'].includes(msg.fn))return route.abort();
     calls.push(msg.fn);
+    if(msg.fn==='uploadPart'){
+      const [token,mobile,index,data]=msg.a;
+      parts.set([token,mobile,index].join(':'),data);
+    } else final=msg.a[0];
     // Fixed-delay responses make differences in serial network waits observable.
     await new Promise(r=>setTimeout(r,500));
+    if(mode==='failed' && msg.fn==='uploadPart')return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});
+    if(mode==='evicted' && final?.staged){mode='';return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});}
     const v=msg.fn==='uploadPart'?msg.a[3].length:{id:'TEST',key:'local'};
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v}});
   });
-  for(const bytes of [25000,850000,1600000]){
+  for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','failed']:['standard']){
+  for(const bytes of (scenario==='standard'||scenario==='ready'?[25000,850000,1600000]:[850000])){
+    mode=scenario; final=null;parts.clear();calls.length=0;
     await page.goto('about:blank');
     await page.goto(site+'#svc=aadhaar');
     await page.waitForSelector('#cn');
@@ -53,6 +65,24 @@ try {
     }
     await page.fill('#cn','Local demonstration');
     await page.fill('#cm','9000000001');
+    const pre=early && bytes>25000;
+    assert.equal(calls.filter(x=>x!=='getPublic').length,0);
+    if(pre){
+      await page.click('[data-act=earlyUpload]');
+      if(scenario==='sending') {
+        for(let i=0;!parts.size && i<500;i++) await page.waitForTimeout(10);
+        assert.ok(parts.size);
+      } else if(scenario==='failed') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('paused'));
+      else if(scenario!=='instant') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('Tap Send'));
+      assert.equal(final,null);
+      if(scenario==='expired') await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+1250000;});
+      if(scenario==='replace'){
+        await page.setInputFiles('input[data-doc="0"]:not([capture])',{name:'replacement.pdf',mimeType:'application/pdf',buffer:Buffer.concat([Buffer.from('%PDF-1.4 changed'),Buffer.alloc(bytes)])});
+        await page.waitForSelector('.dpdf:has-text("replacement.pdf"),.docrow:has-text("replacement.pdf")');
+      }
+      if(scenario==='mobile') await page.fill('#cm','9000000002');
+      if(['replace','mobile'].includes(scenario)) assert.ok(await page.isVisible('[data-act=earlyUpload]'));
+    }
     await page.check('#cok');
     calls.length=0;
     const t=await page.evaluate(()=>{
@@ -67,8 +97,22 @@ try {
         o.observe(document.body,{subtree:true,childList:true});
       });
     });
-    assert.equal(calls.filter(k=>k==='createRequest').length,1);
-    console.log('Bytes per file',bytes,'UI ms',t,'calls',calls.join(','));
+    assert.equal(calls.filter(k=>k==='createRequest').length,scenario==='evicted'?2:1);
+    if(pre){
+      if(['replace','mobile','evicted','expired','failed','instant'].includes(scenario)){
+        assert.ok(!final.staged);
+        if(scenario==='replace') assert.equal(final.docs[0].name,'replacement.pdf');
+        if(scenario==='mobile') assert.equal(final.mobile,'9000000002');
+      } else {
+        assert.ok(final.staged);
+        let restored='';
+        for(let i=0;i<parts.size;i++) restored+=parts.get([final.submission,final.mobile,i].join(':'));
+        assert.equal(restored===Buffer.concat([Buffer.from('%PDF-1.4'),Buffer.alloc(bytes)]).toString('base64').repeat(2),true);
+        if(scenario==='ready') assert.deepEqual(calls,['createRequest']);
+      }
+    }
+    console.log(scenario,'Bytes per file',bytes,'UI ms',t,'calls',calls.join(','));
+  }
   }
   assert.deepEqual(errors,[]);
   if(!local) for(let i=0;i<3;i++){

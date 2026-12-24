@@ -11,7 +11,8 @@ import subprocess
 FEATURE_ERRORS = {
     'booking': ('VISIT','NOVISIT','SLOTFULL','SLOT','VISITMAX'),
     'chat': ('CHATDETAILS','SLOW'),
-    'form': ('SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT'),
+    'form': ('SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT','CONSENT_UP'),
+    'tracking': ('CONSENT_SIGN',),
 }
 
 # These handlers can only be invoked from controls rendered by their module.
@@ -72,7 +73,7 @@ def views(read, source, embedded=False):
             if name == 'tracking':
                 helpers = ''
                 for start,stop in [('const ST = {','const svcById ='), ('const STEP_S =','function vTrack()'),
-                                  ('const trDoc =','const CONSENT_SIGN ='),('const voidNote =','// @owner-begin')]:
+                                  ('const trDoc =','/* ---------- files ---------- */'),('const voidNote =','// @owner-begin')]:
                     i = source.index(start)
                     j = source.index(stop,i) if start != 'const voidNote =' else source.index('\n',i)
                     helpers += source[i:j] + '\n'

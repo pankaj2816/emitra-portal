@@ -1644,6 +1644,8 @@ return/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test
 Number(raw.replace(/,/g,''))<1e13;
 };
 const ERR={
+CONSENT_SIGN:['I have checked all details above. They are correct and I allow the shop to submit this form for me.','मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'],
+CONSENT_UP:['My documents will be used only for this form and deleted 30 days after the work is completed.','मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'],
 FORMAT:['Choose the file type shown for this document.','इस दस्तावेज़ के लिए बताया गया फ़ाइल प्रकार चुनें।'],
 CHANGED:['The saved details changed. Reopen and review them.','जानकारी बदल गई है। दोबारा खोलकर जाँचें।'],
 SVCCHANGED:['This service changed. Your draft is still here. Reopen it from Services to see the latest version.','सेवा बदल गई है। आपका ड्राफ़्ट यहाँ है। नई जानकारी के लिए सेवाएँ से दोबारा खोलें।'],
@@ -1860,6 +1862,7 @@ const serviceSchema=s=>JSON.stringify([s.en,s.fee,s.docs.map(d=>[d.en,d.hi||'',!
 const reading=new Map();
 let trackingEpoch=0;
 function clearDraft(){
+earlyUpload=feeCheck=null;
 draftId++;
 pending={};
 pendFor='';
@@ -1893,8 +1896,6 @@ const stepIdx=r=>({new:0,review:1,correction:1,preview:2,signed:3,paid:r.pay?.ok
 const svcById=id=>(P?P.services:[]).concat(O?O.cfg.services:[]).find(s=>s.id===id);
 const isSig=d=>d.kind?d.kind==='signature':/signature/i.test(d.en);
 const trDoc=l=>{if(!l||ui.lang!=='hi')return l;const list=(typeof R!=='undefined'&&R&&(R.svcDocs||(svcById(R.svc)||{}).docs))||[];const x=list.find(y=>y.en===l);return(x&&x.hi)||l;};
-const CONSENT_SIGN=['I have checked all details above. They are correct and I allow the shop to submit this form for me.','मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'];
-const CONSENT_UP=['My documents will be used only for this form and deleted 30 days after the work is completed.','मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'];
 async function featureTask(name,input){
 if(!views[name]){
 try{views[name]=(await import(ROOT+featurePaths[name])).default;}
@@ -2143,7 +2144,7 @@ return(q?`<p class="small muted qcount">${list.length} ${L(list.length===1?'serv
 }
 function vService(){
 return featureView('form',{service:true,pinnedService,pending,selectedDoc,isSig,icOf,ic,L,esc,
-nm,rupee,P,ui,toast,vHome,CONSENT_UP});
+nm,rupee,P,ui,toast,vHome,CONSENT_UP:ERR.CONSENT_UP,early:API});
 }
 const pad=canvas=>views.tracking({canvas});
 const STEP_S=['sent','received','preview','signed','paid','submitted','done'];
@@ -2160,7 +2161,7 @@ if(!R)return vHome();
 return`<div id="trackingPanel">${trackingBody()}</div>`;
 }
 function trackingBody(){
-return featureView("tracking",{R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,CONSENT_SIGN,
+return featureView("tracking",{R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,CONSENT_SIGN:ERR.CONSENT_SIGN,
 ic,payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc,ui});
 }
 function updateTracking(){
@@ -2290,7 +2291,7 @@ toBottom('#cmsgs-wrap');
 }
 ,tracking:function tracking({R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,docRows:legacyRows,draw,view,CONSENT_SIGN,ic,
 payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc,service,pinnedService,pending,icOf,ui,toast,
-vHome,CONSENT_UP,canvas,submit,receipt}){
+vHome,CONSENT_UP,canvas,submit,receipt,early,earlyTask}){
 if(draw){
 const{a,openModal,$}=draw;
 openModal(L('Sign on screen','स्क्रीन पर साइन करें'),`<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.','जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear','मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature','यह साइन लगाएँ')}</button></div>`);
@@ -2363,7 +2364,7 @@ return`<section class="band"><div class="wrap narrow"><div class="row sp"><butto
 }
 ,form:function tracking({R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,docRows:legacyRows,draw,view,CONSENT_SIGN,ic,
 payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc,service,pinnedService,pending,icOf,ui,toast,
-vHome,CONSENT_UP,canvas,submit,receipt}){
+vHome,CONSENT_UP,canvas,submit,receipt,early,earlyTask}){
 if(draw){
 const{a,openModal,$}=draw;
 openModal(L('Sign on screen','स्क्रीन पर साइन करें'),`<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.','जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear','मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature','यह साइन लगाएँ')}</button></div>`);
@@ -2378,6 +2379,49 @@ showFile(f,title);$('#mb').insertAdjacentHTML('afterbegin',tip);
 return;
 }
 if(canvas)return pad(canvas);
+if(earlyTask){
+const{mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,get,set,updateEarly}=earlyTask;
+const mobile=mob(val('cm')),service=pinnedService;
+if(!/^[6-9]\d{9}$/.test(mobile)){$('#cm').focus();return toast(L('Enter your mobile number first.','पहले मोबाइल नंबर डालें।'));}
+const files=Object.entries(pending),submission=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+const job={service,mobile,files,submission,start:Date.now(),progress:0};
+set(job);
+job.update=(serviceNow,selected)=>{
+const status=$('#earlyStatus');
+if(!status||job.mobile!==mob(val('cm'))||job.service!==serviceNow||
+Object.keys(selected).length!==job.files.length||job.files.some(([i,d])=>selected[i]!==d)||
+Date.now()-job.start>1200000){
+set(null);
+if(status){
+status.textContent=L('Files will upload on Send.','भेजें दबाने पर फाइलें अपलोड होंगी।');
+$('[data-act=earlyUpload]').hidden=false;
+}
+return;
+}
+$('[data-act=earlyUpload]').hidden=true;
+status.textContent=job.progress===100?$('[data-act=submitReq]').disabled?L('Saving request…','आवेदन सहेज रहे हैं…'):L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।'):
+L('Uploading… ','अपलोड हो रहा है… ')+job.progress+'%';
+return job;
+};
+const active=()=>get()===job&&updateEarly()===job;
+updateEarly();
+job.promise=checkFee().then(live=>{
+const current=validCatalogue(live)&&live.services.find(x=>x.id===service.id);
+if(!active()||!current||serviceSchema(current)!==serviceSchema(service))throw Error('SCHEMA');
+job.started=true;
+const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
+return featureTask('files',{payload:{docs,mobile,submission},$,L,API,call,isOld,
+stage:{active,progress:(n,total)=>{job.progress=Math.floor(n*100/total);if(get()===job)updateEarly();}}});
+}).catch(()=>{
+if(active()){
+set(null);
+$('[data-act=earlyUpload]').hidden=false;
+$('#earlyStatus').textContent=L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
+}
+return null;
+});
+return;
+}
 if(submit)return send(submit);
 if(receipt){
 const{id,key,openModal}=receipt;
@@ -2444,8 +2488,12 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
     ${withdrawn?`<p class="note bad" id="withdrawn" role="alert">${L('This service has closed. You cannot send this application.','यह सेवा बंद हो गई है। आवेदन नहीं भेज सकते।')}</p>`:''}
     <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents','दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready','तैयार')}</span></div>${docRows(s)}</div>
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details','आपकी जानकारी')}</h3></div>
-    <label for="cn">${L('Full name','पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cm">${L('Mobile number','मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
+    ${early&&!withdrawn&&ready===need&&Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000?`<div class="note">
+    <p class="small" id="earlyInfo">${L('Optional. Upload the selected files and mobile number to temporary storage while you finish the form. Files expire within 30 minutes. Only Send submits your application.','वैकल्पिक। फॉर्म भरते समय चुनी हुई फाइलें और मोबाइल नंबर अस्थायी रूप से भेजें। फाइलें 30 मिनट के अंदर हट जाएँगी। आवेदन केवल भेजें दबाने पर जमा होगा।')}</p>
+    <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Start background upload','अभी अपलोड शुरू करें')}</button>
+    <span role="status" id="earlyStatus" class="small"></span></div>`:''}
+    <label for="cn">${L('Full name','पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${L('Anything we should know? (optional)','कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
     <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send','सहमति दें और भेजें')}</h3></div>
     <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
@@ -2454,7 +2502,12 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
 }
 if(service)return vService();
 }
-,files:function files({file,payload,$,L,API,call,isOld}){
+,files:function files({file,payload,$,L,API,call,isOld,stage,prepared,readError,fsz}){
+if(readError!==undefined){
+if(readError==='EMPTY')return L('This file is empty. Please choose the file again.','यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।');
+if(readError==='BIG')return L('This PDF is '+(fsz/1048576).toFixed(1)+' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.','यह PDF '+(fsz/1048576).toFixed(1)+' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।');
+return'';
+}
 const rawRead=f=>new Promise((res,rej)=>{if(!f.size)return rej(new Error('EMPTY'));if(f.size>5242880)return rej(new Error('BIG'));const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type||'application/octet-stream',data:r.result});r.onerror=()=>rej(new Error('read'));r.readAsDataURL(f);});
 const readFile=f=>new Promise((res,rej)=>{
 if(f.type==='application/pdf'||/\.pdf$/i.test(f.name))return rawRead(f).then(d=>/;base64,JVBER/.test(d.data)?res({...d,type:'application/pdf',data:d.data.replace(/^data:[^;]*;/,'data:application/pdf;')}):rej(new Error('FILE')),rej);
@@ -2466,6 +2519,7 @@ img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('FILE'));};img.src=u;
 async function sendApplication(payload){
 const panel=$('#transfer'),label=$('#transferLabel'),meter=$('#transferMeter');
 const show=(message,sent,total)=>{
+if(stage)return stage.progress(sent,total);
 panel.hidden=false;
 label.textContent=message;
 if(total){meter.max=total;meter.value=sent;}
@@ -2473,23 +2527,35 @@ else meter.removeAttribute('value');
 };
 const saving=()=>show(L('Saving request…','आवेदन सहेज रहे हैं…'));
 const direct=()=>{
+if(stage)throw Error('INTERRUPTED');
 show(L('Sending documents and saving your request…','दस्तावेज़ भेजकर आवेदन सहेज रहे हैं…'));
 return call('createRequest',payload);
 };
 try{
 const size=payload.docs.reduce((sum,d)=>sum+d.data.length,0);
 if(size>30000000)throw new Error('BIG');
+if(prepared){
+const docs=await prepared;
+if(docs){
+saving();
+try{return await call('createRequest',{...payload,docs,staged:true});}
+catch(e){
+if(e.message==='PARTS'||isOld(e))return await direct();
+throw e;
+}
+}
+}
 const step=1800000;
 const network=globalThis.navigator?.connection;
 const fast=network?.effectiveType==='4g'&&!network.saveData;
-if(!API||size<=step||(fast&&size<=step*2))return await direct();
+if(!API||size<=step||(!stage&&fast&&size<=step*2))return await direct();
 const data=payload.docs.map(d=>d.data.slice(d.data.indexOf(',')+1)).join('');
 const docs=payload.docs.map(d=>{
 const start=d.data.indexOf(',')+1;
 return{label:d.label,name:d.name,data:d.data.slice(0,start),length:d.data.length-start};
 });
 const blocks=Math.ceil(data.length/step);
-const stagedSize=fast&&blocks>=3&&blocks%2?(blocks-1)*step:data.length;
+const stagedSize=!stage&&fast&&blocks>=3&&blocks%2?(blocks-1)*step:data.length;
 const lastBlock=stagedSize<data.length?data.slice(stagedSize):undefined;
 let sent=0;
 const update=()=>show(L('Uploaded ','अपलोड हुआ ')+Math.floor(sent*100/data.length)+'%',sent,data.length);
@@ -2498,13 +2564,14 @@ try{
 let next=0,failure;
 async function worker(){
 while(!failure&&next<stagedSize){
+if(stage&&!stage.active())throw Error('INTERRUPTED');
 const offset=next;next+=step;
 const chunk=data.slice(offset,offset+step);
 try{
 const send=()=>call('uploadPart',payload.submission,payload.mobile,offset/step,chunk);
 let n;
 try{n=await send();}catch(e){
-if(failure||!['NET','TIMEOUT'].includes(e.message))throw e;
+if(stage||failure||!['NET','TIMEOUT'].includes(e.message))throw e;
 n=await send();
 }
 if(n!==chunk.length)throw new Error('PARTS');
@@ -2514,15 +2581,17 @@ sent+=n;update();
 }
 await Promise.all([worker(),worker()]);
 if(failure)throw failure;
+if(stage)return docs;
 if(lastBlock)show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
 else saving();
 return await call('createRequest',{...payload,docs,staged:true,lastBlock});
 }catch(e){
+if(stage)throw e;
 if(e.message==='PARTS'||isOld(e))return await direct();
 if(sent<stagedSize&&['NET','TIMEOUT'].includes(e.message))throw new Error('INTERRUPTED');
 throw e;
 }
-}finally{panel.hidden=true;}
+}finally{if(!stage)panel.hidden=true;}
 }
 return payload?sendApplication(payload):readFile(file);
 }
@@ -3304,6 +3373,7 @@ render();
 if(ink&&sigPad)sigPad.restore(ink);
 if(issue&&$('#issueBox'))$('#issueBox').hidden=false;
 for(const id in keep){const i=document.getElementById(id);if(!i||i.type==='file')continue;if(i.type==='checkbox')i.checked=keep[id];else i.value=keep[id];}
+if(earlyUpload)updateEarly();
 window.scrollTo(0,y);
 }
 const go=(v,extra={},replace)=>{
@@ -3314,7 +3384,7 @@ const HIST=!!(API||DEMO);
 let sending=false,lockedDraft=-1;
 function lockDraft(){
 if(ui.view!=='service'||draftId!==lockedDraft)return;
-for(const el of document.querySelectorAll('#app input,#app textarea,#app .docrow button,#app [data-act="submitReq"]')){
+for(const el of document.querySelectorAll('#app input,#app textarea,#app .docrow button,#app [data-act="submitReq"],#app [data-act="earlyUpload"]')){
 el.disabled=true;
 if(el.dataset.act==='submitReq')el.textContent=L('Sending…','भेज रहे हैं…');
 }
@@ -3513,17 +3583,32 @@ visitAttempt=digest?{digest,token,older}:{text,token,older};
 if(digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt));}catch(e){}
 return token;
 }
-async function submissionToken(payload){
+async function submissionToken(payload,preparedToken){
 const text=JSON.stringify({...payload,consentText:undefined,schema:undefined});
 const digest=crypto.subtle?hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))):'';
 if(!attempt&&digest)try{attempt=JSON.parse(sessionStorage.getItem(retryKey));}catch(e){}
 if(attempt&&(digest?attempt.digest===digest:attempt.text===text))return{token:attempt.token,retry:true};
-const token=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+const token=preparedToken||hexBytes(crypto.getRandomValues(new Uint8Array(16)));
 attempt=digest?{digest,token}:{text,token};
 if(digest)try{sessionStorage.setItem(retryKey,JSON.stringify(attempt));}catch(e){}
 return{token,retry:false};
 }
-const sendApplication=payload=>featureTask('files',{payload,$,L,API,call,isOld});
+let earlyUpload,feeCheck;
+function checkFee(){
+if(feeCheck&&Date.now()-feeCheck.start<15000)return feeCheck.promise;
+const check={start:Date.now(),promise:liveCatalogue||call('getPublic')};
+feeCheck=check;
+check.promise.catch(()=>{if(feeCheck===check)feeCheck=null;});
+return check.promise;
+}
+function updateEarly(){
+return earlyUpload?.update(pinnedService,pending);
+}
+document.addEventListener('input',e=>{if(e.target.id==='cm'&&earlyUpload)updateEarly();});
+document.addEventListener('change',e=>{
+if(e.target.id==='cok'&&e.target.checked&&$('#earlyStatus'))checkFee();
+});
+const sendApplication=(payload,prepared)=>featureTask('files',{payload,$,L,API,call,isOld,prepared});
 let writingRequest=null;
 const reviewSnapshot=r=>({activity:r.activity,keep:!!r.keep,archived:!!r.archived});
 function requestSummary(r){
@@ -3728,6 +3813,11 @@ R=null;RM=RK='';
 payProof=null;corrections.clear();proofRead++;
 }
 render();toast(L('Removed from this device','इस डिवाइस से हटा दिया'));},
+earlyUpload:()=>{
+if(!API||sending||filesBusy()||!$('#earlyStatus')||updateEarly())return;
+views.form({earlyTask:{mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,
+get:()=>earlyUpload,set:job=>{earlyUpload=job;},updateEarly},pending,pinnedService,toast,L});
+},
 submitReq:async(a,b)=>{
 if(sending)return toast(L('Still sending the previous application.','पिछला आवेदन भेज रहे हैं।'));
 if(filesBusy())return;
@@ -3744,9 +3834,12 @@ lockDraft();
 warmFeature('tracking');
 try{
 const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.docs[i].en}));
-const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...CONSENT_UP),consentVersion:'upload-1',schema:serviceSchema(s),docs,website:val('cweb')};
-const result=await views.form({submit:{payload,submissionToken,call:(fn,...a)=>fn==='getPublic'&&liveCatalogue?liveCatalogue:call(fn,...a),API,validCatalogue,serviceSchema,
-sendApplication,active:()=>draftId===current}});
+const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...ERR.CONSENT_UP),consentVersion:'upload-1',schema:serviceSchema(s),docs,website:val('cweb')};
+if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
+const job=updateEarly();
+const result=await views.form({submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
+call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
+sendApplication:p=>sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null),active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
 remember(request||{id,key,mobile:m,name:n,svcName:{en:s.en,hi:s.hi}});
@@ -3785,6 +3878,7 @@ pinnedService=latest;pending=uploads;renderKeep();$('#cok').checked=false;toast(
 }finally{
 sending=false;
 lockedDraft=-1;
+if(current===draftId)earlyUpload=feeCheck=null;
 if(current===draftId&&ui.view==='service')renderKeep();
 }
 },
@@ -3802,7 +3896,7 @@ sign:async(a,b)=>{
 const n=val('sname');
 if(!sigPad||!sigPad.has()||!n||!$('#sok').checked)return toast(L('Please sign, type your name and tick the box.','कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'));
 b.disabled=true;
-try{const result=await customerChange('custSign',{rev:R.rev,name:n,ok:true,img:sigPad.img(),consentText:L(...CONSENT_SIGN)});if(!result)return;R=result;render();window.scrollTo(0,0);A.viewAck();toast(L('Signed. Your approval copy is ready.','साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।'));}
+try{const result=await customerChange('custSign',{rev:R.rev,name:n,ok:true,img:sigPad.img(),consentText:L(...ERR.CONSENT_SIGN)});if(!result)return;R=result;render();window.scrollTo(0,0);A.viewAck();toast(L('Signed. Your approval copy is ready.','साइन हो गया। आपकी स्वीकृति की कॉपी तैयार है।'));}
 catch(e){customerError(e);}finally{b.disabled=false;}
 },
 paid:async(a,b)=>{if(filesBusy()||!attachmentScope||attachmentScope!==requestScope())return;const u=val('utr').replace(/\s/g,'');
@@ -4094,7 +4188,7 @@ const draft=serviceDraft;
 b.disabled=true;
 try{
 const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
-isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,CONSENT_UP});
+isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,CONSENT_UP:ERR.CONSENT_UP});
 if(!b.isConnected||serviceDraft!==draft)return;
 openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
 for(const node of document.querySelectorAll('#servicePreview [data-act],#servicePreview input,#servicePreview textarea')){
@@ -4243,7 +4337,8 @@ if(view==='track')corrections.delete(label);else delete pending[slot];
 renderKeep();
 }
 }
-t.value='';if(err?.message==='NET')return fail(err);return toast(/EMPTY/.test(err&&err.message)?L('This file is empty. Please choose the file again.','यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।'):/FILE/.test(err&&err.message)?L(...ERR.FILE):L('This PDF is '+(fsz/1048576).toFixed(1)+' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.','यह PDF '+(fsz/1048576).toFixed(1)+' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।'));}
+t.value='';if(!views.files||err?.message==='NET')return fail(err);
+return toast(views.files({readError:err.message||'FILE',fsz,L})||L(...ERR.FILE));}
 finally{if(reading.get(slot)===ticket)reading.delete(slot);}
 if(t.dataset.doc!==undefined){
 if(view!==ui.view||scope!==corrections||selection!==pending)return;

@@ -1,4 +1,9 @@
-export default function files({ file, payload, $, L, API, call, isOld }) {
+export default function files({ file, payload, $, L, API, call, isOld, stage, prepared, readError, fsz }) {
+  if (readError!==undefined) {
+    if (readError==='EMPTY') return L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।');
+    if (readError==='BIG') return L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।');
+    return '';
+  }
   const rawRead = f => new Promise((res, rej) => { if (!f.size) return rej(new Error('EMPTY')); if (f.size > 5242880) return rej(new Error('BIG')); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || 'application/octet-stream', data: r.result }); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
   const readFile = f => new Promise((res, rej) => {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => /;base64,JVBER/.test(d.data) ? res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }) : rej(new Error('FILE')), rej);
@@ -12,6 +17,7 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
   async function sendApplication(payload) {
     const panel = $('#transfer'), label = $('#transferLabel'), meter = $('#transferMeter');
     const show = (message, sent, total) => {
+      if (stage) return stage.progress(sent,total);
       panel.hidden = false;
       label.textContent = message;
       if (total) { meter.max = total; meter.value = sent; }
@@ -19,18 +25,30 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
     };
     const saving = () => show(L('Saving request…', 'आवेदन सहेज रहे हैं…'));
     const direct = () => {
+      if (stage) throw Error('INTERRUPTED');
       show(L('Sending documents and saving your request…', 'दस्तावेज़ भेजकर आवेदन सहेज रहे हैं…'));
       return call('createRequest', payload);
     };
     try {
       const size = payload.docs.reduce((sum, d) => sum + d.data.length, 0);
       if (size > 30000000) throw new Error('BIG');
+      if (prepared) {
+        const docs = await prepared;
+        if (docs) {
+          saving();
+          try { return await call('createRequest', { ...payload, docs, staged:true }); }
+          catch (e) {
+            if (e.message === 'PARTS' || isOld(e)) return await direct();
+            throw e;
+          }
+        }
+      }
       const step = 1800000;
       // A medium upload fits in one request on fast links. Keep the smaller
       // retryable blocks on slow, metered or unclassified connections.
       const network = globalThis.navigator?.connection;
       const fast = network?.effectiveType === '4g' && !network.saveData;
-      if (!API || size <= step || (fast && size <= step*2)) return await direct();
+      if (!API || size <= step || (!stage && fast && size <= step*2)) return await direct();
       const data = payload.docs.map(d => d.data.slice(d.data.indexOf(',') + 1)).join('');
       const docs = payload.docs.map(d => {
         const start = d.data.indexOf(',') + 1;
@@ -39,7 +57,7 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
       // Two workers handle full pairs. Include a lone final block in the
       // commit on fast links instead of waiting for another Google redirect.
       const blocks = Math.ceil(data.length / step);
-      const stagedSize = fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
+      const stagedSize = !stage && fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
       const lastBlock = stagedSize < data.length ? data.slice(stagedSize) : undefined;
       let sent = 0;
       const update = () => show(L('Uploaded ', 'अपलोड हुआ ') + Math.floor(sent * 100 / data.length) + '%', sent, data.length);
@@ -48,13 +66,14 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
         let next = 0, failure;
         async function worker() {
           while (!failure && next < stagedSize) {
+            if (stage && !stage.active()) throw Error('INTERRUPTED');
             const offset = next; next += step;
             const chunk = data.slice(offset, offset + step);
             try {
               const send = () => call('uploadPart', payload.submission, payload.mobile, offset / step, chunk);
               let n;
               try { n = await send(); } catch (e) {
-                if (failure || !['NET', 'TIMEOUT'].includes(e.message)) throw e;
+                if (stage || failure || !['NET', 'TIMEOUT'].includes(e.message)) throw e;
                 n = await send();
               }
               if (n !== chunk.length) throw new Error('PARTS');
@@ -64,16 +83,18 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
         }
         await Promise.all([worker(), worker()]);
         if (failure) throw failure;
+        if (stage) return docs;
         if (lastBlock) show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
         else saving();
         return await call('createRequest', { ...payload, docs, staged: true, lastBlock });
       } catch (e) {
         // Only retry directly if the server confirmed no write or lacks this feature.
+        if (stage) throw e;
         if (e.message === 'PARTS' || isOld(e)) return await direct();
         if (sent < stagedSize && ['NET', 'TIMEOUT'].includes(e.message)) throw new Error('INTERRUPTED');
         throw e;
       }
-    } finally { panel.hidden = true; }
+    } finally { if (!stage) panel.hidden = true; }
   }
   return payload ? sendApplication(payload) : readFile(file);
 }

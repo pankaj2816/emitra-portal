@@ -1,6 +1,6 @@
 export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, docRows: legacyRows, draw, view, CONSENT_SIGN, ic,
   payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, service, pinnedService, pending, icOf, ui, toast,
-  vHome, CONSENT_UP, canvas, submit, receipt }) {
+  vHome, CONSENT_UP, canvas, submit, receipt, early, earlyTask }) {
   if (draw) {
     const {a, openModal, $} = draw;
     openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`);
@@ -19,6 +19,50 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   // @tracking-end
   if (canvas) return pad(canvas);
   // @form-begin
+  if (earlyTask) {
+    const {mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,get,set,updateEarly}=earlyTask;
+    const mobile=mob(val('cm')), service=pinnedService;
+    if (!/^[6-9]\d{9}$/.test(mobile)) { $('#cm').focus(); return toast(L('Enter your mobile number first.','पहले मोबाइल नंबर डालें।')); }
+    const files=Object.entries(pending), submission=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+    const job={service,mobile,files,submission,start:Date.now(),progress:0};
+    set(job);
+    job.update=(serviceNow,selected)=>{
+      const status=$('#earlyStatus');
+
+      if (!status || job.mobile!==mob(val('cm')) || job.service!==serviceNow ||
+          Object.keys(selected).length!==job.files.length || job.files.some(([i,d])=>selected[i]!==d) ||
+          Date.now()-job.start>1200000) {
+        set(null);
+        if (status) {
+          status.textContent=L('Files will upload on Send.','भेजें दबाने पर फाइलें अपलोड होंगी।');
+          $('[data-act=earlyUpload]').hidden=false;
+        }
+        return;
+      }
+      $('[data-act=earlyUpload]').hidden=true;
+      status.textContent=job.progress===100 ? $('[data-act=submitReq]').disabled ? L('Saving request…','आवेदन सहेज रहे हैं…') : L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।') :
+        L('Uploading… ','अपलोड हो रहा है… ')+job.progress+'%';
+      return job;
+    };
+    const active=()=>get()===job && updateEarly()===job;
+    updateEarly();
+    job.promise=checkFee().then(live=>{
+      const current=validCatalogue(live) && live.services.find(x=>x.id===service.id);
+      if (!active() || !current || serviceSchema(current)!==serviceSchema(service)) throw Error('SCHEMA');
+      job.started=true;
+      const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
+      return featureTask('files',{payload:{docs,mobile,submission}, $, L, API, call, isOld,
+        stage:{active,progress:(n,total)=>{job.progress=Math.floor(n*100/total); if (get()===job) updateEarly();}}});
+    }).catch(()=>{
+      if (active()) {
+        set(null);
+        $('[data-act=earlyUpload]').hidden=false;
+        $('#earlyStatus').textContent=L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
+      }
+      return null;
+    });
+    return;
+  }
   if (submit) return send(submit);
   if (receipt) {
     const {id,key,openModal} = receipt;
@@ -92,8 +136,12 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     ${withdrawn ? `<p class="note bad" id="withdrawn" role="alert">${L('This service has closed. You cannot send this application.', 'यह सेवा बंद हो गई है। आवेदन नहीं भेज सकते।')}</p>` : ''}
     <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
-    <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
+    ${early && !withdrawn && ready===need && Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000 ? `<div class="note">
+    <p class="small" id="earlyInfo">${L('Optional. Upload the selected files and mobile number to temporary storage while you finish the form. Files expire within 30 minutes. Only Send submits your application.', 'वैकल्पिक। फॉर्म भरते समय चुनी हुई फाइलें और मोबाइल नंबर अस्थायी रूप से भेजें। फाइलें 30 मिनट के अंदर हट जाएँगी। आवेदन केवल भेजें दबाने पर जमा होगा।')}</p>
+    <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Start background upload','अभी अपलोड शुरू करें')}</button>
+    <span role="status" id="earlyStatus" class="small"></span></div>` : ''}
+    <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
     <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
     <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>

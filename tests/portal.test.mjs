@@ -313,6 +313,41 @@ test('network deadlines restore loading state and distinguish uncertain writes',
 
 import { uploadFixture } from './upload-fixture.mjs';
 
+test('optional upload only stages temporary parts and the final Send restores both documents once',async()=>{
+  const {entries,uploadPart_,restoreParts_}=uploadFixture();
+  const files=vm.runInNewContext(read('src/features/files.js').replace('export default ','')+'\nfiles',{navigator:{connection:{effectiveType:'4g'}}});
+  const p=payload(), calls=[];
+  p.docs.forEach((d,i)=>{d.data='data:image/png;base64,'+(i?'B':'A').repeat(1100000);});
+  const input={payload:p,API:true,L:x=>x,$:()=>({removeAttribute(){}}),isOld:()=>false,call:async(fn,...args)=>{
+    calls.push(fn);
+    if(fn==='uploadPart') return uploadPart_(...args);
+    assert.equal(fn,'createRequest');
+    assert.equal(args[0].staged,true);
+    restoreParts_(args[0]);
+    args[0].docs.forEach((d,i)=>assert.ok(d.data===p.docs[i].data));
+    return {id:'saved'};
+  }};
+  const prepared=await files({...input,stage:{active:()=>true,progress(){}}});
+  assert.deepEqual(calls,['uploadPart','uploadPart']);
+  assert.ok(entries.size);
+  assert.equal((await files({...input,prepared})).id,'saved');
+  assert.equal(entries.size,0);
+  assert.deepEqual(calls,['uploadPart','uploadPart','createRequest']);
+});
+
+test('background transfer cannot fall through to a direct application on error or cancellation',async()=>{
+  const files=vm.runInNewContext(read('src/features/files.js').replace('export default ','')+'\nfiles');
+  for(const mode of ['cancelled','expired','offline','tiny']){
+    const p=payload(),calls=[];
+    if(mode!=='tiny')p.docs[0].data='data:image/png;base64,'+'B'.repeat(2100000);
+    await assert.rejects(files({payload:p,API:true,L:x=>x,$:()=>null,isOld:()=>true,
+      stage:{active:()=>mode!=='cancelled',progress(){}},
+      call:async fn=>{calls.push(fn);throw Error(mode==='offline'?'NET':'PARTS');}
+    }),/INTERRUPTED|PARTS|NET/);
+    assert.deepEqual(calls,mode==='cancelled'||mode==='tiny'?[]:['uploadPart','uploadPart']);
+  }
+});
+
 test('acknowledged parts reconstruct exactly, expire safely and do not mix sessions', () => {
   const { entries, uploadPart_, restoreParts_ } = uploadFixture();
   const p = payload();
