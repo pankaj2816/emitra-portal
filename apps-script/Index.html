@@ -71,6 +71,7 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .sigimg{background:#fff;border-radius:10px;max-width:280px;width:100%;border:1px solid var(--line)}
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
+button[data-act=earlyUpload][hidden]{display:none}
 #transfer{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;width:310px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
 #transfer progress{display:block;width:100%;accent-color:var(--gold);height:10px;margin-top:6px}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
@@ -1190,10 +1191,11 @@ const job={service,mobile,files,submission,start:Date.now(),progress:0};
 set(job);
 job.update=(serviceNow,selected)=>{
 const status=$('#earlyStatus');
-if(!status||job.mobile!==mob(val('cm'))||job.service!==serviceNow||
-Object.keys(selected).length!==job.files.length||job.files.some(([i,d])=>selected[i]!==d)||
-Date.now()-job.start>1200000){
+const changed=job.mobile!==mob(val('cm'))||Object.keys(selected).length!==files.length||
+files.some(([i,d])=>selected[i]!==d);
+if(!status||changed||job.service!==serviceNow||Date.now()-job.start>=1200000){
 set(null);
+if(changed&&$('#cok'))$('#cok').checked=false;
 if(status){
 status.textContent=L('Files will upload on Send.','भेजें दबाने पर फाइलें अपलोड होंगी।');
 $('[data-act=earlyUpload]').hidden=false;
@@ -1207,6 +1209,7 @@ return job;
 };
 const active=()=>get()===job&&updateEarly()===job;
 updateEarly();
+setTimeout(updateEarly,1200000);
 job.promise=checkFee().then(live=>{
 const current=validCatalogue(live)&&live.services.find(x=>x.id===service.id);
 if(!active()||!current||serviceSchema(current)!==serviceSchema(service))throw Error('SCHEMA');
@@ -2629,6 +2632,7 @@ const s=pinnedService,n=val('cn'),m=mob(val('cm'));
 if(!n||!/^[6-9]\d{9}$/.test(m))return toast(L(...ERR.DETAILS));
 if(s.docs.length>20)return toast(L('Maximum 20 documents.','अधिकतम 20 दस्तावेज़।'));
 if(s.docs.some((d,i)=>!d.opt&&!pending[i]))return toast(L(...ERR.DOCS));
+if(earlyUpload)updateEarly();
 if(!$('#cok').checked)return toast(L(...ERR.CONSENT));
 sending=true;
 lockedDraft=current;
@@ -2641,7 +2645,10 @@ if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
 const job=updateEarly();
 const result=await views.form({submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
 call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
-sendApplication:p=>sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null),active:()=>draftId===current}});
+sendApplication:p=>{
+if(job)job.used=true;
+return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
+},active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
 remember(request||{id,key,mobile:m,name:n,svcName:{en:s.en,hi:s.hi}});
@@ -2661,6 +2668,7 @@ views.form({receipt:{id,key,openModal},L,esc});
 }catch(e){
 if(current!==draftId)return toast(L('Earlier submission unconfirmed. Check before resending.','पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
 if(fail(e)==='SCHEMA'){
+earlyUpload=null;
 try{
 const updated=e.catalogue||await call('getPublic');
 if(current!==draftId)return;
@@ -2680,7 +2688,10 @@ pinnedService=latest;pending=uploads;renderKeep();$('#cok').checked=false;toast(
 }finally{
 sending=false;
 lockedDraft=-1;
-if(current===draftId)earlyUpload=feeCheck=null;
+if(current===draftId){
+feeCheck=null;
+if(earlyUpload?.used)earlyUpload=null;
+}
 if(current===draftId&&ui.view==='service')renderKeep();
 }
 },

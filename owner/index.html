@@ -74,6 +74,7 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .sigimg{background:#fff;border-radius:10px;max-width:280px;width:100%;border:1px solid var(--line)}
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
+button[data-act=earlyUpload][hidden]{display:none}
 #transfer{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;width:310px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
 #transfer progress{display:block;width:100%;accent-color:var(--gold);height:10px;margin-top:6px}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
@@ -997,7 +998,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/4423060af4cb/tracking.js?v=4423060af4cb","form":"./src/features/621d792041ff/form.js?v=621d792041ff","files":"./src/features/b8ac0f5a98a9/files.js?v=b8ac0f5a98a9","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
+const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/4423060af4cb/tracking.js?v=4423060af4cb","form":"./src/features/1adfe2df3184/form.js?v=1adfe2df3184","files":"./src/features/b8ac0f5a98a9/files.js?v=b8ac0f5a98a9","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -1965,6 +1966,7 @@ const s=pinnedService,n=val('cn'),m=mob(val('cm'));
 if(!n||!/^[6-9]\d{9}$/.test(m))return toast(L(...ERR.DETAILS));
 if(s.docs.length>20)return toast(L(...ERR.form1));
 if(s.docs.some((d,i)=>!d.opt&&!pending[i]))return toast(L(...ERR.DOCS));
+if(earlyUpload)updateEarly();
 if(!$('#cok').checked)return toast(L(...ERR.CONSENT));
 sending=true;
 lockedDraft=current;
@@ -1977,7 +1979,10 @@ if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
 const job=updateEarly();
 const result=await views.form({submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
 call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
-sendApplication:p=>sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null),active:()=>draftId===current}});
+sendApplication:p=>{
+if(job)job.used=true;
+return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
+},active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
 remember(request||{id,key,mobile:m,name:n,svcName:{en:s.en,hi:s.hi}});
@@ -1997,6 +2002,7 @@ views.form({receipt:{id,key,openModal},L,esc});
 }catch(e){
 if(current!==draftId)return toast(L(...ERR.form3));
 if(fail(e)==='SCHEMA'){
+earlyUpload=null;
 try{
 const updated=e.catalogue||await call('getPublic');
 if(current!==draftId)return;
@@ -2016,7 +2022,10 @@ pinnedService=latest;pending=uploads;renderKeep();$('#cok').checked=false;toast(
 }finally{
 sending=false;
 lockedDraft=-1;
-if(current===draftId)earlyUpload=feeCheck=null;
+if(current===draftId){
+feeCheck=null;
+if(earlyUpload?.used)earlyUpload=null;
+}
 if(current===draftId&&ui.view==='service')renderKeep();
 }
 },

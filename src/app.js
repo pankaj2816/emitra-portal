@@ -1626,6 +1626,8 @@ const A = {
     if (!n || !/^[6-9]\d{9}$/.test(m)) return toast(L(...ERR.DETAILS));
     if (s.docs.length > 20) return toast(L('Maximum 20 documents.', 'अधिकतम 20 दस्तावेज़।'));
     if (s.docs.some((d, i) => !d.opt && !pending[i])) return toast(L(...ERR.DOCS));
+    // Autofill can change the mobile number without dispatching an input event.
+    if (earlyUpload) updateEarly();
     if (!$('#cok').checked) return toast(L(...ERR.CONSENT));
     // one send at a time: both Send buttons (card and bottom bar) are locked until it finishes
     sending = true;
@@ -1640,7 +1642,10 @@ const A = {
       const job=updateEarly();
       const result = await views.form({submit: {payload, submissionToken:p=>submissionToken(p,job?.submission),
         call: (fn,...a) => fn === 'getPublic' ? checkFee() : call(fn,...a), API, validCatalogue, serviceSchema,
-        sendApplication:p=>sendApplication(p,job && job.submission===p.submission ? job.promise.then(docs=>{if(current!==draftId) throw Error('INTERRUPTED'); return docs;}) : null), active: () => draftId === current}});
+        sendApplication:p=>{
+          if (job) job.used=true;
+          return sendApplication(p,job && job.submission===p.submission ? job.promise.then(docs=>{if(current!==draftId) throw Error('INTERRUPTED'); return docs;}) : null);
+        }, active: () => draftId === current}});
       if (!result || !result.id || !result.key) throw new Error('UNCERTAIN');
       const { id, key, request } = result;
       // Older scripts return just the receipt. Keep it even if tracking is unavailable.
@@ -1661,6 +1666,7 @@ const A = {
     } catch (e) {
       if (current !== draftId) return toast(L('Earlier submission unconfirmed. Check before resending.', 'पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
       if (fail(e) === 'SCHEMA') {
+        earlyUpload=null;
         try {
           const updated = e.catalogue || await call('getPublic');
           if (current !== draftId) return;
@@ -1681,7 +1687,10 @@ const A = {
     } finally {
       sending = false;
       lockedDraft = -1;
-      if (current===draftId) earlyUpload=feeCheck=null;
+      if (current===draftId) {
+        feeCheck=null;
+        if (earlyUpload?.used) earlyUpload=null;
+      }
       if (current === draftId && ui.view === 'service') renderKeep();
     }
   },

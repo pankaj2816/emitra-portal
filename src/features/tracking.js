@@ -29,10 +29,11 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     job.update=(serviceNow,selected)=>{
       const status=$('#earlyStatus');
 
-      if (!status || job.mobile!==mob(val('cm')) || job.service!==serviceNow ||
-          Object.keys(selected).length!==job.files.length || job.files.some(([i,d])=>selected[i]!==d) ||
-          Date.now()-job.start>1200000) {
+      const changed=job.mobile!==mob(val('cm')) || Object.keys(selected).length!==files.length ||
+        files.some(([i,d])=>selected[i]!==d);
+      if (!status || changed || job.service!==serviceNow || Date.now()-job.start>=1200000) {
         set(null);
+        if (changed && $('#cok')) $('#cok').checked=false;
         if (status) {
           status.textContent=L('Files will upload on Send.','भेजें दबाने पर फाइलें अपलोड होंगी।');
           $('[data-act=earlyUpload]').hidden=false;
@@ -46,6 +47,8 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     };
     const active=()=>get()===job && updateEarly()===job;
     updateEarly();
+    // The shared callback does not retain this draft's documents after navigation.
+    setTimeout(updateEarly,1200000);
     job.promise=checkFee().then(live=>{
       const current=validCatalogue(live) && live.services.find(x=>x.id===service.id);
       if (!active() || !current || serviceSchema(current)!==serviceSchema(service)) throw Error('SCHEMA');
