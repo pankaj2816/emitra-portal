@@ -43,6 +43,10 @@ const validFee = value => {
     Number(raw.replace(/,/g, '')) < 1e13;
 };
 const ERR = {
+  FORMAT: ['Choose the file type shown for this document.', 'इस दस्तावेज़ के लिए बताया गया फ़ाइल प्रकार चुनें।'],
+// @owner-begin
+  CATEGORY: ['Choose a unique category name or select an existing category.', 'अलग श्रेणी नाम लिखें या मौजूदा श्रेणी चुनें।'],
+// @owner-end
   FEE: ['Enter a non-negative amount with at most two decimal places.', 'शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
   SCHEMA: ['Requirements or fees changed. Review the service again before sending.', 'दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
   CLEANUP: ['Deletion incomplete. Open the request to retry cleanup.', 'हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
@@ -268,7 +272,7 @@ let O = null;    // owner: list + cfg
 let OR = null;   // owner's open request
 let draftId = 0;
 let pinnedService = null;
-const serviceSchema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt])]);
+const serviceSchema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
 const reading = new Map();
 let trackingEpoch = 0;
 function clearDraft() {
@@ -304,7 +308,7 @@ const chip = r => `<span class="chip ${esc(r.status)}">${esc(statusText(r))}</sp
 const STEPS = [['Sent to shop', 'दुकान को भेजा'], ['Received by shop', 'दुकान को मिला'], ['Form ready', 'फॉर्म तैयार'], ['Signed', 'साइन'], ['Paid', 'भुगतान'], ['Submitted', 'जमा'], ['Done', 'पूरा']];
 const stepIdx = r => ({ new: 0, review: 1, correction: 1, preview: 2, signed: 3, paid: r.pay?.ok ? 4 : 3, submitted: 5, done: 6 })[r.status];
 const svcById = id => (P ? P.services : []).concat(O ? O.cfg.services : []).find(s => s.id === id);
-const isSig = d => /signature/i.test(d.en);
+const isSig = d => d.kind ? d.kind === 'signature' : /signature/i.test(d.en);
 // document labels are stored in English; show the Hindi name of that document when the page is in Hindi
 const trDoc = l => { if (!l || ui.lang !== 'hi') return l; const list = (typeof R !== 'undefined' && R && (R.svcDocs || (svcById(R.svc) || {}).docs)) || []; const x = list.find(y => y.en === l); return (x && x.hi) || l; };
 const CONSENT_SIGN = ['I have checked all details above. They are correct and I allow the shop to submit this form for me.', 'मैंने ऊपर की सारी जानकारी जाँच ली है। वह सही है और मैं दुकान को मेरा फॉर्म जमा करने की अनुमति देता/देती हूँ।'];
@@ -440,6 +444,7 @@ const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hid
 const CATS = [['all', 'All', 'सभी'], ['id', 'ID & Aadhaar', 'पहचान व आधार'], ['cert', 'Certificates', 'प्रमाण पत्र'], ['edu', 'Education & jobs', 'पढ़ाई व नौकरी'], ['bill', 'Bills', 'बिल'], ['other', 'Other', 'अन्य']];
 const SVC_IC = { aadhaar: 'id', pan: 'card', janaadhaar: 'users', college: 'cap', scholarship: 'cap', exam: 'cap', caste: 'cert', income: 'cert', domicile: 'cert', bill: 'bolt' };
 const SVC_CAT = { aadhaar: 'id', pan: 'id', janaadhaar: 'id', college: 'edu', scholarship: 'edu', exam: 'edu', caste: 'cert', income: 'cert', domicile: 'cert', bill: 'bill' };
+const categories = cfg => CATS.concat((cfg.categories || []).map(c=>[c.id,c.en,c.hi]));
 const catOf = s => s.cat || SVC_CAT[s.id] || 'other';
 const icOf = s => SVC_IC[s.id] || ({ id: 'id', cert: 'cert', edu: 'cap', bill: 'bolt' })[catOf(s)] || 'file';
 /* ---------- header and bottom bar ---------- */
@@ -543,13 +548,13 @@ function vHome() {
 }
 const chips = () => {
   if (ui.cat && ui.cat !== 'all' && !P.services.some(s=>catOf(s)===ui.cat)) ui.cat = 'all';
-  return CATS.filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${c}">${L(e, h)}</button>`).join('');
+  return categories(P).filter(([c]) => c === 'all' || P.services.some(s => catOf(s) === c)).map(([c, e, h]) => `<button class="${(ui.cat || 'all') === c ? 'on' : ''}" data-act="cat" data-arg="${esc(c)}">${esc(L(e, h))}</button>`).join('');
 };
 /* search: English, Hindi, common spellings and partial words */
 const ALIAS = { aadhaar: 'aadhar adhar adhaar aadharcard uid uidai biometric mobile link address update aadhar update आधार अधार', pan: 'pan pancard pan card income tax nsdl utiitsl पैन पेन', janaadhaar: 'jan aadhar janaadhar jan adhar bhamashah family card ration जन आधार जनआधार भामाशाह', caste: 'jati caste cast certificate obc sc st jaati जाति प्रमाण', income: 'aay income certificate aay praman आय प्रमाण', domicile: 'mool niwas mulniwas domicile residence niwas praman मूल निवास', scholarship: 'chhatravriti scholarship scholar छात्रवृत्ति स्कॉलरशिप', exam: 'exam pariksha bharti recruitment job form naukri rpsc rsmssb sso परीक्षा भर्ती नौकरी', college: 'college admission pravesh university form कॉलेज प्रवेश एडमिशन', bill: 'bijli bijali electricity light water jal bill payment बिजली पानी बिल' };
 const fold = t => String(t || '').toLowerCase().normalize('NFC').replace(/़/g, '').replace(/[ँं]/g, 'n')
   .replace(/[^a-z0-9ऀ-ॿ]+/g, ' ').replace(/([a-z])\1+/g, '$1').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v').replace(/ph/g, 'f').replace(/sh/g, 's').replace(/(\S)h/g, '$1').trim();
-const hayOf = s => ({ title: ' ' + fold(s.en + ' ' + s.hi), name: ' ' + fold(s.en + ' ' + s.hi + ' ' + (ALIAS[s.id] || '')), all: fold([s.en, s.hi, ALIAS[s.id] || '', ...(CATS.find(c => c[0] === catOf(s)) || []).slice(1), ...s.docs.map(d => d.en + ' ' + d.hi)].join(' ')) });
+const hayOf = s => ({ title: ' ' + fold(s.en + ' ' + s.hi), name: ' ' + fold(s.en + ' ' + s.hi + ' ' + (ALIAS[s.id] || '')), all: fold([s.en, s.hi, ALIAS[s.id] || '', ...(categories(P).find(c => c[0] === catOf(s)) || []).slice(1), ...s.docs.map(d => d.en + ' ' + d.hi)].join(' ')) });
 function findSvcs(q) {
   const words = fold(q).split(' ').filter(Boolean);
   if (!words.length) return P.services;
@@ -826,20 +831,123 @@ function vOReq() {
   </div></section>`;
 }
 
+let serviceDraft, movingDoc;
+const categoryButton = () => `<button class="sm" data-act="newCategory">+ ${L('Add category','श्रेणी जोड़ें')}</button>`;
+const categoryOptions = id => categories(O.cfg).slice(1).map(([c,e,h]) =>
+  `<option value="${esc(c)}" ${id === c ? 'selected' : ''}>${esc(L(e,h))}</option>`).join('');
+function editorRows() {
+  const docs = serviceDraft.docs;
+  const kinds = [['any','Photo or PDF','फोटो या PDF'],['image','Photo only','केवल फोटो'],['pdf','PDF only','केवल PDF'],['signature','Sign on screen or upload photo','स्क्रीन पर साइन या फोटो']];
+  const move = L('Drag to reorder','क्रम बदलने के लिए खींचें');
+  return docs.map((d,i) => `<div class="builder-row" data-index="${i}">
+    <div class="row sp"><div class="row"><span class="grip" draggable="true" title="${move}" aria-hidden="true">⠿</span><b>${L('Document','दस्तावेज़')} ${i+1}</b></div>
+    <div class="row"><button class="sm" data-act="docUp" data-arg="${i}" aria-label="${L('Move up','ऊपर करें')} ${i+1}" ${i===0?'disabled':''}>↑</button>
+    <button class="sm" data-act="docDown" data-arg="${i}" aria-label="${L('Move down','नीचे करें')} ${i+1}" ${i===docs.length-1?'disabled':''}>↓</button>
+    <button class="sm bad" data-act="removeDoc" data-arg="${i}">${L('Remove','हटाएँ')}</button></div></div>
+    <div class="two tight"><div><label for="den${i}">${L('Document name in English','दस्तावेज़ का अंग्रेज़ी नाम')}</label><input id="den${i}" maxlength="120" value="${esc(d.en)}"></div>
+    <div><label for="dhi${i}">${L('Hindi name (optional)','हिंदी नाम (वैकल्पिक)')}</label><input id="dhi${i}" maxlength="120" value="${esc(d.hi||'')}"></div></div>
+    <div class="two tight"><div><label for="dtype${i}">${L('Upload type','अपलोड का प्रकार')}</label><select id="dtype${i}">
+    ${!d.kind ? `<option value="">${L('Automatic (original rules)','स्वचालित (पुराने नियम)')}</option>` : ''}
+    ${kinds.map(([k,e,h])=>`<option value="${k}" ${d.kind===k?'selected':''}>${L(e,h)}</option>`).join('')}</select></div>
+    <label class="chk"><input id="dreq${i}" type="checkbox" ${d.opt?'':'checked'}><span>${L('Required','ज़रूरी')}</span></label></div></div>`).join('') ||
+    `<p class="muted">${L('No documents requested.','कोई दस्तावेज़ नहीं माँगा गया है।')}</p>`;
+}
+function captureService() {
+  if (!$('#serviceEditor') || !serviceDraft) return;
+  Object.assign(serviceDraft,{en:$('#sen').value,hi:$('#shi').value,cat:val('scat'),fee:$('#sfee').value,active:$('#sact').checked,
+    fields:$('#sfields').value.split('\n'),docs:serviceDraft.docs.map((d,i)=>({
+      en:$('#den'+i).value,hi:$('#dhi'+i).value,opt:!$('#dreq'+i).checked,kind:val('dtype'+i)
+    }))});
+}
+function updateRows(focus) {
+  $('#docBuilder').innerHTML=editorRows();
+  $('#addDoc').disabled=serviceDraft.docs.length>=20;
+  $('#den'+focus)?.focus();
+}
+function reorderDoc(i,j) {
+  if (!$('#docBuilder') || i===j || j<0 || j>=serviceDraft.docs.length) return;
+  captureService();
+  const docs=serviceDraft.docs;
+  docs.splice(j,0,docs.splice(i,1)[0]);
+  updateRows(j);
+}
+// Touchscreens do not consistently generate native HTML drag events.
+document.addEventListener('pointerdown',e=>{
+  const grip=e.target.closest('.grip');
+  if (!grip || e.pointerType==='mouse' || !e.isPrimary) return;
+  e.preventDefault();
+  const from=Number(grip.closest('.builder-row').dataset.index);
+  grip.setPointerCapture(e.pointerId);
+  const target=event=>document.elementFromPoint(event.clientX,event.clientY)?.closest('.builder-row');
+  grip.onpointermove=event=>{
+    $('.drop-here')?.classList.remove('drop-here');
+    target(event)?.classList.add('drop-here');
+  };
+  grip.onpointerup=event=>{
+    const row=target(event);
+    $('.drop-here')?.classList.remove('drop-here');
+    if (row) reorderDoc(from,Number(row.dataset.index));
+  };
+  grip.onlostpointercapture=()=>{
+    $('.drop-here')?.classList.remove('drop-here');
+    grip.onpointerup=grip.onpointermove=grip.onlostpointercapture=null;
+  };
+});
+document.addEventListener('dragstart',e=>{
+  if (!e.target.matches('.grip')) return;
+  movingDoc=Number(e.target.closest('.builder-row').dataset.index);
+  e.dataTransfer.setData('text/plain',String(movingDoc));
+  e.dataTransfer.effectAllowed='move';
+});
+document.addEventListener('dragover',e=>{
+  if (movingDoc===undefined) return;
+  const row=e.target.closest('.builder-row');
+  if (row) { e.preventDefault(); row.classList.add('drop-here'); }
+});
+document.addEventListener('dragleave',e=>e.target.closest('.builder-row')?.classList.remove('drop-here'));
+document.addEventListener('dragend',()=>{movingDoc=undefined; $('.drop-here')?.classList.remove('drop-here');});
+document.addEventListener('drop',e=>{
+  const row=e.target.closest('.builder-row');
+  if (!row || movingDoc===undefined) return;
+  e.preventDefault();
+  row.classList.remove('drop-here');
+  reorderDoc(movingDoc,Number(row.dataset.index));
+  movingDoc=undefined;
+});
+function readService() {
+  captureService();
+  if (!validFee(val('sfee'))) { $('#sfee').focus(); toast(L(...ERR.FEE)); return; }
+  if (!val('sen')) { $('#sen').focus(); toast(L('Enter a name','नाम लिखें')); return; }
+  const docs = serviceDraft.docs.map(d=>({...d,en:d.en.trim(),hi:d.hi.trim()}));
+  const names = new Set();
+  for (const [i,d] of docs.entries()) {
+    if (!d.en || names.has(d.en.toLowerCase())) {
+      $('#den'+i).focus(); toast(L('Give each document a unique English name.','हर दस्तावेज़ का अलग अंग्रेज़ी नाम लिखें।')); return;
+    }
+    names.add(d.en.toLowerCase());
+  }
+  const fields=serviceDraft.fields.map(v=>v.trim()).filter(Boolean);
+  if (fields.length>30 || fields.some(v=>v.length>80)) {toast(L('Use up to 30 fields of 80 characters each.','अधिकतम 30 फ़ील्ड लिखें, हर एक 80 अक्षर तक।'));return;}
+  return {...serviceDraft,en:val('sen'),hi:val('shi'),fee:Number(val('sfee').replace(/,/g,'')),docs,fields};
+}
 function vServices() {
-  return `<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services', 'सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.', 'ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service', 'सेवा जोड़ें')}</button></div><div class="card">
+  return `<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services', 'सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.', 'ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><div class="row">${categoryButton()}<button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service', 'सेवा जोड़ें')}</button></div></div><div class="card">
   <table class="stack"><thead><tr><th>${L('Service', 'सेवा')}</th><th>${L('Fee', 'शुल्क')}</th><th>${L('Documents', 'दस्तावेज़')}</th><th>${L('Shown', 'दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s => `<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active ? L('Yes', 'हाँ') : L('Hidden', 'छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
 }
 function vOSvc() {
-  const s = O.cfg.services.find(x => x.id === ui.svc) || { id: '', en: '', hi: '', fee: '', active: true, docs: [], fields: [] };
-  return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" style="margin-top:14px"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>
-  <div class="two"><div><label for="sen">${L('Name in English', 'अंग्रेज़ी में नाम')}</label><input id="sen" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi', 'हिंदी में नाम')}</label><input id="shi" value="${esc(s.hi)}"></div></div>
+  const s = serviceDraft;
+  if (!s) return vServices();
+  return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" id="serviceEditor" data-id="${esc(s.id)}" style="margin-top:14px"><div class="row sp"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>${s.id ? `<button class="sm" data-act="duplicateSvc">${L('Duplicate service','सेवा की कॉपी बनाएँ')}</button>` : ''}</div>
+  <div class="two"><div><label for="sen">${L('Name in English', 'अंग्रेज़ी में नाम')}</label><input id="sen" maxlength="120" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi', 'हिंदी में नाम')}</label><input id="shi" maxlength="120" value="${esc(s.hi)}"></div></div>
   <div class="two"><div><label for="sfee">${L('Service fee (₹)', 'सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="decimal" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active ? 'checked' : ''}><span>${L('Show to customers', 'ग्राहकों को दिखाएँ')}</span></label></div></div>
-  <label for="scat">${L('Category', 'श्रेणी')}</label><select id="scat">${CATS.filter(c => c[0] !== 'all').map(([c, e, h]) => `<option value="${c}" ${catOf(s) === c ? 'selected' : ''}>${L(e, h)}</option>`).join('')}</select>
-  <label for="sdocs">${L('Documents needed, one per line', 'ज़रूरी दस्तावेज़, हर लाइन में एक')}</label><textarea id="sdocs" rows="6">${esc(s.docs.map(d => (d.opt ? '?' : '') + d.en + (d.hi ? ' | ' + d.hi : '')).join('\n'))}</textarea>
-  <p class="muted small">${L('Format: English | Hindi. Start a line with ? if the document is optional. A document with "Signature" in its name gets a Sign on screen button.', 'तरीका: English | हिंदी। वैकल्पिक दस्तावेज़ की लाइन ? से शुरू करें। जिस दस्तावेज़ के नाम में "Signature" हो, उसमें स्क्रीन पर साइन का बटन आएगा।')}</p>
+  <div class="row sp"><label for="scat">${L('Category', 'श्रेणी')}</label>${categoryButton()}</div>
+  <select id="scat">${categoryOptions(s.cat)}</select>
+  <h3 style="margin-top:24px">${L('Documents needed','ज़रूरी दस्तावेज़')}</h3>
+  <p class="small muted">${L('Add up to 20 documents. Drag the handle or use the arrows to reorder. Uncheck Required for optional uploads.','20 तक दस्तावेज़ जोड़ें। क्रम बदलने के लिए खींचें या तीर दबाएँ। वैकल्पिक दस्तावेज़ के लिए ज़रूरी से टिक हटाएँ।')}</p>
+  <div id="docBuilder">${editorRows()}</div>
+  <button id="addDoc" data-act="addDoc" ${s.docs.length>=20?'disabled':''}>+ ${L('Add document','दस्तावेज़ जोड़ें')}</button>
   <label for="sfields">${L('Form details to show customer for checking, one per line', 'ग्राहक को जाँच के लिए दिखने वाली जानकारी, हर लाइन में एक')}</label><textarea id="sfields" rows="6">${esc(s.fields.join('\n'))}</textarea>
-  <p></p><div class="row"><button class="pri" data-act="saveSvc" data-arg="${esc(s.id)}">${L('Save', 'सेव करें')}</button>${s.id ? `<button class="bad" data-act="delSvc" data-arg="${esc(s.id)}">${L('Delete', 'हटाएँ')}</button>` : ''}</div></div></div></section>`;
+  <p></p><div class="row"><button data-act="previewSvc">${L('Customer preview','ग्राहक प्रीव्यू')}</button><button class="pri" data-act="saveSvc"  data-arg="${esc(s.id)}">${L('Save', 'सेव करें')}</button>${s.id ? `<button class="bad" data-act="delSvc" data-arg="${esc(s.id)}">${L('Delete', 'हटाएँ')}</button>` : ''}</div></div></div></section>`;
 }
 function vUpdates() {
   const eu = ui.editUp ? O.cfg.updates.find(u => String(u.id) === String(ui.editUp)) : null;
@@ -909,6 +1017,10 @@ function selectDoc(i, file) {
 }
 let payProof = null;   // payment screenshot chosen by the customer, not sent yet
 function render(restoreDraft = true) {
+// @owner-begin
+  if (ui.view !== 'osvc' || ui.role !== 'owner' || !ui.pin || !O) serviceDraft = null;
+  else if ($('#serviceEditor')?.dataset.id === serviceDraft?.id) captureService();
+// @owner-end
   if (ui.view !== 'service' && pinnedService) clearDraft();
   bindAttachments();
   top();
@@ -1038,6 +1150,7 @@ function validCatalogue(c) {
   const h = c?.shop?.hours;
   return str(c?.shop?.name) && ['phone','sub','addr','review','upi'].every(k => c.shop[k] == null || str(c.shop[k])) &&
     (!h || (str(h.open) && str(h.close) && list(h.days, d => Number.isInteger(d) && d >= 0 && d <= 6))) &&
+    (!c.categories || list(c.categories, x=>named(x) && str(x.id))) &&
     list(c.services, s => named(s) && str(s.id) && Number.isFinite(s.fee) &&
       list(s.docs, named) && list(s.fields, str)) &&
     list(c.updates, u => named(u) && (u.date == null || str(u.date))) &&
@@ -1442,7 +1555,7 @@ const A = {
           // Remap only unique, unchanged labels and require fresh consent.
           const uploads = {};
           latest.docs.forEach((d, i) => {
-            const j = s.docs.findIndex(old => old.en === d.en && old.hi === d.hi);
+            const j = s.docs.findIndex(old => old.en === d.en && old.hi === d.hi && old.kind === d.kind);
             if (pending[j] && [s, latest].every(x => x.docs.filter(a => a.en === d.en).length === 1)) uploads[i] = pending[j];
           });
           if (ui.view === 'service' && pinnedService === s) {
@@ -1663,14 +1776,75 @@ const A = {
     if (confirmed && confirmed.checked && confirmed.value === OR.cleanupFile) params.confirmGone = OR.cleanupFile;
     await writeRequest('delete', params, b);
   },
-  editSvc: a => go('osvc', { svc: a }),
-  saveSvc: async a => {
-    if (!validFee(val('sfee'))) return toast(L(...ERR.FEE));
-    const en = val('sen'); if (!en) return toast(L('Enter a name', 'नाम लिखें'));
-    const docs = val('sdocs').split('\n').map(x => x.trim()).filter(Boolean).map(l => { const opt = l[0] === '?'; const [e, h] = l.replace(/^\?/, '').split('|'); return { en: e.trim(), hi: (h || '').trim(), opt }; });
-    if (docs.length > 20 || new Set(docs.map(d => d.en)).size !== docs.length || docs.some(d => !d.en || d.en.length > 120))
-      return toast(L('Use up to 20 unique document names, each 1–120 characters.', 'अधिकतम 20 अलग दस्तावेज़ नाम लिखें, प्रत्येक 1–120 अक्षर।'));
-    try { O.cfg.services = await call('ownerSaveService', ui.pin, { id: a, en, hi: val('shi'), cat: val('scat'), fee: val('sfee'), active: $('#sact').checked, docs, fields: val('sfields').split('\n').map(x => x.trim()).filter(Boolean) }); refreshPub(); go('services'); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); }
+  editSvc: a => {
+    const s=O.cfg.services.find(x=>x.id===a);
+    serviceDraft=s ? {...s,cat:catOf(s),docs:s.docs.map(d=>({...d})),fields:s.fields.slice()} :
+      {id:'',en:'',hi:'',fee:'',cat:'other',active:true,docs:[],fields:[]};
+    go('osvc',{svc:a});
+  },
+  duplicateSvc: () => {
+    captureService();
+    serviceDraft={...serviceDraft,id:'',active:false,en:('Copy of '+serviceDraft.en).slice(0,120),
+      hi:serviceDraft.hi ? ('प्रतिलिपि – '+serviceDraft.hi).slice(0,120) : ''};
+    go('osvc',{svc:''});
+    $('#sen').select();
+    toast(L('New copy. Rename it and choose when to show it.','नई कॉपी। नाम बदलें और तय करें कब दिखाना है।'));
+  },
+  newCategory: () => openModal(L('New category','नई श्रेणी'),`<label for="catEn">${L('Name in English','अंग्रेज़ी में नाम')}</label><input id="catEn" maxlength="60">
+    <label for="catHi">${L('Hindi name (optional)','हिंदी नाम (वैकल्पिक)')}</label><input id="catHi" maxlength="60">
+    <p class="muted small">${L('Customers see this category when it has a visible service.','इस श्रेणी में कोई सेवा दिखने पर ही ग्राहक श्रेणी देखेंगे।')}</p>
+    <button class="pri" data-act="createCategory">${L('Create category','श्रेणी बनाएँ')}</button>`),
+  createCategory: async (a,b) => {
+    if (!val('catEn')) { $('#catEn').focus();return toast(L('Enter a name','नाम लिखें')); }
+    b.disabled=true;
+    const token=ui.pin;
+    try {
+      const list=await call('ownerAddCategory',token,{en:val('catEn'),hi:val('catHi')});
+      if (ui.pin!==token || !O) return;
+      O.cfg.categories=list;
+      if (!b.isConnected) return;
+      A.closeModal();
+      if ($('#scat')) { $('#scat').innerHTML=categoryOptions(list[list.length-1].id); captureService(); }
+      else if (ui.view==='services') render();
+      toast(L('Category created','श्रेणी बन गई'));
+    } catch(e){ownerErr(e);} finally {b.disabled=false;}
+  },
+  addDoc: () => {
+    captureService();
+    if (serviceDraft.docs.length>=20) return;
+    serviceDraft.docs.push({en:'',hi:'',kind:'any',opt:false});
+    updateRows(serviceDraft.docs.length-1);
+  },
+  removeDoc: a => {captureService(); serviceDraft.docs.splice(Number(a),1); updateRows(Number(a));},
+  docUp: a => reorderDoc(+a,+a-1),
+  docDown: a => reorderDoc(+a,+a+1),
+  previewSvc: async (a,b) => {
+    const s=readService(); if (!s) return;
+    const draft=serviceDraft;
+    b.disabled=true;
+    try {
+      const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
+        isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,CONSENT_UP});
+      if (!b.isConnected || serviceDraft!==draft) return;
+      openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
+      for (const node of document.querySelectorAll('#servicePreview [data-act],#servicePreview input,#servicePreview textarea')) {
+        node.removeAttribute('data-act'); node.disabled=true;
+      }
+      $('#modal .box').scrollTop=0;
+    } catch(e){ownerErr(e);} finally {b.disabled=false;}
+  },
+  saveSvc: async (a,b) => {
+    const s=readService(); if (!s) return;
+    const token=ui.pin, draft=serviceDraft;
+    b.disabled=true;
+    try {
+      const services=await call('ownerSaveService',token,s);
+      if (!O || ui.pin!==token) return;
+      O.cfg.services=services;refreshPub();
+      if (ui.view==='osvc' && draft===serviceDraft) go('services');
+      else if (ui.view==='services') render();
+      toast(L('Saved', 'सेव हो गया'));
+    } catch(e){ownerErr(e);} finally {b.disabled=false;}
   },
   delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); refreshPub(); go('services'); } catch (e) { ownerErr(e); } },
   addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
@@ -1790,6 +1964,10 @@ document.addEventListener('change', async e => {
   if (t.dataset.doc !== undefined) {
     if (view !== ui.view || scope !== corrections || selection !== pending) return;
     if (view === 'track' && (!label || label !== correctionLabel(t.dataset.doc))) return;
+    const kind = (view === 'track' ? R.svcDocs || svcById(R.svc)?.docs : pinnedService?.docs)?.[slot]?.kind;
+    if (kind && kind !== 'any' && (kind === 'pdf') !== (d.type === 'application/pdf')) {
+      t.value = ''; return toast(L(...ERR.FORMAT));
+    }
     selectDoc(t.dataset.doc, d); renderKeep(); return;
   }
   if (t.id === 'payf') { if (scope !== corrections || proof !== proofRead || !attachmentScope) return; payProof = d; updatePayment('.payproof'); return; }

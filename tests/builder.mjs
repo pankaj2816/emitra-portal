@@ -1,0 +1,118 @@
+// Exercise the built site in a separate browser context. All writes use the local demo database.
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright-core');
+const live=process.argv.includes('--live');
+const origin=live?'https://sugamseva.com':'https://portal.test';
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try {
+  const page=await browser.newPage({hasTouch:true,viewport:{width:390,height:844},serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
+  page.setDefaultTimeout(live?20000:6000);
+  let catalogue;
+  await page.route('**/*',route=>{
+    const request=route.request(),url=new URL(request.url());
+    if (request.method()==='POST' && catalogue && request.postDataJSON().fn==='getPublic')
+      return route.fulfill({json:{v:catalogue},headers:{'access-control-allow-origin':'*'}});
+    if (request.method()!=='GET'||url.origin!==origin) return route.abort();
+    if (live) return route.continue();
+    if (/^\/(demo.html|index.html|src\/features\/[a-f0-9]+\/\w+.js)$/.test(url.pathname))
+      return route.fulfill({body:readFileSync('.'+url.pathname),contentType:url.pathname.endsWith('.js')?'application/javascript':'text/html; charset=utf-8'});
+    return route.abort();
+  });
+  const act=a=>page.locator(`[data-act="${a}"]:visible`).first().click();
+  const lang=()=>page.locator('header [data-act=lang]').first().evaluate(el=>el.click());
+  await page.goto(origin+'/demo.html');
+  await page.click('[data-act=role][data-arg=owner]');
+  await page.fill('#pin','123456');
+  await act('login');
+  await page.locator('[data-act=ov][data-arg=services]:visible').first().click();
+  await page.click('button[data-act=editSvc]');
+  await page.fill('#sen','Builder test');
+  await page.fill('#shi','परीक्षण');
+  await page.fill('#sfee','1,250');
+  await act('newCategory');
+  await page.fill('#catEn','Travel & Permits');
+  await page.fill('#catHi','यात्रा');
+  await act('createCategory');
+  await page.waitForSelector('#modal.on',{state:'hidden'});
+  const category=await page.inputValue('#scat');
+  assert.match(category,/^cat-/);
+  for (const [i,en,kind] of [[0,'Photo','image'],[1,'Certificate','pdf'],[2,'Autograph','signature'],[3,'Notes','any']]) {
+    await act('addDoc');
+    await page.fill('#den'+i,en);
+    await page.selectOption('#dtype'+i,kind);
+  }
+  await page.fill('#dhi1','प्रमाण पत्र');
+  await page.uncheck('#dreq1');
+  await page.click('[data-act=removeDoc][data-arg="3"]');
+  await page.click('[data-act=docUp][data-arg="1"]');
+  await lang();
+  assert.equal(await page.inputValue('#den0'),'Certificate');
+  assert.equal(await page.isChecked('#dreq0'),false);
+  assert.equal(await page.inputValue('#scat'),category);
+  assert.equal(await page.inputValue('#sfee'),'1,250');
+  await act('previewSvc');
+  await page.waitForSelector('#servicePreview');
+  assert.match(await page.innerText('#servicePreview'),/प्रमाण पत्र/);
+  assert.equal(await page.locator('#servicePreview [data-act]').count(),0);
+  await act('closeModal');
+  await lang();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const cdp=await page.context().newCDPSession(page);
+  const touchDrag=async()=>{
+    const grip=page.locator('.grip').first();
+    await grip.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-135));
+    const start=await grip.boundingBox(),end=await page.locator('.grip').nth(1).boundingBox();
+    for(const [type,pt] of [['touchStart',start],['touchMove',end],['touchEnd',null]])
+      await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pt?[{x:pt.x+10,y:pt.y+10}]:[]});
+  };
+  await touchDrag();
+  await page.waitForFunction(()=>document.querySelector('#den0').value==='Photo');
+  await page.click('[data-act=docDown][data-arg="0"]');
+  await page.setViewportSize({width:1366,height:960});
+  await page.locator('#docBuilder').evaluate(el=>el.scrollIntoView({block:'center'}));
+  await page.locator('.grip').first().dragTo(page.locator('.builder-row').nth(1));
+  assert.equal(await page.inputValue('#den0'),'Photo');
+  assert.equal(await page.inputValue('#dtype1'),'pdf');
+  assert.equal(await page.isChecked('#dreq1'),false);
+  await act('addDoc');
+  await page.fill('#den3','Photo');
+  await act('saveSvc');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'den3');
+  await page.click('[data-act=removeDoc][data-arg="3"]');
+  await page.fill('#sfields','Name\nAddress');
+  await act('saveSvc');
+  await page.locator('tr[data-act=editSvc]').filter({hasText:'Builder test'}).click();
+  await act('duplicateSvc');
+  assert.equal(await page.isChecked('#sact'),false);
+  assert.equal(await page.inputValue('#sfields'),'Name\nAddress');
+  assert.equal(await page.inputValue('#dtype2'),'signature');
+  await page.fill('#sen','Hidden copy');
+  await act('saveSvc');
+  await page.locator('tr[data-act=editSvc]').filter({hasText:'Hidden copy'}).waitFor();
+  catalogue=await page.evaluate(()=>window.MOCK.getPublic());
+  assert.equal(catalogue.services.some(s=>s.en==='Hidden copy'),false);
+  const s=catalogue.services.find(x=>x.en==='Builder test');
+  assert.equal(s.fee,1250);
+  assert.equal(s.cat,category);
+  assert.deepEqual(s.docs.map(x=>x.kind),['image','pdf','signature']);
+  console.log('PASS mobile builder, custom category, language, preview, reorder, duplicate and hidden copy');
+  await page.goto(origin+'/index.html');
+  await page.click(`#chips [data-arg="${category}"]`);
+  assert.equal(await page.locator('#sgrid .svc').count(),1);
+  await page.click('#sgrid .svc');
+  await page.waitForSelector('#cn');
+  assert.deepEqual(await page.locator('input[data-doc="1"]').evaluateAll(els=>els.map(x=>x.accept)),['application/pdf']);
+  assert.equal(await page.locator('input[data-doc="0"][accept*="pdf"]').count(),0);
+  assert.equal(await page.locator('[data-act=drawDoc][data-arg="2"]').count(),1);
+  await page.setInputFiles('input[data-doc="0"]:not([capture])',{name:'wrong.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n')});
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('file type'));
+  assert.equal(await page.locator('[data-act=viewDoc]').count(),0);
+  await page.setInputFiles('input[data-doc="1"]',{name:'right.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n')});
+  await page.waitForSelector('[data-act=viewDoc][data-arg="1"]');
+  assert.deepEqual(errors,[]);
+  console.log('PASS customer category filtering, upload controls, wrong type rejection and valid PDF');
+} finally {await browser.close();}

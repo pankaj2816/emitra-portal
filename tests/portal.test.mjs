@@ -1934,3 +1934,56 @@ test('independent browser sample and slow and failed groups retain separate sums
   const t=await startTiming(ctx);t.finish(0,true,30);t.finish(2500,false);
   assert.deepEqual(JSON.parse(saved).groups,[2,3500,1,3000,1,500]);
 });
+
+test('owner categories persist, reject duplicates and appear publicly only with visible services',()=>{
+  const {api}=setup(), token=api.ownerLogin('123456');
+  assert.throws(()=>api.ownerAddCategory('invalid',{en:'Custom'}));
+  for(const en of ['','All','certificates','x'.repeat(61)]) assert.throws(()=>api.ownerAddCategory(token,{en}),/CATEGORY/);
+  const cat=api.ownerAddCategory(token,{en:'Local permits',hi:'स्थानीय'})[0];
+  assert.equal(api.ownerBoot(token).cfg.categories[0].id,cat.id);
+  assert.throws(()=>api.ownerAddCategory(token,{en:'LOCAL  permits'}),/CATEGORY/);
+  assert.throws(()=>api.ownerAddCategory(token,{en:'Another',hi:'स्थानीय'}),/CATEGORY/);
+  const service={en:'New',fee:0,cat:cat.id,docs:[],fields:[],active:false};
+  assert.throws(()=>api.ownerSaveService(token,{...service,cat:'missing'}),/CATEGORY/);
+  const first=api.ownerSaveService(token,service).at(-1);
+  assert.equal(api.getPublic().categories,undefined);
+  const copy=api.ownerSaveService(token,{...service,active:true}).at(-1);
+  assert.notEqual(first.id,copy.id);
+  assert.equal(api.getPublic().categories[0].id,cat.id);
+  api.ownerDelService(token,copy.id);
+  assert.equal(api.getPublic().categories,undefined);
+  assert.equal(api.ownerCfg(token).categories.length,1);
+});
+
+test('file rules apply to required and optional uploads and remain pinned on corrections',()=>{
+  const {api,files}=setup(),token=api.ownerLogin('123456');
+  const docs=[{en:'Form',kind:'pdf'},{en:'Headshot',kind:'image'},{en:'Autograph',kind:'signature',opt:true}];
+  const service={en:'Builder',active:true,fee:25,docs};
+  assert.throws(()=>api.ownerSaveService(token,{...service,docs:[{en:'X',kind:'bad'}]}),/FORMAT/);
+  const saved=api.ownerSaveService(token,service).at(-1);
+  const pdf=label=>({label,name:'file.pdf',data:'data:application/pdf;base64,JVBERi0='});
+  const p={...payload(),svc:saved.id,docs:[pdf('Form'),file('Headshot')]};
+  for(const invalid of [[file('Form'),file('Headshot')],[pdf('Form'),pdf('Headshot')],[...p.docs,pdf('Autograph')]])
+    assert.throws(()=>api.createRequest({...p,docs:invalid}),/FORMAT/);
+  for(const docs of [[pdf('Form')],[...p.docs,file('Unknown')],[...p.docs,pdf('Form')]])
+    assert.throws(()=>api.createRequest({...p,docs}),/DOCS/);
+  assert.equal(files().length,0);
+  const {id,key}=api.createRequest(p);
+  api.ownerSaveService(token,{...saved,docs:[{en:'Form',kind:'image'}]});
+  api.ownerAct(token,id,'fix',{rev:api.ownerGet(token,id).rev,msg:'please replace'});
+  const r=api.getRequest(id,p.mobile,key);
+  assert.equal(r.svcDocs[0].kind,'pdf');
+  assert.throws(()=>api.custResend(id,p.mobile,key,[file('Form')],r.rev),/FORMAT/);
+  api.custResend(id,p.mobile,key,[pdf('Form')],r.rev);
+});
+
+test('type-only changes invalidate old forms while unmodified legacy services keep their original schema',()=>{
+  const {api}=setup(), token=api.ownerLogin('123456'), p=payload();
+  const s=api.getPublic().services.find(x=>x.id===p.svc);
+  const schema=vm.runInNewContext(app.match(/const serviceSchema = .*;/)[0]+'\nserviceSchema');
+  p.schema=schema(s);
+  assert.equal(p.schema,JSON.stringify([s.en,s.fee,s.docs.map(d=>[d.en,d.hi||'',!!d.opt])]));
+  const changed=api.ownerSaveService(token,{...s,docs:s.docs.map(d=>({...d,kind:'any'}))}).find(x=>x.id===s.id);
+  assert.throws(()=>api.createRequest(p),/SCHEMA/);
+  assert.ok(api.createRequest({...p,schema:schema(changed)}).id);
+});

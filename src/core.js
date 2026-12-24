@@ -76,6 +76,13 @@ function makeCore(db) {
     if (d.data.length > 7e6) E('BIG');   // about 5 MB per file (photos are made smaller in the browser first)
     return d;
   });
+  function checkFormats(files, requirements) {
+    for (const f of files) {
+      const d = requirements.find(x => x.en === T(f.label,120));
+      if (!d || !d.kind || d.kind === 'any') continue;
+      if ((d.kind === 'pdf') !== f.data.startsWith('data:application/pdf;')) E('FORMAT');
+    }
+  }
   const saveFiles = (rid, list) => {
     const saved = [];
     try {
@@ -140,7 +147,7 @@ function makeCore(db) {
   const amount = r => r.pay && r.pay.ok && !unknownAmount(r) ? (r.pay.amount == null ? r.fee : r.pay.amount) : 0;
   const payments = r => r.pay && r.pay.ok && !unknownAmount(r) ? r.pay.entries || [{ at: r.pay.at, amount: amount(r) }] : [];
   const settled = r => !!(r.pay && r.pay.ok && !unknownAmount(r) && amount(r) === r.fee);
-  const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt])]);
+  const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
   const svcDocs = r => { if (r.requirements) return r.requirements; const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
@@ -343,7 +350,10 @@ function makeCore(db) {
     });
   };
   const api = {
-    getPublic() { const c = cfg(); return { shop: pubShop(), services: c.services.filter(s => s.active), updates: c.updates.slice(0, 5), dates: pubDates() }; },
+    getPublic() {
+      const c = cfg(), services = c.services.filter(s => s.active);
+      const categories = (c.categories || []).filter(cat => services.some(s => s.cat === cat.id));
+      return { shop: pubShop(), services, ...(categories.length ? {categories} : {}), updates: c.updates.slice(0, 5), dates: pubDates() }; },
 
     // ---- visit booking: customer side ----
     visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.activeSlots ? db.activeSlots() : db.visitAll(), db.now()); },
@@ -478,6 +488,8 @@ function makeCore(db) {
       if (p.schema !== undefined && p.schema !== schema(s)) E('SCHEMA');
       // check everything before saving any file
       const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
+      if (list.length !== have.size || list.some(f=>!s.docs.some(d=>d.en === T(f.label,120)))) E('DOCS');
+      checkFormats(list, s.docs);
       if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
       if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
@@ -524,6 +536,7 @@ function makeCore(db) {
       if (!docs || documentList(docs).some(d => !d || !allowed.has(d.label)) ||
           new Set(docs.map(d => d.label)).size !== docs.length) E('DOCS');
       if (checkFiles(docs).reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
+      checkFormats(docs, svcDocs(r0));
       const saved = saveFiles(r0.id, docs);
       if (!saved.length) E('DOCS');
       const replaced = [];
@@ -697,7 +710,7 @@ function makeCore(db) {
       owner(pin);
       return listSum();
     },
-    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, categories: c.categories || [], updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -836,13 +849,38 @@ function makeCore(db) {
         au(a + ' ' + r.id); return forOwner(r);
       } catch (e) { if (file) discardUncommitted(id, [file]); throw e; }
     },
+    ownerAddCategory(pin, data) {
+      owner(pin);
+      const en = T(data?.en,60), hi = T(data?.hi,60);
+      if (!en || en !== data.en || hi !== (data.hi || '')) E('CATEGORY');
+      const out = tx(() => {
+        const c = db.cfg(), list = c.categories || (c.categories = []);
+        const names = ['All','ID & Aadhaar','Certificates','Education & jobs','Bills','Other','सभी','पहचान व आधार','प्रमाण पत्र','पढ़ाई व नौकरी','बिल','अन्य'];
+        for (const cat of list) names.push(cat.en,cat.hi || '');
+        const key = v => v.toLowerCase().replace(/\s+/g,' ');
+        if (names.some(n => key(n) === key(en) || (hi && key(n) === key(hi)))) E('CATEGORY');
+        list.push({id:uniqueId('cat-',id=>list.some(x=>x.id===id)), en, hi});
+        setCfg(c);
+        return list;
+      });
+      au('Added category: ' + en);
+      return out;
+    },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
-      const o = { id: T(s.id, 40) || ('s' + db.now().toString(36)), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: feeValue(s.fee), active: !!s.active, cat: ['id', 'cert', 'edu', 'bill', 'other'].includes(s.cat) ? s.cat : 'other',
-        docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt })).filter(d => d.en),
+      const o = { id: T(s.id, 40), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: feeValue(s.fee), active: !!s.active, cat: T(s.cat,40) || 'other',
+        docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt,
+          ...(d.kind ? {kind: ['any','image','pdf','signature'].includes(d.kind) ? d.kind : E('FORMAT')} : {}) })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
-      const out = tx(() => { const c = db.cfg(); const i = c.services.findIndex(x => x.id === o.id); if (i >= 0) c.services[i] = o; else c.services.push(o); setCfg(c); return c.services; });
+      const out = tx(() => {
+        const c = db.cfg();
+        if (!['id','cert','edu','bill','other'].includes(o.cat) && !(c.categories || []).some(x => x.id === o.cat)) E('CATEGORY');
+        if (!o.id) o.id = uniqueId('s',id => c.services.some(x=>x.id===id));
+        const i = c.services.findIndex(x => x.id === o.id);
+        if (i >= 0) c.services[i] = o; else c.services.push(o);
+        setCfg(c); return c.services;
+      });
       au('Saved service: ' + o.en); return out;
     },
     ownerDelService(pin, sid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },

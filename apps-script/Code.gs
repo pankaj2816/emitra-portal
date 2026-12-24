@@ -97,7 +97,7 @@ function doGet() {
 const API_FNS_ = ['reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
-  'ownerAct', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
+  'ownerAct', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
 let API_CTX_ = false;   // true while answering a call from the shop's website
@@ -827,6 +827,7 @@ function ownerCfg(t) { return run_('ownerCfg', [t]); }
 function ownerGet(t, id) { return run_('ownerGet', [t, id]); }
 function ownerFile(t, id, f) { return run_('ownerFile', [t, id, f]); }
 function ownerAct(t, id, a, p) { return run_('ownerAct', [t, id, a, p]); }
+function ownerAddCategory(t, data) { return run_('ownerAddCategory', [t, data]); }
 function ownerSaveService(t, s) { return run_('ownerSaveService', [t, s]); }
 function ownerDelService(t, s) { return run_('ownerDelService', [t, s]); }
 function ownerAddUpdate(t, u) { return run_('ownerAddUpdate', [t, u]); }

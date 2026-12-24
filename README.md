@@ -2,6 +2,18 @@
 
 Online service request portal for an eMitra Kendra: customers pick a service, upload documents, sign the approval, pay by UPI, track their request and chat privately with the owner (with email alerts, quick replies and a closed-hours message), book a time to visit the shop, see upcoming form last dates, add the site to their phone home screen and leave a Google review; the owner manages requests, chats, visits, services, fees, updates and last dates from a dashboard that opens only for the shop's Google account plus a PIN (stored hashed, never in the code). Hindi + English.
 
+## Building a service
+
+In the owner dashboard, open **Services** and choose **Add service**. Open an existing service and choose **Duplicate service** to start from a copy. Copies start hidden and get a separate ID on save.
+
+Use **Add category** on the list or in the editor. Give it a unique English name and optionally a Hindi name. The category saves immediately and can be reused. Customers see it once a visible service uses it.
+
+Choose **Add document** for each required or optional upload, up to 20. Enter a unique English name, optionally add Hindi, and uncheck **Required** for optional uploads. Choose photo, PDF, either, or on-screen signing with a photo alternative. Older rows keep the automatic signature rule until you pick an explicit type. Drag the handle or use the arrow buttons to change order.
+
+Use **Customer preview** before saving. Switch the dashboard language to review the other translation. The preview uses the customer form with uploads and sending disabled. Check **Show to customers** and save to publish. Changes apply to new applications. Corrections to existing applications use the requirements saved with each request.
+
+Run `node tests/builder.mjs` with Chrome and playwright-core installed. The `--live` option loads the published demo and customer page and intercepts test submissions locally. It does not edit the live catalogue.
+
 ## Files
 
 | Path | What it is |

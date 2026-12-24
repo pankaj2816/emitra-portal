@@ -343,6 +343,22 @@ header nav.links button{border-radius:var(--r1)}
 .okbig{display:grid;place-items:center;margin:var(--s3) auto}.okbig .ic{width:56px;height:56px;color:var(--ok);stroke-width:2.4}
 ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2)}
 /* owner settings */
+.builder-row{border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:14px;margin-bottom:12px}
+.builder-row.drop-here{outline:3px solid var(--rani)}
+.builder-row .grip{cursor:grab;touch-action:none;user-select:none;font-size:26px;line-height:1;padding:4px}
+.builder-row .chk{align-self:end;min-height:44px}
+.builder-row .row{gap:6px}
+#serviceEditor .row{flex-wrap:wrap}
+#serviceEditor .row.sp{margin:12px 0}
+#serviceEditor select{max-width:100%}
+#servicePreview{pointer-events:none}
+#servicePreview .actionbar,#servicePreview .ghostw{display:none}
+#servicePreview .band{padding:12px 0}
+#servicePreview .wrap{padding:0 8px}
+#servicePreview .card{padding:10px}
+#servicePreview .docrow,#servicePreview .dbtns{flex-wrap:wrap}
+#modal .box:has(#servicePreview){width:min(640px,100%)}
+
 .set .sethead{display:flex;gap:var(--s3);align-items:flex-start;margin-bottom:var(--s2)}
 .set .sethead>.ic{width:40px;height:40px;padding:9px;border-radius:var(--r2);background:var(--soft);color:var(--rani2);flex:none}
 .set .sethead h3{margin:0 0 2px}.set .sethead p{margin:0}
