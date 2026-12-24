@@ -10,6 +10,8 @@ Use **Add category** on the list or in the editor. Give it a unique English name
 
 Choose **Add document** for each required or optional upload, up to 20. Enter a unique English name, optionally add Hindi, and uncheck **Required** for optional uploads. Choose photo, PDF, either, or on-screen signing with a photo alternative. Older rows keep the automatic signature rule until you pick an explicit type. Drag the handle or use the arrow buttons to change order.
 
+**Icon · Auto** suggests a picture from the English or Hindi document name. Tap it to choose a fixed icon such as Aadhaar or PAN, or select **Auto** to restore suggestions. Check the customer preview and save the service. Icons do not affect accepted files or existing applications.
+
 Use **Customer preview** before saving. Switch the dashboard language to review the other translation. The preview uses the customer form with uploads and sending disabled. Check **Show to customers** and save to publish. Changes apply to new applications. Corrections to existing applications use the requirements saved with each request.
 
 Run `node tests/builder.mjs` with Chrome and playwright-core installed. The `--live` option loads the published demo and customer page and intercepts test submissions locally. It does not edit the live catalogue.

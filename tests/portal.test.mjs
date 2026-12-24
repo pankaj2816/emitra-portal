@@ -2146,3 +2146,28 @@ test('rescheduled receipts survive booking replay and cleanup racing an owner ch
   api.purgeOld();
   assert.equal(db.visitGet(saved.id).time,visit.time);
 });
+
+test('document icons work in both languages and explicit choices override the name',()=>{
+  const icon=vm.runInNewContext(read('src/document-icons.js')+'\ndocumentIcon');
+  for(const [en,key] of [['Aadhar card','aadhaar'],['Adhar','aadhaar'],['आधार कार्ड','aadhaar'],['जन आधार','family'],['Jan Aadhaar','family'],['PAN Card','pan'],['पैन कार्ड','pan'],['Bank passbook','bank'],['Proof of address (bill or bank passbook)','home'],['Passport size photo','photo'],['10th marksheet','school'],['Other','file']]){
+    assert.ok(icon({en}).includes('data-icon="'+key+'"'),en);
+  }
+  assert.match(icon({en:'PAN',icon:'id'}),/data-icon="id"/);
+  assert.match(icon({en:'Autograph',kind:'signature'}),/data-icon="sign"/);
+  assert.doesNotMatch(read('index.html'),/documentIcons|icon-choice|doc-icon/);
+});
+
+test('icon edits persist, detect stale editor saves and do not invalidate a customer application',()=>{
+  const {api}=setup(),token=api.ownerLogin('123456'),p=payload();
+  const initial=api.ownerCfg(token).services.find(s=>s.id===p.svc);
+  const schema=vm.runInNewContext(app.match(/const serviceSchema = .*;/)[0]+'\nserviceSchema');
+  p.schema=schema(initial);
+  const change=icon=>api.ownerSaveService(token,{...initial,previous:initial,docs:initial.docs.map((d,i)=>i?d:{...d,icon})});
+  assert.throws(()=>change('unknown'),/DOCS/);
+  change('pan');
+  const updated=api.getPublic().services.find(s=>s.id===p.svc);
+  assert.equal(updated.docs[0].icon,'pan');
+  assert.equal(schema(updated),p.schema);
+  assert.throws(()=>change('photo'),/SVCCHANGED/);
+  assert.equal(api.createRequest(p).request.svcDocs[0].icon,'pan');
+});

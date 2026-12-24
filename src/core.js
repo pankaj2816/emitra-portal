@@ -150,7 +150,7 @@ function makeCore(db) {
   const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
   // Compare known fields in stable order even if an Apps Script bridge reorders object keys.
   const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,!!s.active,s.cat||'',
-    s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'']),s.fields]) : '';
+    s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'',d.icon||'']),s.fields]) : '';
   const defaults = {all:['All','सभी'],id:['ID & Aadhaar','पहचान व आधार'],cert:['Certificates','प्रमाण पत्र'],edu:['Education & jobs','पढ़ाई व नौकरी'],bill:['Bills','बिल'],other:['Other','अन्य']};
   const serviceCategory = s => s.cat || ({aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'})[s.id] || 'other';
   function checkCategory(list,en,hi,id) {
@@ -957,6 +957,7 @@ function makeCore(db) {
       owner(pin); s = s || {};
       const o = { id: T(s.id, 40), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: feeValue(s.fee), active: !!s.active, cat: T(s.cat,40) || 'other',
         docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt,
+          ...(d.icon ? {icon: ['family','aadhaar','pan','home','bank','photo','sign','school','certificate','bill','ration','id','file'].includes(d.icon) ? d.icon : E('DOCS')} : {}),
           ...(d.kind ? {kind: ['any','image','pdf','signature'].includes(d.kind) ? d.kind : E('FORMAT')} : {}) })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');

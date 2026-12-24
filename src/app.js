@@ -853,6 +853,11 @@ async function serviceError(e,token) {
 const categoryButton = () => `<button class="sm" data-act="newCategory">+ ${L('Add category','श्रेणी जोड़ें')}</button>`;
 const categoryOptions = id => categories(O.cfg).slice(1).map(([c,e,h]) =>
   `<option value="${esc(c)}" ${id === c ? 'selected' : ''}>${esc(L(e,h))}</option>`).join('');
+// @document-icons
+function iconChoice(d) {
+  const preset=documentIcons.find(x=>x[0]===d.icon);
+  return documentIcon(d)+`<span>${L('Icon','चिह्न')} · ${preset ? L(preset[1],preset[2]) : L('Auto','अपने आप')}</span>`;
+}
 function editorRows() {
   const docs = serviceDraft.docs;
   const kinds = [['any','Photo or PDF','फोटो या PDF'],['image','Photo only','केवल फोटो'],['pdf','PDF only','केवल PDF'],['signature','Sign on screen or upload photo','स्क्रीन पर साइन या फोटो']];
@@ -862,6 +867,7 @@ function editorRows() {
     <div class="row"><button class="sm" data-act="docUp" data-arg="${i}" aria-label="${L('Move up','ऊपर करें')} ${i+1}" ${i===0?'disabled':''}>↑</button>
     <button class="sm" data-act="docDown" data-arg="${i}" aria-label="${L('Move down','नीचे करें')} ${i+1}" ${i===docs.length-1?'disabled':''}>↓</button>
     <button class="sm bad" data-act="removeDoc" data-arg="${i}">${L('Remove','हटाएँ')}</button></div></div>
+    <button class="pick-icon" id="dicon${i}" data-act="chooseIcon" data-arg="${i}" data-value="${esc(d.icon||'')}">${iconChoice(d)}</button>
     <div class="two tight"><div><label for="den${i}">${L('Document name in English','दस्तावेज़ का अंग्रेज़ी नाम')}</label><input id="den${i}" maxlength="120" value="${esc(d.en)}"></div>
     <div><label for="dhi${i}">${L('Hindi name (optional)','हिंदी नाम (वैकल्पिक)')}</label><input id="dhi${i}" maxlength="120" value="${esc(d.hi||'')}"></div></div>
     <div class="two tight"><div><label for="dtype${i}">${L('Upload type','अपलोड का प्रकार')}</label><select id="dtype${i}">
@@ -870,11 +876,19 @@ function editorRows() {
     <label class="chk"><input id="dreq${i}" type="checkbox" ${d.opt?'':'checked'}><span>${L('Required','ज़रूरी')}</span></label></div></div>`).join('') ||
     `<p class="muted">${L('No documents requested.','कोई दस्तावेज़ नहीं माँगा गया है।')}</p>`;
 }
+function updateAutoIcon(e) {
+  const id=e.target.id.match(/^(?:den|dhi|dtype)(\d+)$/);
+  if (!id) return;
+  const i=id[1],button=$('#dicon'+i);
+  if (button && !button.dataset.value) button.innerHTML=iconChoice({en:val('den'+i),hi:val('dhi'+i),kind:val('dtype'+i)});
+}
+document.addEventListener('input',updateAutoIcon);
+document.addEventListener('change',updateAutoIcon);
 function captureService() {
   if (!$('#serviceEditor') || !serviceDraft) return;
   Object.assign(serviceDraft,{en:$('#sen').value,hi:$('#shi').value,cat:val('scat'),fee:$('#sfee').value,active:$('#sact').checked,
     fields:$('#sfields').value.split('\n'),docs:serviceDraft.docs.map((d,i)=>({
-      en:$('#den'+i).value,hi:$('#dhi'+i).value,opt:!$('#dreq'+i).checked,kind:val('dtype'+i)
+      en:$('#den'+i).value,hi:$('#dhi'+i).value,opt:!$('#dreq'+i).checked,kind:val('dtype'+i),icon:$('#dicon'+i).dataset.value
     }))});
 }
 function updateRows(focus) {
@@ -1926,6 +1940,22 @@ const A = {
       else if (ui.view==='services') render();
       toast(L('Category created','श्रेणी बन गई'));
     } catch(e){ownerErr(e);} finally {b.disabled=false;}
+  },
+  chooseIcon: a=>{
+    captureService();
+    const d=serviceDraft.docs[a];
+    const option=(key,title)=>`<button class="icon-choice" data-act="setIcon" data-arg="${a}|${key}" aria-pressed="${(d.icon||'')===key}">${documentIcon({...d,icon:key})}<span>${title}</span></button>`;
+    openModal(L('Choose a document icon','दस्तावेज़ का चिह्न चुनें'),`<p class="muted small">${L('Auto follows the document name. Icons do not change upload rules.','अपने आप चुनने पर नाम के अनुसार चिह्न बदलेगा। अपलोड के नियम नहीं बदलेंगे।')}</p><div class="icon-grid">${option('',L('Auto','अपने आप'))}${documentIcons.map(([key,en,hi])=>option(key,L(en,hi))).join('')}</div>`);
+    $('#modal .box').scrollTop=0;
+    $('.icon-choice[aria-pressed="true"]').focus({preventScroll:true});
+  },
+  setIcon: a=>{
+    const [i,key]=a.split('|'),button=$('#dicon'+i);
+    if (!button || !serviceDraft?.docs[i]) return A.closeModal();
+    button.dataset.value=key;
+    serviceDraft.docs[i].icon=key;
+    button.innerHTML=iconChoice(serviceDraft.docs[i]);
+    A.closeModal(); button.focus({preventScroll:true});
   },
   addDoc: () => {
     captureService();

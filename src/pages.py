@@ -38,11 +38,16 @@ def action_text(source, name):
 
 def views(read, source, embedded=False):
     modules = {}
+    # The picker lives in the owner bundle. Customer icons ship only on demand.
+    icons = read('src/document-icons.js')
+    source = source.replace('// @document-icons', icons)
     for name in ('booking', 'payment', 'chat', 'tracking', 'form', 'files', 'history', 'approval', 'faq', 'timing'):
         path = 'src/features/' + name + '.js'
         # Inline shared document controls into either entry point to avoid a second round trip.
         body = read('src/features/tracking.js' if name == 'form' else path)
         if name in ('form','tracking'):
+            if not embedded:
+                body = body.replace('// @document-icons', icons)
             drop = 'form' if name == 'tracking' else 'tracking'
             body = re.sub(r'  // @'+drop+r'-begin\n.*?  // @'+drop+r'-end\n', '', body, flags=re.S)
             assert ('function vService' in body) == (name == 'form')

@@ -45,6 +45,15 @@ try {
     await page.fill('#den'+i,en);
     await page.selectOption('#dtype'+i,kind);
   }
+  await page.fill('#den3','Adhar card');
+  assert.equal(await page.locator('#dicon3 svg').getAttribute('data-icon'),'aadhaar');
+  await page.fill('#den3','PAN card');
+  assert.equal(await page.locator('#dicon3 svg').getAttribute('data-icon'),'pan');
+  await page.click('#dicon1');
+  await page.waitForSelector('#modal.on .icon-choice');
+  assert.equal(await page.locator('.icon-choice').count(),14);
+  assert.ok(await page.locator('#modal .box').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.click('[data-act=setIcon][data-arg="1|pan"]');
   await page.fill('#dhi1','प्रमाण पत्र');
   await page.uncheck('#dreq1');
   await page.click('[data-act=removeDoc][data-arg="3"]');
@@ -57,6 +66,7 @@ try {
   await act('previewSvc');
   await page.waitForSelector('#servicePreview');
   assert.match(await page.innerText('#servicePreview'),/प्रमाण पत्र/);
+  assert.equal(await page.locator('#servicePreview .doc-icon').first().getAttribute('data-icon'),'pan');
   assert.equal(await page.locator('#servicePreview [data-act]').count(),0);
   await act('closeModal');
   await lang();
@@ -73,9 +83,10 @@ try {
   await page.waitForFunction(()=>document.querySelector('#den0').value==='Photo');
   await page.click('[data-act=docDown][data-arg="0"]');
   await page.setViewportSize({width:1366,height:960});
-  await page.locator('#docBuilder').evaluate(el=>el.scrollIntoView({block:'center'}));
+  await page.locator('.grip').first().evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().top-135));
   await page.locator('.grip').first().dragTo(page.locator('.builder-row').nth(1));
   assert.equal(await page.inputValue('#den0'),'Photo');
+  assert.equal(await page.locator('#dicon1').getAttribute('data-value'),'pan');
   assert.equal(await page.inputValue('#dtype1'),'pdf');
   assert.equal(await page.isChecked('#dreq1'),false);
   await act('addDoc');
@@ -86,7 +97,12 @@ try {
   await page.fill('#sfields','Name\nAddress');
   await act('saveSvc');
   await page.locator('tr[data-act=editSvc]').filter({hasText:'Builder test'}).click();
+  assert.equal(await page.locator('#dicon1').getAttribute('data-value'),'pan');
   await act('duplicateSvc');
+  assert.equal(await page.locator('#dicon1').getAttribute('data-value'),'pan');
+  await page.click('#dicon1');
+  await page.click('[data-act=setIcon][data-arg="1|"]');
+  assert.equal(await page.locator('#dicon1 svg').getAttribute('data-icon'),'certificate');
   assert.equal(await page.isChecked('#sact'),false);
   assert.equal(await page.inputValue('#sfields'),'Name\nAddress');
   assert.equal(await page.inputValue('#dtype2'),'signature');
@@ -160,6 +176,7 @@ try {
   assert.equal(await page.locator('#sgrid .svc').count(),1);
   await page.click('#sgrid .svc');
   await page.waitForSelector('#cn');
+  assert.deepEqual(await page.locator('.docrow .doc-icon').evaluateAll(els=>els.map(x=>x.dataset.icon)),['photo','pan','sign']);
   assert.deepEqual(await page.locator('input[data-doc="1"]').evaluateAll(els=>els.map(x=>x.accept)),['application/pdf']);
   assert.equal(await page.locator('input[data-doc="0"][accept*="pdf"]').count(),0);
   assert.equal(await page.locator('[data-act=drawDoc][data-arg="2"]').count(),1);
@@ -168,6 +185,8 @@ try {
   assert.equal(await page.locator('[data-act=viewDoc]').count(),0);
   await page.setInputFiles('input[data-doc="1"]',{name:'right.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n')});
   await page.waitForSelector('[data-act=viewDoc][data-arg="1"]');
+  assert.equal(await page.locator('.docrow.done .dstate [data-icon=pan] + .ic').count(),1);
+  console.log('PASS icon picker, automatic recognition, preview, duplication, reset and upload checkmark');
   await page.setInputFiles('input[data-doc="1"]',{name:'wrong.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});
   await page.waitForSelector('[data-act=viewDoc][data-arg="1"]',{state:'detached'});
   assert.match(await page.innerText('#toast'),/file type/);
