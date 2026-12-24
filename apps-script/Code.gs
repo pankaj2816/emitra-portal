@@ -178,13 +178,19 @@ function restoreParts_(p) {
   if (!total || total > 30e6) throw Error('BIG');
   const cache = CacheService.getUserCache(), used = [], slices = [];
   try {
-    for (let i = 0; i * PART_SIZE_ < total; i++) {
-      const size = Math.min(PART_SIZE_, total - i * PART_SIZE_);
-      const keys = partKeys_(p.submission, p.mobile, i, size);
-      const values = cache.getAll(keys);
-      const part = keys.map(key => values[key]).join('');
-      if (part.length !== size) throw Error('PARTS');
-      slices.push(part); used.push(...keys);
+    // Fetch two adjacent blocks together, keeping cache responses bounded.
+    for (let i = 0; i * PART_SIZE_ < total; i += 2) {
+      const batch = [];
+      for (let j = i; j < i + 2 && j * PART_SIZE_ < total; j++) {
+        const size = Math.min(PART_SIZE_, total - j * PART_SIZE_);
+        batch.push({size, keys:partKeys_(p.submission, p.mobile, j, size)});
+      }
+      const values = cache.getAll(batch.flatMap(b=>b.keys));
+      for (const {size,keys} of batch) {
+        const part = keys.map(key => values[key]).join('');
+        if (part.length !== size) throw Error('PARTS');
+        slices.push(part); used.push(...keys);
+      }
     }
     const data = slices.join('');
     let offset = 0;
@@ -273,7 +279,15 @@ function gdb_(catalogueRevision, stats) {
   const changed = new Set();
   let inTx = false;   // inside the write lock the config is always read from the sheet, never from the cache
   const rowOf = id => { const f = RQ().getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
-  const folder = name => { const it = ROOT().getFoldersByName(name); return it.hasNext() ? it.next() : ROOT().createFolder(name); };
+  // Keep the folder handle only for this invocation, never across requests.
+  const folders = new Map();
+  const folder = name => {
+    if (!folders.has(name)) {
+      const it = ROOT().getFoldersByName(name);
+      folders.set(name, it.hasNext() ? it.next() : ROOT().createFolder(name));
+    }
+    return folders.get(name);
+  };
   // Text that starts with = + - @ would be run as a formula by Sheets; a leading ' keeps it plain text.
   const safe = v => typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
   // Config is JSON split over cells A1, A2, ... (one cell holds at most 50,000 characters)
@@ -829,7 +843,7 @@ function ownerFile(t, id, f) { return run_('ownerFile', [t, id, f]); }
 function ownerAct(t, id, a, p) { return run_('ownerAct', [t, id, a, p]); }
 function ownerAddCategory(t, data) { return run_('ownerAddCategory', [t, data]); }
 function ownerSaveService(t, s) { return run_('ownerSaveService', [t, s]); }
-function ownerDelService(t, s) { return run_('ownerDelService', [t, s]); }
+function ownerDelService(t, id, previous) { return run_('ownerDelService', [t, id, previous]); }
 function ownerAddUpdate(t, u) { return run_('ownerAddUpdate', [t, u]); }
 function ownerSaveUpdate(t, u) { return run_('ownerSaveUpdate', [t, u]); }
 function ownerDelUpdate(t, u) { return run_('ownerDelUpdate', [t, u]); }

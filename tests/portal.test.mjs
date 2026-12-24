@@ -1987,3 +1987,64 @@ test('type-only changes invalidate old forms while unmodified legacy services ke
   assert.throws(()=>api.createRequest(p),/SCHEMA/);
   assert.ok(api.createRequest({...p,schema:schema(changed)}).id);
 });
+
+test('retries do not duplicate a service or overwrite later edits, deletes or category moves',()=>{
+  const {api}=setup(), token=api.ownerLogin('123456');
+  const list=api.ownerCfg(token).services;
+  const draft={id:'stest',previous:null,en:'Example',fee:200,active:true,cat:'other',docs:[{en:'Document',kind:'pdf'}],fields:[]};
+  const first=api.ownerSaveService(token,draft).at(-1);
+  assert.equal(api.ownerSaveService(token,draft).length,list.length+1);
+  const cat=api.ownerAddCategory(token,{en:'Example group'})[0];
+  const moved=api.ownerSaveService(token,{...first,previous:first,cat:cat.id}).at(-1);
+  assert.throws(()=>api.ownerSaveService(token,{...first,previous:first,fee:50}),/SVCCHANGED/);
+  assert.throws(()=>api.ownerDelService(token,first.id,first),/SVCCHANGED/);
+  assert.equal(api.getPublic().services.at(-1).cat,cat.id);
+  api.ownerDelService(token,moved.id,moved);
+  assert.throws(()=>api.ownerSaveService(token,{...moved,previous:moved,fee:75}),/SVCCHANGED/);
+});
+
+test('Drive folder lookup occurs once per application within an invocation',()=>{
+  const code=read('apps-script/Code.gs');
+  const lookups=[],created=[];
+  const root={getFoldersByName:name=>{lookups.push(name);return {hasNext:()=>false}},
+    createFolder:name=>({createFile:()=>{created.push(name);return {getId:()=>name}}})};
+  const db=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_()',{
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:()=>'test'})},
+    CacheService:{getScriptCache:()=>({})},DriveApp:{getFolderById:()=>root},
+    Utilities:{newBlob:()=>({}),base64Decode:()=>[]},pushDb_:()=>({})
+  });
+  for(const id of ['a','a','a','b']) db.saveFile(id,'document','image/png',file('x').data);
+  assert.deepEqual(lookups,['a','b']);
+  assert.deepEqual(created,['a','a','a','b']);
+});
+
+test('medium transfer avoids staging only on fast unmetered links and larger uploads stay staged',async()=>{
+  const source=read('src/features/files.js').replace('export default ','')+'\nfiles';
+  for(const [connection,size,parts] of [[{effectiveType:'4g'},2200000,0],[{effectiveType:'3g'},2200000,2],
+      [{effectiveType:'4g',saveData:true},2200000,2],[undefined,2200000,2],[{effectiveType:'4g'},3800000,3]]) {
+    const files=vm.runInNewContext(source,{navigator:{connection}});
+    const calls=[],el={removeAttribute(){}};
+    const payload={mobile:'9000000001',submission:'c'.repeat(32),docs:[{...file('Test'),data:'data:image/png;base64,'+'A'.repeat(size)}]};
+    const result=await files({API:true,payload,L:e=>e,$:()=>el,isOld:()=>false,call:async(fn,...args)=>{
+      calls.push(fn);
+      if(fn==='uploadPart') return args[3].length;
+      assert.equal(Boolean(args[0].staged),parts>0);
+      return {id:'ok'};
+    }});
+    assert.equal(result.id,'ok');
+    assert.equal(calls.filter(x=>x==='uploadPart').length,parts);
+    assert.equal(calls.filter(x=>x==='createRequest').length,1);
+  }
+});
+
+test('lost final acknowledgement checks only the receipt and never resends files automatically',async()=>{
+  const form=vm.runInNewContext(read('src/features/tracking.js').replace('export default ','')+'\ntracking',{});
+  for(const found of [true,false]) {
+    let uploads=0,checks=0;
+    const send=form({submit:{payload:payload(),submissionToken:async()=>({token:'b'.repeat(32)}),
+      call:async(fn,p)=>{checks++; assert.equal(fn,'createRequest');assert.ok(p.receiptOnly);assert.equal(p.docs.length,0);return found?{id:'saved',key:'123456'}:null},
+      active:()=>true,sendApplication:async()=>{uploads++;throw Error('UNCERTAIN')}}});
+    if(found)assert.equal((await send).id,'saved');else await assert.rejects(send,/UNCERTAIN/);
+    assert.equal(uploads,1);assert.equal(checks,1);
+  }
+});

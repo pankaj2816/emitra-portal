@@ -113,6 +113,9 @@ try {
   assert.equal(await page.locator('[data-act=viewDoc]').count(),0);
   await page.setInputFiles('input[data-doc="1"]',{name:'right.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\n')});
   await page.waitForSelector('[data-act=viewDoc][data-arg="1"]');
+  await page.setInputFiles('input[data-doc="1"]',{name:'wrong.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});
+  await page.waitForSelector('[data-act=viewDoc][data-arg="1"]',{state:'detached'});
+  assert.match(await page.innerText('#toast'),/file type/);
   assert.deepEqual(errors,[]);
   console.log('PASS customer category filtering, upload controls, wrong type rejection and valid PDF');
 } finally {await browser.close();}

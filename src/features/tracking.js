@@ -27,12 +27,15 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   }
   async function send({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active}) {
     const docs = payload.docs;
+    const size = docs.reduce((n,d)=>n+d.data.length,0);
+    if (size > 30000000) throw Error('BIG');
     const { token, retry } = await submissionToken(payload);
     payload.submission = token;
     // Resolve a lost acknowledgement before uploading the same documents again.
-    const prior = retry && await call('createRequest', { ...payload, docs: [], receiptOnly: true });
-    // Resolve uncertain submissions first. Recheck before spending mobile data on staged uploads.
-    if (!prior && API && docs.reduce((n, d) => n + d.data.length, 0) > 1800000) {
+    const lookup = () => call('createRequest', { ...payload, docs: [], receiptOnly: true });
+    const prior = retry && await lookup();
+    // Recheck before spending mobile data on medium and large uploads.
+    if (!prior && API && size > 1800000) {
       const live = await call('getPublic');
       if (!validCatalogue(live)) throw Error('NET');
       const current = live.services.find(x => x.id === payload.svc);
@@ -43,7 +46,16 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
       }
     }
     if (!prior && !active()) throw Error('INTERRUPTED');
-    return prior || sendApplication(payload);
+    if (prior) return prior;
+    try { return await sendApplication(payload); }
+    catch (e) {
+      // A dropped redirect can hide an already committed receipt. Never replay the upload here.
+      if (e.message==='UNCERTAIN' && globalThis.navigator?.onLine!==false) {
+        const recovered = await lookup().catch(()=>null);
+        if (recovered?.id && recovered.key) return recovered;
+      }
+      throw e;
+    }
   }
   // @form-end
   function pad(c) {

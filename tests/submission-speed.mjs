@@ -1,0 +1,65 @@
+// Measure the published customer UI without sending applications, files or messages.
+// Only public catalogue reads and empty receipt lookups reach Apps Script.
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+const {chromium}=createRequire(import.meta.url)('playwright-core');
+const site='https://sugamseva.com/';
+const api=readFileSync('build.py','utf8').match(/API='([^']+)'/)[1];
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try {
+  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  const calls=[],errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',async route=>{
+    const req=route.request();
+    if (req.method()==='GET') return route.continue();
+    const msg=req.postDataJSON();
+    if(req.url()!==api || req.method()!=='POST')return route.abort();
+    if(msg.fn==='getPublic'){calls.push(msg.fn);return route.continue();}
+    if(!['createRequest','uploadPart'].includes(msg.fn))return route.abort();
+    calls.push(msg.fn);
+    // Fixed-delay responses make differences in serial network waits observable.
+    await new Promise(r=>setTimeout(r,500));
+    const v=msg.fn==='uploadPart'?msg.a[3].length:{id:'TEST',key:'local'};
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v}});
+  });
+  for(const bytes of [25000,850000,1600000]){
+    await page.goto('about:blank');
+    await page.goto(site+'#svc=aadhaar');
+    await page.waitForSelector('#cn');
+    await page.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
+    for(const i of [0,1]){
+      await page.setInputFiles(`input[data-doc="${i}"]:not([capture])`,{name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.concat([Buffer.from('%PDF-1.4'),Buffer.alloc(bytes)])});
+      await page.locator('.dpdf').nth(i).waitFor();
+    }
+    await page.fill('#cn','Local demonstration');
+    await page.fill('#cm','9000000001');
+    await page.check('#cok');
+    calls.length=0;
+    const t=await page.evaluate(()=>{
+      const start=performance.now();
+      document.querySelector('[data-act=submitReq]').click();
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('No confirmation')),30000);
+        const o=new MutationObserver(()=>{
+          if(!document.querySelector('#modal.on .big'))return;
+          clearTimeout(timer);o.disconnect();resolve(Math.round(performance.now()-start));
+        });
+        o.observe(document.body,{subtree:true,childList:true});
+      });
+    });
+    assert.equal(calls.filter(k=>k==='createRequest').length,1);
+    console.log('Bytes per file',bytes,'UI ms',t,'calls',calls.join(','));
+  }
+  assert.deepEqual(errors,[]);
+  for(let i=0;i<3;i++){
+    const start=performance.now();
+    // No service ID and no files. The receiptOnly branch exits before any writes.
+    const res=await fetch(api,{method:'POST',body:JSON.stringify({fn:'createRequest',a:[{receiptOnly:true,svc:'',name:'Timing check',mobile:'9000000001',submission:randomBytes(16).toString('hex'),consent:true,docs:[]}]})});
+    const result=await res.json();
+    assert.equal(result.v,null);
+    console.log('Read-only receipt lookup ms',Math.round(performance.now()-start));
+  }
+} finally {await browser.close();}

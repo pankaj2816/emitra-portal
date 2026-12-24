@@ -14,6 +14,10 @@ Use **Customer preview** before saving. Switch the dashboard language to review 
 
 Run `node tests/builder.mjs` with Chrome and playwright-core installed. The `--live` option loads the published demo and customer page and intercepts test submissions locally. It does not edit the live catalogue.
 
+A new service keeps its ID if the owner retries a save in the same editor. The owner editor checks the previous saved values before changing or deleting a service. If another tab changed it, reopen the service to review those changes.
+
+Run `node tests/submission-speed.mjs` to measure the live customer interface. It intercepts all document uploads and final writes with a fixed 500 ms response delay. Only catalogue reads and receipt lookups without documents reach the Google backend. Results exclude real Drive writes and notifications.
+
 ## Files
 
 | Path | What it is |
@@ -69,7 +73,7 @@ For completed requests only, the daily job removes documents after 30 days. If a
 
 The booking form retains unresolved attempts in the current tab. A rejected replacement does not discard an earlier uncertain result. Saved visits load in one batch. Availability uses a short-lived cache of occupied times, and the server checks the actual rows again under lock before booking.
 
-For local diagnostics, inspect Chrome Performance user timings beginning with `portal:` for tracking, uploads, booking, owner loading and document reads. These durations stay in the browser and exclude customer details. A staged application checks the service fee and document list before sending parts, which adds a catalogue round trip when nothing has changed.
+For local diagnostics, inspect Chrome Performance user timings beginning with `portal:` for tracking, uploads, booking, owner loading and document reads. These durations stay in the browser and exclude customer details. Applications over 1.8 million encoded characters check the service fee and document list before uploading. The final write checks again under the lock.
 
 ### Homepage and slow-visit checks
 
@@ -89,7 +93,7 @@ Verify a test request and its receipt in staging, then check owner login, alerts
 
 The dashboard flags unfinished applications for manual review after 60 days without recorded activity, or 90 days for signed, paid and submitted applications. Keep and Archive only organize the review list. Restore brings an item back into review if it still qualifies. These controls do not change the service status or delete files. Only an explicit, confirmed deletion removes an unfinished request. Completed requests retain their existing 30-day cleanup.
 
-The public site sends large new applications in blocks of up to 1.8 million base64 characters. The progress meter advances when Apps Script acknowledges each block. Temporary transfer data expires from the user cache after 30 minutes and can be evicted earlier. If the server reports missing parts, the client can fall back to the original single POST with a size-aware deadline. A lost final response is retried by the customer with the same details in the same tab. This is not a persistent upload queue.
+On connections reported as 4G with data saving off, up to 3.6 million encoded characters go directly to the server. For slower or unclassified connections the threshold stays at 1.8 million. Larger applications use retryable blocks of up to 1.8 million base64 characters. Apps Script reads two blocks per cache call and reuses the Drive folder within each invocation. The progress meter advances when Apps Script acknowledges each block. Temporary transfer data expires from the user cache after 30 minutes and can be evicted earlier. If the server reports missing parts, the client can fall back to the original single POST with a size-aware deadline. If the final response is lost while online, the browser checks for the receipt once without uploading the documents again. If still unconfirmed, retry with the same details in the same tab. This is not a persistent upload queue.
 
 Phone alerts use a visible fallback when detail lookup fails or exceeds 3.5 seconds. Verify notification sound and repeated delivery on an installed, locked phone. Browser simulations cannot verify device sound or OS permission behavior.
 

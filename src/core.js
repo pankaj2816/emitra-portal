@@ -148,6 +148,9 @@ function makeCore(db) {
   const payments = r => r.pay && r.pay.ok && !unknownAmount(r) ? r.pay.entries || [{ at: r.pay.at, amount: amount(r) }] : [];
   const settled = r => !!(r.pay && r.pay.ok && !unknownAmount(r) && amount(r) === r.fee);
   const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
+  // Compare known fields in stable order even if an Apps Script bridge reorders object keys.
+  const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,!!s.active,s.cat||'',
+    s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'']),s.fields]) : '';
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
   const svcDocs = r => { if (r.requirements) return r.requirements; const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
@@ -878,12 +881,17 @@ function makeCore(db) {
         if (!['id','cert','edu','bill','other'].includes(o.cat) && !(c.categories || []).some(x => x.id === o.cat)) E('CATEGORY');
         if (!o.id) o.id = uniqueId('s',id => c.services.some(x=>x.id===id));
         const i = c.services.findIndex(x => x.id === o.id);
+        if (i >= 0 && serviceVersion(c.services[i]) === serviceVersion(o)) return c.services;
+        if (s.previous !== undefined && serviceVersion(c.services[i]) !== serviceVersion(s.previous)) E('SVCCHANGED');
         if (i >= 0) c.services[i] = o; else c.services.push(o);
         setCfg(c); return c.services;
       });
       au('Saved service: ' + o.en); return out;
     },
-    ownerDelService(pin, sid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
+    ownerDelService(pin, sid, previous) { owner(pin); const out = tx(() => {
+      const c = db.cfg(), service = c.services.find(s=>s.id===sid);
+      if (previous && service && serviceVersion(service)!==serviceVersion(previous)) E('SVCCHANGED');
+      c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
     ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
       const en = T(u.en, 300) || E('MSG');

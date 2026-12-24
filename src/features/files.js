@@ -19,14 +19,18 @@ export default function files({ file, payload, $, L, API, call, isOld }) {
     };
     const saving = () => show(L('Saving request…', 'आवेदन सहेज रहे हैं…'));
     const direct = () => {
-      show(L('Sending documents…', 'दस्तावेज़ भेज रहे हैं…'));
+      show(L('Sending documents and saving your request…', 'दस्तावेज़ भेजकर आवेदन सहेज रहे हैं…'));
       return call('createRequest', payload);
     };
     try {
       const size = payload.docs.reduce((sum, d) => sum + d.data.length, 0);
       if (size > 30000000) throw new Error('BIG');
       const step = 1800000;
-      if (!API || size <= step) return await direct();
+      // A medium upload fits in one request on fast links. Keep the smaller
+      // retryable blocks on slow, metered or unclassified connections.
+      const network = globalThis.navigator?.connection;
+      const fast = network?.effectiveType === '4g' && !network.saveData;
+      if (!API || size <= step || (fast && size <= step*2)) return await direct();
       const data = payload.docs.map(d => d.data.slice(d.data.indexOf(',') + 1)).join('');
       const docs = payload.docs.map(d => {
         const start = d.data.indexOf(',') + 1;

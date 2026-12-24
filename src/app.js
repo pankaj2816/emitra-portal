@@ -45,6 +45,7 @@ const validFee = value => {
 const ERR = {
   FORMAT: ['Choose the file type shown for this document.', 'इस दस्तावेज़ के लिए बताया गया फ़ाइल प्रकार चुनें।'],
 // @owner-begin
+  SVCCHANGED: ['This service changed. Your draft is still here. Reopen it from Services to see the latest version.', 'सेवा बदल गई है। आपका ड्राफ़्ट यहाँ है। नई जानकारी के लिए सेवाएँ से दोबारा खोलें।'],
   CATEGORY: ['Choose a unique category name or select an existing category.', 'अलग श्रेणी नाम लिखें या मौजूदा श्रेणी चुनें।'],
 // @owner-end
   FEE: ['Enter a non-negative amount with at most two decimal places.', 'शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
@@ -832,6 +833,18 @@ function vOReq() {
 }
 
 let serviceDraft, movingDoc;
+const savingServices = new WeakSet();
+async function serviceError(e,token) {
+  if (ui.pin!==token || !O) return;
+  if (e.message?.includes('SVCCHANGED')) {
+    try {
+      const cfg=await qcall('ownerCfg',token);
+      if (!O || token!==ui.pin) return;
+      O.cfg=cfg;
+    } catch(err) { return ownerErr(err); }
+  }
+  ownerErr(e);
+}
 const categoryButton = () => `<button class="sm" data-act="newCategory">+ ${L('Add category','श्रेणी जोड़ें')}</button>`;
 const categoryOptions = id => categories(O.cfg).slice(1).map(([c,e,h]) =>
   `<option value="${esc(c)}" ${id === c ? 'selected' : ''}>${esc(L(e,h))}</option>`).join('');
@@ -937,7 +950,7 @@ function vServices() {
 function vOSvc() {
   const s = serviceDraft;
   if (!s) return vServices();
-  return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" id="serviceEditor" data-id="${esc(s.id)}" style="margin-top:14px"><div class="row sp"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>${s.id ? `<button class="sm" data-act="duplicateSvc">${L('Duplicate service','सेवा की कॉपी बनाएँ')}</button>` : ''}</div>
+  return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" id="serviceEditor" ${savingServices.has(s)?'inert aria-busy="true"':''} data-id="${esc(s.id)}" style="margin-top:14px"><div class="row sp"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>${s.id ? `<button class="sm" data-act="duplicateSvc">${L('Duplicate service','सेवा की कॉपी बनाएँ')}</button>` : ''}</div>
   <div class="two"><div><label for="sen">${L('Name in English', 'अंग्रेज़ी में नाम')}</label><input id="sen" maxlength="120" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi', 'हिंदी में नाम')}</label><input id="shi" maxlength="120" value="${esc(s.hi)}"></div></div>
   <div class="two"><div><label for="sfee">${L('Service fee (₹)', 'सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="decimal" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active ? 'checked' : ''}><span>${L('Show to customers', 'ग्राहकों को दिखाएँ')}</span></label></div></div>
   <div class="row sp"><label for="scat">${L('Category', 'श्रेणी')}</label>${categoryButton()}</div>
@@ -1521,6 +1534,7 @@ const A = {
     sending = true;
     lockedDraft = current;
     lockDraft();
+    warmFeature('tracking');
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
       const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...CONSENT_UP), consentVersion: 'upload-1', schema: serviceSchema(s), docs, website: val('cweb') };
@@ -1780,11 +1794,12 @@ const A = {
     const s=O.cfg.services.find(x=>x.id===a);
     serviceDraft=s ? {...s,cat:catOf(s),docs:s.docs.map(d=>({...d})),fields:s.fields.slice()} :
       {id:'',en:'',hi:'',fee:'',cat:'other',active:true,docs:[],fields:[]};
+    serviceDraft.previous=s || null;
     go('osvc',{svc:a});
   },
   duplicateSvc: () => {
     captureService();
-    serviceDraft={...serviceDraft,id:'',active:false,en:('Copy of '+serviceDraft.en).slice(0,120),
+    serviceDraft={...serviceDraft,id:'',previous:null,active:false,en:('Copy of '+serviceDraft.en).slice(0,120),
       hi:serviceDraft.hi ? ('प्रतिलिपि – '+serviceDraft.hi).slice(0,120) : ''};
     go('osvc',{svc:''});
     $('#sen').select();
@@ -1836,7 +1851,12 @@ const A = {
   saveSvc: async (a,b) => {
     const s=readService(); if (!s) return;
     const token=ui.pin, draft=serviceDraft;
-    b.disabled=true;
+    if (savingServices.has(draft)) return;
+    // Keep the same new service ID on retries, including a lost acknowledgement.
+    if (!s.id) s.id = draft.newId ||= 's'+hexBytes(crypto.getRandomValues(new Uint8Array(12)));
+    delete s.newId;
+    savingServices.add(draft);
+    $('#serviceEditor').inert=true;
     try {
       const services=await call('ownerSaveService',token,s);
       if (!O || ui.pin!==token) return;
@@ -1844,9 +1864,30 @@ const A = {
       if (ui.view==='osvc' && draft===serviceDraft) go('services');
       else if (ui.view==='services') render();
       toast(L('Saved', 'सेव हो गया'));
-    } catch(e){ownerErr(e);} finally {b.disabled=false;}
+    } catch(e){await serviceError(e,token);} finally {
+      savingServices.delete(draft);
+      if (draft===serviceDraft && $('#serviceEditor')) {
+        $('#serviceEditor').inert=false;
+        $('#serviceEditor').removeAttribute('aria-busy');
+      }
+    }
   },
-  delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } try { O.cfg.services = await call('ownerDelService', ui.pin, a); refreshPub(); go('services'); } catch (e) { ownerErr(e); } },
+  delSvc: async (a, b) => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = L('Tap again to delete', 'हटाने के लिए फिर दबाएँ'); return; } const token=ui.pin, draft=serviceDraft;
+    if (!draft || savingServices.has(draft)) return;
+    savingServices.add(draft); $('#serviceEditor').inert=true;
+    try {
+      const services=await call('ownerDelService',token,a,draft.previous);
+      if (!O || token!==ui.pin) return;
+      O.cfg.services=services;refreshPub();
+      if (draft===serviceDraft) go('services'); else if (ui.view==='services') render();
+    } catch(e){await serviceError(e,token);} finally {
+      savingServices.delete(draft);
+      if (draft===serviceDraft && $('#serviceEditor')) {
+        $('#serviceEditor').inert=false; $('#serviceEditor').removeAttribute('aria-busy');
+        b.dataset.sure=''; b.textContent=L('Delete','हटाएँ');
+      }
+    }
+  },
   addUp: async () => { const en = val('uen'); if (!en) return; try { O.cfg.updates = await call('ownerSaveUpdate', ui.pin, { id: ui.editUp || '', date: ui.editUp ? '' : today(), en, hi: val('uhi') }); ui.editUp = null; refreshPub(); render(); toast(L('Saved', 'सेव हो गया')); } catch (e) { ownerErr(e); } },
   editUp: a => { ui.editUp = a; render(); window.scrollTo(0, 0); },
   cancelUp: () => { ui.editUp = null; render(); },
@@ -1966,7 +2007,8 @@ document.addEventListener('change', async e => {
     if (view === 'track' && (!label || label !== correctionLabel(t.dataset.doc))) return;
     const kind = (view === 'track' ? R.svcDocs || svcById(R.svc)?.docs : pinnedService?.docs)?.[slot]?.kind;
     if (kind && kind !== 'any' && (kind === 'pdf') !== (d.type === 'application/pdf')) {
-      t.value = ''; return toast(L(...ERR.FORMAT));
+      if (view === 'track') corrections.delete(label); else delete pending[slot];
+      t.value = ''; renderKeep(); return toast(L(...ERR.FORMAT));
     }
     selectDoc(t.dataset.doc, d); renderKeep(); return;
   }

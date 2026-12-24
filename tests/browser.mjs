@@ -49,7 +49,8 @@ try {
         submissions.push(a[0].submission);
         if (mode === 'delayed') await new Promise(resolve=>{release=resolve});
         if (mode === 'retry') assert.ok(a[0].receiptOnly);
-        if (mode === 'lost') { mode = 'retry'; return route.abort(); }
+        if (mode === 'lost') { mode = 'lost-check'; return route.abort(); }
+        if (mode === 'lost-check') { assert.ok(a[0].receiptOnly); mode='retry'; return route.abort(); }
         if (mode === 'legacy') delete result.v.request;
       }
       if (fn === 'visitBook' && mode === 'lost-booking') { mode = 'slots-down'; return route.abort(); }
@@ -63,7 +64,7 @@ try {
     await page.focus('#cn');
     for (const i of [0,1]) {
       await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
-        name: 'sample.pdf', mimeType: 'application/pdf', buffer: large ? Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(850000, 65)]) : Buffer.from('%PDF-1.4\n%%EOF')
+        name: 'sample.pdf', mimeType: 'application/pdf', buffer: large ? Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(1450000, 65)]) : Buffer.from('%PDF-1.4\n%%EOF')
       });
       await page.locator('.dpdf').nth(i).waitFor();
     }
@@ -80,9 +81,10 @@ try {
   await submit.click();
   await page.waitForSelector('#modal.on .big');
 
-  assert.equal(calls.filter(x => x === 'uploadPart').length, 3);
+  assert.equal(calls.filter(x => x === 'uploadPart').length, 4);
   assert.equal(parts.entries.size, 0);
-  assert.equal(submissions.length, 2);
+  assert.equal(submissions.length, 3);
+  assert.equal(submissions[1],submissions[2]);
   assert.match(submissions[0], /^[0-9a-f]{32}$/);
   assert.equal(submissions[0], submissions[1]);
   assert.equal(db.all().length, 1);
@@ -94,7 +96,7 @@ try {
   await fill();
   await page.waitForSelector('#modal.on .big');
   assert.equal(db.all().length, 2);
-  assert.notEqual(submissions[2], submissions[1]);
+  assert.notEqual(submissions[3], submissions[2]);
   assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[1].id);
   console.log('PASS intentional new submission and legacy receipt');
   await page.goto('about:blank');
