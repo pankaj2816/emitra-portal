@@ -97,7 +97,7 @@ function doGet() {
 const API_FNS_ = ['reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
-  'ownerAct', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
+  'ownerAct', 'ownerManage', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
 let API_CTX_ = false;   // true while answering a call from the shop's website
@@ -846,12 +846,13 @@ function ownerCfg(t) { return run_('ownerCfg', [t]); }
 function ownerGet(t, id) { return run_('ownerGet', [t, id]); }
 function ownerFile(t, id, f) { return run_('ownerFile', [t, id, f]); }
 function ownerAct(t, id, a, p) { return run_('ownerAct', [t, id, a, p]); }
+function ownerManage(t, p) { return run_('ownerManage', [t, p]); }
 function ownerAddCategory(t, data) { return run_('ownerAddCategory', [t, data]); }
 function ownerSaveService(t, s) { return run_('ownerSaveService', [t, s]); }
 function ownerDelService(t, id, previous) { return run_('ownerDelService', [t, id, previous]); }
 function ownerAddUpdate(t, u) { return run_('ownerAddUpdate', [t, u]); }
 function ownerSaveUpdate(t, u) { return run_('ownerSaveUpdate', [t, u]); }
-function ownerDelUpdate(t, u) { return run_('ownerDelUpdate', [t, u]); }
+function ownerDelUpdate(t, u, previous) { return run_('ownerDelUpdate', [t, u, previous]); }
 function ownerSaveShop(t, s) { return run_('ownerSaveShop', [t, s]); }
 function chatStart(p) { return run_('chatStart', [p]); }
 function chatGet(id, k, seen) { return run_('chatGet', [id, k, seen]); }
@@ -868,9 +869,9 @@ function visitHistory(keys) { return run_('visitHistory', [keys]); }
 function visitGet(id, k) { return run_('visitGet', [id, k]); }
 function visitCancel(id, k) { return run_('visitCancel', [id, k]); }
 function ownerVisits(t, peek) { return run_('ownerVisits', [t, peek]); }
-function ownerVisitAct(t, id, a) { return run_('ownerVisitAct', [t, id, a]); }
+function ownerVisitAct(t, id, a, previous, slot) { return run_('ownerVisitAct', [t, id, a, previous, slot]); }
 function ownerSaveDate(t, d) { return run_('ownerSaveDate', [t, d]); }
-function ownerDelDate(t, id) { return run_('ownerDelDate', [t, id]); }
+function ownerDelDate(t, id, previous) { return run_('ownerDelDate', [t, id, previous]); }
 function ownerChatDel(t, id) { return run_('ownerChatDel', [t, id]); }
 // Editor-only inventory for legacy cleanup review. Never deletes or opens document contents.
 // An upload in progress can appear here. Recheck candidates against records before taking action.

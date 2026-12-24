@@ -2066,3 +2066,83 @@ test('final upload block is validated and restored in order across file boundari
   assert.equal(p.lastBlock,undefined);
   assert.equal(entries.size,0);
 });
+
+test('renaming or removing a category protects hidden services and rejects a stale move',()=>{
+  const {api}=setup(),token=api.ownerLogin('123456');
+  const [cat]=api.ownerAddCategory(token,{en:'Travel'});
+  const action={action:'category',id:cat.id,previous:cat,en:'Visa',hi:'वीज़ा'};
+  assert.throws(()=>api.ownerManage('',action));
+  const renamed=api.ownerManage(token,action).categories[0];
+  assert.throws(()=>api.ownerManage(token,action),/CHANGED/);
+  assert.throws(()=>api.ownerManage(token,{...action,previous:renamed,en:'Other'}),/CATEGORY/);
+  const s={en:'Photo',active:false,docs:[],fee:10,cat:cat.id};
+  const hidden=api.ownerSaveService(token,s).at(-1);
+  const remove={...action,previous:renamed,remove:true,assigned:[hidden.id]};
+  const active=api.ownerSaveService(token,{...s,active:true,en:'Permit'}).at(-1);
+  assert.throws(()=>api.ownerManage(token,remove),/CHANGED/);
+  const result=api.ownerManage(token,{...remove,assigned:[hidden.id,active.id].sort()});
+  assert.equal(result.categories.length,0);
+  assert.ok(result.services.slice(-2).every(s=>s.cat==='other'));
+  assert.equal(result.services.at(-2).active,false);
+  assert.throws(()=>api.ownerManage(token,{action:'category',id:'other',remove:true}),/CATEGORY/);
+  api.ownerManage(token,{action:'category',id:'id',en:'Identity',hi:''});
+  assert.equal(api.getPublic().categories.find(c=>c.id==='id').en,'Identity');
+});
+
+test('website content supports optional translations, hidden FAQ, stale protection and restore',()=>{
+  const {api}=setup(),token=api.ownerLogin('123456');
+  const data={action:'content',title:'New',titleHi:'नया',intro:'Welcome',introHi:'',faq:[['Help?','','Here','']]};
+  assert.throws(()=>api.ownerManage(token,{...data,faq:[['','','','']]}),/MSG/);
+  const a=api.ownerManage(token,data).content;
+  assert.deepEqual(api.getPublic().content,a);
+  assert.throws(()=>api.ownerManage(token,data),/CHANGED/);
+  const b=api.ownerManage(token,{...data,previous:a,faq:[]}).content;
+  assert.equal(b.faq.length,0);
+  api.ownerManage(token,{...data,previous:b,title:'',titleHi:'',intro:'',faq:null});
+  assert.equal(api.getPublic().content,undefined);
+});
+
+test('owner reschedule checks availability and stale receipts, then allows only closed visit deletion',()=>{
+  const {api,db}=setup(), token=api.ownerLogin('123456');
+  const cfg=db.cfg();cfg.shop.visits.per=1;db.setCfg(cfg);
+  const day=api.visitSlots().days.find(d=>d.slots.length>=3);
+  const book=(i,mobile)=>api.visitBook({date:day.date,time:day.slots[i].t,name:'Visitor',mobile});
+  const a=book(0,'9000000001');book(1,'9000000002');
+  const move=i=>api.ownerVisitAct(token,a.id,'move',a.visit,{date:day.date,time:day.slots[i].t});
+  assert.throws(()=>move(1),/SLOTFULL/);
+  const v=move(2);
+  assert.equal(api.visitGet(a.id,a.key).time,day.slots[2].t);
+  assert.throws(()=>move(0),/CHANGED/);
+  assert.throws(()=>api.ownerVisitAct(token,a.id,'remove',v),/STATE/);
+  const done=api.ownerVisitAct(token,a.id,'done',v);
+  assert.throws(()=>api.ownerVisitAct(token,a.id,'remove',v),/CHANGED/);
+  api.ownerVisitAct(token,a.id,'remove',done);
+  assert.equal(db.visitAll().length,1);
+});
+
+test('stale notices and deadlines cannot be overwritten, deleted or recreated from old edits',()=>{
+  const {api}=setup(), t=api.ownerLogin('123456');
+  for (const kind of ['Date','Update']) {
+    const save=data=>api['ownerSave'+kind](t,data), remove=obj=>api['ownerDel'+kind](t,obj.id,obj);
+    const x=save({en:'Original',hi:'',date:'2028-05-01'}).find(x=>x.en==='Original');
+    const y=save({...x,previous:x,en:'New date'}).find(v=>v.id===x.id);
+    assert.throws(()=>save({...x,previous:x}),/CHANGED/);
+    assert.throws(()=>remove(x),/CHANGED/);
+    remove(y);
+    assert.throws(()=>save({...y,previous:y}),/CHANGED/);
+  }
+});
+
+test('rescheduled receipts survive booking replay and cleanup racing an owner change',()=>{
+  const {db,api}=setup(),token=api.ownerLogin('123456');
+  const day=api.visitSlots().days.find(d=>d.slots.length>=2);
+  const p={name:'Visitor',mobile:'9000000002',date:day.date,time:day.slots[0].t,attempt:'d'.repeat(32)};
+  const saved=api.visitBook(p);
+  const visit=api.ownerVisitAct(token,saved.id,'move',saved.visit,{date:day.date,time:day.slots[1].t});
+  assert.equal(api.visitBook(p).visit.time,visit.time);
+  assert.equal(api.visitReceipt(p.attempt).visit.time,visit.time);
+  const all=db.visitAll;
+  db.visitAll=()=>all().map(v=>({...v,date:'2000-01-01'}));
+  api.purgeOld();
+  assert.equal(db.visitGet(saved.id).time,visit.time);
+});

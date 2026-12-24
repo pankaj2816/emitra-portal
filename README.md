@@ -18,6 +18,15 @@ A new service keeps its ID if the owner retries a save in the same editor. The o
 
 Run `node tests/submission-speed.mjs` to measure the live customer interface. It intercepts all document uploads and final writes with a fixed 500 ms response delay. Only catalogue reads and receipt lookups without documents reach the Google backend. Results exclude real Drive writes and notifications.
 
+## Owner controls
+
+- **Services → Manage categories** opens the category list. Edit either language. Removing a category moves all assigned services to the fallback category, including hidden services. The fallback can be renamed. The All filter is fixed.
+- **Updates → Edit homepage and help** changes the homepage heading and introduction in English and Hindi, and manages up to 15 common questions. Blank homepage fields restore the original text for that language. Remove all questions to hide the FAQ or use Restore original questions and save. The initial static heading can appear before the live information loads.
+- **Updates** manages notices and last dates. If another tab changed a notice or deadline, reopen it before saving again.
+- **Visits → Reschedule** offers open times and checks capacity again on save. Confirm the move with the customer separately. Rescheduling sends no customer message. Earlier visits can be expanded. A booking must be closed before manual deletion. Deleting it also removes the customer's booking receipt.
+- **Settings** controls shop details, hours, the UPI account, visit availability, login and alerts. Service fees are set in Services. Chat quick replies are managed in Chats.
+- **Requests** supports the existing correction, review, approval, archive and manual removal workflow. Customer signatures, payment evidence and activity records are not freely editable. Unfinished applications are never automatically deleted.
+
 ## Files
 
 | Path | What it is |

@@ -444,6 +444,7 @@ Number(raw.replace(/,/g,''))<1e13;
 };
 const ERR={
 FORMAT:['Choose the file type shown for this document.','इस दस्तावेज़ के लिए बताया गया फ़ाइल प्रकार चुनें।'],
+CHANGED:['The saved details changed. Reopen and review them.','जानकारी बदल गई है। दोबारा खोलकर जाँचें।'],
 SVCCHANGED:['This service changed. Your draft is still here. Reopen it from Services to see the latest version.','सेवा बदल गई है। आपका ड्राफ़्ट यहाँ है। नई जानकारी के लिए सेवाएँ से दोबारा खोलें।'],
 CATEGORY:['Choose a unique category name or select an existing category.','अलग श्रेणी नाम लिखें या मौजूदा श्रेणी चुनें।'],
 FEE:['Enter a non-negative amount with at most two decimal places.','शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
@@ -811,7 +812,11 @@ const ic=(n,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="tr
 const CATS=[['all','All','सभी'],['id','ID & Aadhaar','पहचान व आधार'],['cert','Certificates','प्रमाण पत्र'],['edu','Education & jobs','पढ़ाई व नौकरी'],['bill','Bills','बिल'],['other','Other','अन्य']];
 const SVC_IC={aadhaar:'id',pan:'card',janaadhaar:'users',college:'cap',scholarship:'cap',exam:'cap',caste:'cert',income:'cert',domicile:'cert',bill:'bolt'};
 const SVC_CAT={aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'};
-const categories=cfg=>CATS.concat((cfg.categories||[]).map(c=>[c.id,c.en,c.hi]));
+const categories=cfg=>{
+const list=new Map(CATS.map(row=>[row[0],row]));
+for(const c of cfg.categories||[])if(c.removed)list.delete(c.id);else list.set(c.id,[c.id,c.en,c.hi]);
+return[...list.values()];
+};
 const catOf=s=>s.cat||SVC_CAT[s.id]||'other';
 const icOf=s=>SVC_IC[s.id]||({id:'id',cert:'cert',edu:'cap',bill:'bolt'})[catOf(s)]||'file';
 const footerLogo=$('#footlogo');
@@ -968,11 +973,11 @@ function vHelp(){
 const ph=(P.shop.phone||'').replace(/\D/g,'').slice(-10);
 return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>${L('Help','मदद')}</h1><p class="muted">${L('Call, WhatsApp or read the common questions.','कॉल करें, WhatsApp करें या आम सवाल पढ़ें।')}</p></div>
   <div class="card"><h3>${esc(P.shop.name)}</h3><p class="muted">${esc([P.shop.sub,P.shop.addr].filter(Boolean).join(' · '))}</p>${P.shop.addr?`<p><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(P.shop.name+', '+P.shop.addr)}" target="_blank" rel="noopener">${ic('pin')}${L('Get directions','रास्ता देखें')}</a></p>`:''}${ph?`<p class="big" style="font-size:28px">${esc(P.shop.phone)}</p><div class="row"><a class="btn pri big" href="https://wa.me/91${esc(ph)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp</a><a class="btn big" href="tel:+91${esc(ph)}">${ic('phone')}${L('Call','कॉल करें')}</a></div>`:`<p class="muted">${L('Please visit the shop for help.','मदद के लिए दुकान पर आएँ।')}</p>`}<p></p><button class="big" data-act="chatOpen">${ic('chat')}${L('Chat with us here','यहीं हमसे चैट करें')}</button></div>
-  <div id="faqPanel">${featureView('faq',{L})}</div></div></section>`;
+  <div id="faqPanel">${featureView('faq',{L,esc,rows:P.content?.faq})}</div></div></section>`;
 }
 function updateFaq(){
 const panel=$('#faqPanel');
-if(panel)panel.innerHTML=featureView('faq',{L});
+if(panel)panel.innerHTML=featureView('faq',{L,esc,rows:P.content?.faq});
 }
 const formTable=f=>{const keys=Object.keys(f||{}).filter(k=>f[k]);return keys.length?`<table class="kv"><tbody>${keys.map(k=>`<tr><td>${esc(k)}</td><td><b>${esc(f[k])}</b></td></tr>`).join('')}</tbody></table>`:'';};
 let ldLast='';
@@ -1368,9 +1373,11 @@ return`<div style="border:2px solid var(--rani2);border-radius:14px;padding:18px
   <p class="muted small">${L('Both customer and shop keep this copy. If anything on the form is changed later, the code will not match and the customer must sign again.','यह कॉपी ग्राहक और दुकान दोनों के पास रहती है। फॉर्म में बाद में कुछ भी बदला गया तो कोड मेल नहीं खाएगा और ग्राहक को दोबारा साइन करना होगा।')}</p>
   <div class="row"><a class="btn pri" href="${esc(wa)}" target="_blank" rel="noopener">${ui.role==='owner'?L('Send copy on WhatsApp','WhatsApp पर कॉपी भेजें'):L('Save copy on WhatsApp','WhatsApp पर कॉपी रखें')}</a><button data-act="copyAck">${L('Copy text','टेक्स्ट कॉपी करें')}</button></div></div>`;
 }
-,faq:function faq({L}){
+,faq:function faq({L,esc,rows,defaults}){
 const FAQ=[['How long does it take?','कितना समय लगता है?','Most forms are prepared the same or next working day. Government processing time is separate.','ज़्यादातर फॉर्म उसी दिन या अगले कार्य दिवस तक तैयार हो जाते हैं। सरकारी प्रक्रिया का समय अलग है।'],['Are my documents safe?','क्या मेरे दस्तावेज़ सुरक्षित हैं?','They are used only for your form, kept privately, and deleted 30 days after the work is completed.','ये केवल आपके फॉर्म के लिए उपयोग होते हैं, निजी रखे जाते हैं, और काम पूरा होने के 30 दिन बाद हटा दिए जाते हैं।'],['I lost my request ID','आवेदन संख्या खो गई','Call or WhatsApp us with your mobile number and we will find it.','अपने मोबाइल नंबर के साथ हमें कॉल या WhatsApp करें, हम ढूँढ देंगे।'],['Can I pay in cash?','क्या नकद दे सकते हैं?','Yes, you can pay at the shop.','हाँ, आप दुकान पर भुगतान कर सकते हैं।']];
-return`<style>details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}</style><div class="card"><h3>${L('Common questions','आम सवाल')}</h3>${FAQ.map(([q,qh,a,ah])=>`<details class="faq"><summary>${L(q,qh)}</summary><p>${L(a,ah)}</p></details>`).join('')}</div>`;
+if(defaults)return FAQ;
+if(rows&&!rows.length)return'';
+return`<style>details.faq{border-bottom:1px solid var(--line);padding:12px 0}details.faq summary{font-weight:700;cursor:pointer;min-height:28px}</style><div class="card"><h3>${L('Common questions','आम सवाल')}</h3>${(rows||FAQ).map(([q,qh,a,ah])=>`<details class="faq"><summary>${esc(L(q,qh))}</summary><p>${esc(L(a,ah))}</p></details>`).join('')}</div>`;
 }
 ,timing:function timing({language,API}){
 const key='ss-timing-v1',prefix='ss-pending-speed-';
@@ -1881,9 +1888,64 @@ const fields=serviceDraft.fields.map(v=>v.trim()).filter(Boolean);
 if(fields.length>30||fields.some(v=>v.length>80)){toast(L('Use up to 30 fields of 80 characters each.','अधिकतम 30 फ़ील्ड लिखें, हर एक 80 अक्षर तक।'));return;}
 return{...serviceDraft,en:val('sen'),hi:val('shi'),fee:Number(val('sfee').replace(/,/g,'')),docs,fields};
 }
+let categoryEdit,contentEdit,movingVisit,visitLimit=30;
+async function changeNotice(list,id,value,b){
+const token=ui.pin,date=list==='dates',key=date?'editDate':'editUp';
+const item=O.cfg[list].find(x=>String(x.id)===String(id));
+if(id&&!item)return toast(L(...ERR.CHANGED));
+const fn='owner'+(value?'Save':'Del')+(date?'Date':'Update');
+b.disabled=true;
+try{
+const next=value?await call(fn,token,{...value,id:id||'',...(item?{previous:item}:{})}):await call(fn,token,id,item);
+if(!O||token!==ui.pin)return;
+O.cfg[list]=next;
+if(String(ui[key]||'')===String(id||''))ui[key]=null;
+refreshPub();
+if(ui.view==='updates')render();
+toast(L('Saved','सेव हो गया'));
+}catch(e){
+if(e.message?.includes('CHANGED')&&O&&token===ui.pin){
+try{
+const latest=await call('ownerCfg',token);
+if(O&&token===ui.pin){O.cfg=latest;ui[key]=null;if(ui.view==='updates')render();}
+}catch(err){return ownerErr(err);}
+}
+ownerErr(e);
+}finally{b.disabled=false;}
+}
+function categoryPanel(){
+return`<details class="card"><summary><b>${L('Manage categories','श्रेणियाँ प्रबंधित करें')}</b></summary>
+    ${categories(O.cfg).slice(1).map(([id,en,hi])=>`<div class="doc row sp"><div><b>${esc(en)}</b> · ${O.cfg.services.filter(x=>catOf(x)===id).length}<br><small>${esc(hi||'')}</small></div>
+      <button class="sm" data-act="editCategory" data-arg="${esc(id)}">${L('Edit','बदलें')}</button></div>`).join('')}</details>`;
+}
+function faqFields(row){
+return`<div class="builder-row faqEdit">${row.map((v,i)=>`<label>${[L('Question','सवाल'),L('Question in Hindi','हिंदी सवाल'),L('Answer','जवाब'),L('Answer in Hindi','हिंदी जवाब')][i]}<textarea rows="${i<2?1:3}" maxlength="${i<2?150:600}">${esc(v)}</textarea></label>`).join('')}
+    <button class="sm bad" data-act="removeFaq">${L('Remove question','सवाल हटाएँ')}</button></div>`;
+}
+async function manageWebsite(b,p){
+const token=ui.pin;
+b.disabled=true;
+try{
+const next=await call('ownerManage',token,p);
+if(!O||token!==ui.pin)return;
+Object.assign(O.cfg,next);
+refreshPub();
+if(b.isConnected)A.closeModal();
+if(ui.view==='services')render();
+toast(L('Saved','सेव हो गया'));
+}catch(e){
+if(e.message?.includes('CHANGED')&&token===ui.pin&&O){
+try{
+const cfg=await call('ownerCfg',token);
+if(token===ui.pin&&O){O.cfg=cfg;if(ui.view==='services')render();}
+}catch(err){return ownerErr(err);}
+}
+ownerErr(e);
+}finally{b.disabled=false;}
+}
 function vServices(){
 return`<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services','सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.','ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><div class="row">${categoryButton()}<button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service','सेवा जोड़ें')}</button></div></div><div class="card">
-  <table class="stack"><thead><tr><th>${L('Service','सेवा')}</th><th>${L('Fee','शुल्क')}</th><th>${L('Documents','दस्तावेज़')}</th><th>${L('Shown','दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s=>`<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active?L('Yes','हाँ'):L('Hidden','छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
+  ${categoryPanel()}<table class="stack"><thead><tr><th>${L('Service','सेवा')}</th><th>${L('Fee','शुल्क')}</th><th>${L('Documents','दस्तावेज़')}</th><th>${L('Shown','दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s=>`<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active?L('Yes','हाँ'):L('Hidden','छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
 }
 function vOSvc(){
 const s=serviceDraft;
@@ -1902,7 +1964,7 @@ return`<section class="band"><div class="wrap">${onav()}<button class="sm" data-
 }
 function vUpdates(){
 const eu=ui.editUp?O.cfg.updates.find(u=>String(u.id)===String(ui.editUp)):null;
-return`<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h1>${L('Updates and last dates','सूचनाएँ और आखिरी तारीखें')}</h1><p class="muted">${L('News and deadlines shown to customers on the home page.','होम पेज पर ग्राहकों को दिखने वाली खबरें और आखिरी तारीखें।')}</p></div><div class="two"><div class="card"><h3>${ui.editUp?L('Edit update','सूचना बदलें'):L('Post an update','सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.','ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu?eu.en:'')}</textarea><label for="uhi">हिंदी (${L('optional','वैकल्पिक')})</label><textarea id="uhi">${esc(eu?eu.hi:'')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu?L('Save changes','बदलाव सेव करें'):L('Post','डालें')}</button>${eu?`<button data-act="cancelUp">${L('Cancel','रद्द करें')}</button>`:''}</div></div>
+return`<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h1>${L('Updates and last dates','सूचनाएँ और आखिरी तारीखें')}</h1><p class="muted">${L('News and deadlines shown to customers on the home page.','होम पेज पर ग्राहकों को दिखने वाली खबरें और आखिरी तारीखें।')}</p><button data-act="editContent">${L('Edit homepage and help','होम पेज और सहायता बदलें')}</button></div><div class="two"><div class="card"><h3>${ui.editUp?L('Edit update','सूचना बदलें'):L('Post an update','सूचना डालें')}</h3><p class="muted small">${L('Shown at the top of the customer page. Latest 3 are shown.','ग्राहक पेज के ऊपर दिखेगी। नई 3 सूचनाएँ दिखती हैं।')}</p><label for="uen">English</label><textarea id="uen">${esc(eu?eu.en:'')}</textarea><label for="uhi">हिंदी (${L('optional','वैकल्पिक')})</label><textarea id="uhi">${esc(eu?eu.hi:'')}</textarea><p></p><div class="row"><button class="pri" data-act="addUp">${eu?L('Save changes','बदलाव सेव करें'):L('Post','डालें')}</button>${eu?`<button data-act="cancelUp">${L('Cancel','रद्द करें')}</button>`:''}</div></div>
   <div class="col"><div class="card"><h3>${L('Current updates','मौजूदा सूचनाएँ')}</h3>${O.cfg.updates.length?O.cfg.updates.map(u=>`<div class="doc"><div class="n"><b>${esc(u.date)}</b><br>${esc(u.en)}${u.hi?`<br><span class="muted">${esc(u.hi)}</span>`:''}</div><div class="row"><button class="sm" data-act="editUp" data-arg="${esc(u.id)}">${L('Edit','बदलें')}</button><button class="sm bad" data-act="delUp" data-arg="${esc(u.id)}">${L('Remove','हटाएँ')}</button></div></div>`).join(''):`<p class="muted">${L('No updates.','कोई सूचना नहीं।')}</p>`}</div>${datesCard()}</div></div></div></section>`;
 }
 function vSettings(){
@@ -1976,6 +2038,7 @@ if(ui.role==='owner')h=!ui.pin||!O?vLogin():({reqs:vReqs,oreq:vOReq,services:vSe
 else
 h=({home:vHome,service:vService,track:vTrack,help:vHelp,visit:vVisit}[ui.view]||vHome)();
 $('#app').innerHTML=h;
+if(ui.view==='home')homeContent();
 lockDraft();
 document.body.classList.toggle('owner',ui.role==='owner'&&!!ui.pin&&!!O);
 document.body.classList.toggle('hasbar',ui.role==='customer'&&ui.view==='service');
@@ -2691,6 +2754,48 @@ go('osvc',{svc:''});
 $('#sen').select();
 toast(L('New copy. Rename it and choose when to show it.','नई कॉपी। नाम बदलें और तय करें कब दिखाना है।'));
 },
+editCategory:id=>{
+const[,en,hi]=categories(O.cfg).find(c=>c[0]===id);
+const assigned=O.cfg.services.filter(x=>catOf(x)===id).map(x=>x.id).sort();
+const other=categories(O.cfg).find(c=>c[0]==='other');
+categoryEdit={action:'category',id,previous:O.cfg.categories?.find(x=>x.id===id)||null,assigned};
+openModal(L('Edit category','श्रेणी बदलें'),`<label for="catEn">${L('Name in English','अंग्रेज़ी में नाम')}</label><input id="catEn" maxlength="60" value="${esc(en)}">
+    <label for="catHi">${L('Hindi name','हिंदी नाम')}</label><input id="catHi" maxlength="60" value="${esc(hi||'')}">
+    <p>${id==='other'?L('This is the fallback category. You can rename it.','यह डिफ़ॉल्ट श्रेणी है। इसका नाम बदल सकते हैं।'):L('Deleting moves all assigned services, including hidden ones, to ','हटाने पर सभी सेवाएँ, छिपी हुई भी, यहाँ जाएँगी — ')+esc(L(other[1],other[2]))+` (${assigned.length})`}</p>
+    <div class="row"><button class="pri" data-act="saveCategory">${L('Save','सेव करें')}</button>${id==='other'?'':`<button class="bad" data-act="saveCategory" data-arg="remove">${L('Delete category','श्रेणी हटाएँ')}</button>`}</div>`);
+},
+saveCategory:(a,b)=>{
+const remove=a==='remove';
+if(remove&&!confirm(L('Delete this category and move its services?','यह श्रेणी हटाकर इसकी सेवाएँ दूसरी श्रेणी में भेजें?')))return;
+return manageWebsite(b,{...categoryEdit,en:val('catEn'),hi:val('catHi'),remove});
+},
+editContent:async(a,b)=>{
+const token=ui.pin;
+try{
+const standard=await featureTask('faq',{defaults:true});
+if(token!==ui.pin||!O||!b.isConnected)return;
+const c=O.cfg.content||{};
+contentEdit={previous:c,standard};
+openModal(L('Homepage and help','होम पेज और सहायता'),`<p class="muted">${L('Leave a homepage field empty to use its original text.','पुराना टेक्स्ट रखने के लिए होम पेज के फ़ील्ड खाली छोड़ें।')}</p>
+        ${[['title','Heading','शीर्षक'],['titleHi','Heading in Hindi','हिंदी शीर्षक'],['intro','Introduction','परिचय'],['introHi','Introduction in Hindi','हिंदी परिचय']].map(([id,en,hi],i)=>`<label for="web${id}">${L(en,hi)}</label><textarea id="web${id}" maxlength="${i<2?100:320}" rows="${i<2?1:3}">${esc(c[id]||'')}</textarea>`).join('')}
+        <h3>${L('Common questions','आम सवाल')}</h3><div id="faqRows">${(c.faq||standard).map(faqFields).join('')}</div>
+        <div class="row"><button class="sm" data-act="addFaq">+ ${L('Add question','सवाल जोड़ें')}</button><button class="sm" data-act="resetFaq">${L('Restore original questions','पुराने सवाल वापस लाएँ')}</button></div>
+        <p></p><button class="pri" data-act="saveContent">${L('Save homepage and help','होम पेज और सहायता सेव करें')}</button>`);
+}catch(e){ownerErr(e);}
+},
+addFaq:()=>{
+if($('#faqRows').children.length>=15)return toast(L('Up to 15 questions.','अधिकतम 15 सवाल।'));
+$('#faqRows').insertAdjacentHTML('beforeend',faqFields(['','','','']));
+$('#faqRows').lastElementChild.querySelector('textarea').focus();
+},
+removeFaq:(a,b)=>b.closest('.faqEdit').remove(),
+resetFaq:()=>{if(confirm(L('Replace these questions with the originals?','मूल सवाल वापस लाएँ?')))$('#faqRows').innerHTML=contentEdit.standard.map(faqFields).join('');},
+saveContent:(a,b)=>{
+const rows=Array.from(document.querySelectorAll('.faqEdit'),el=>Array.from(el.querySelectorAll('textarea'),t=>t.value.trim()));
+if(rows.some(r=>!r[0]||!r[2]))return toast(L('Enter each English question and answer.','हर सवाल और जवाब अंग्रेज़ी में लिखें।'));
+const faq=JSON.stringify(rows)===JSON.stringify(contentEdit.standard)?null:rows;
+return manageWebsite(b,{action:'content',previous:contentEdit.previous,title:val('webtitle'),titleHi:val('webtitleHi'),intro:val('webintro'),introHi:val('webintroHi'),faq});
+},
 newCategory:()=>openModal(L('New category','नई श्रेणी'),`<label for="catEn">${L('Name in English','अंग्रेज़ी में नाम')}</label><input id="catEn" maxlength="60">
     <label for="catHi">${L('Hindi name (optional)','हिंदी नाम (वैकल्पिक)')}</label><input id="catHi" maxlength="60">
     <p class="muted small">${L('Customers see this category when it has a visible service.','इस श्रेणी में कोई सेवा दिखने पर ही ग्राहक श्रेणी देखेंगे।')}</p>
@@ -2763,7 +2868,9 @@ savingServices.add(draft);$('#serviceEditor').inert=true;
 try{
 const services=await call('ownerDelService',token,a,draft.previous);
 if(!O||token!==ui.pin)return;
-O.cfg.services=services;refreshPub();
+O.cfg.services=services;
+for(const d of O.cfg.dates||[])if(d.svc===a)d.svc='';
+refreshPub();
 if(draft===serviceDraft)go('services');else if(ui.view==='services')render();
 }catch(e){await serviceError(e,token);}finally{
 savingServices.delete(draft);
@@ -2773,10 +2880,10 @@ b.dataset.sure='';b.textContent=L('Delete','हटाएँ');
 }
 }
 },
-addUp:async()=>{const en=val('uen');if(!en)return;try{O.cfg.updates=await call('ownerSaveUpdate',ui.pin,{id:ui.editUp||'',date:ui.editUp?'':today(),en,hi:val('uhi')});ui.editUp=null;refreshPub();render();toast(L('Saved','सेव हो गया'));}catch(e){ownerErr(e);}},
+addUp:(a,b)=>{const en=val('uen');if(en)return changeNotice('updates',ui.editUp,{en,date:ui.editUp?'':today(),hi:val('uhi')},b);},
 editUp:a=>{ui.editUp=a;render();window.scrollTo(0,0);},
 cancelUp:()=>{ui.editUp=null;render();},
-delUp:async a=>{try{O.cfg.updates=await call('ownerDelUpdate',ui.pin,a);refreshPub();render();}catch(e){ownerErr(e);}},
+delUp:(a,b)=>{if(confirm(L('Remove this update?','यह सूचना हटाएँ?')))return changeNotice('updates',a,null,b);},
 saveSet:async()=>{
 const np=val('gpin'),cp=val('gcur');if(np&&!/^\S{8,32}$/.test(np))return toast(L(...ERR.PINFMT));if(np&&!cp)return toast(L('Enter your current PIN to change it.','PIN बदलने के लिए मौजूदा PIN डालें।'));
 const hours={on:!!($('#hon')&&$('#hon').checked),open:val('hopen'),close:val('hclose'),days:[...document.querySelectorAll('[data-day]')].filter(x=>x.checked).map(x=>Number(x.dataset.day)),msg:val('hmsg')};
@@ -3073,7 +3180,15 @@ if(ui.role==='customer'&&CH){const gap=idle?300e3:document.hidden?120e3:ui.chatO
 if(ui.role==='owner'&&ui.pin&&O){if(document.hidden&&ui.push==='on')return;const gap=document.hidden?60e3:ui.view==='chats'?8e3:20e3;if(now-ownerChatAt>=gap)pollOwner();}
 if(ui.role==='customer'&&ui.view==='track'&&R&&!document.hidden&&!idle&&now-trackAt>=30e3)pollTrack();
 },4e3);
+function homeContent(){
+for(const[el,k]of[[$('.hero h1'),'title'],[$('.hero p'),'intro']])if(el){
+el.dataset.original??=el.textContent;
+const text=P.content?.[k+(ui.lang==='hi'?'Hi':'')]||el.dataset.original;
+if(el.textContent!==text)el.textContent=text;
+}
+}
 function refreshHomeSections(){
+homeContent();
 top();
 for(const[id,html]of[['bulletins',bulletins()],['chips',chips()],['sgrid',svcCards()]]){
 const old=$('#'+id);
@@ -3306,14 +3421,15 @@ const all=O.visits||[],t=istToday(),on=O.cfg.shop.visits&&O.cfg.shop.visits.on;
 const row=v=>{const m=(v.mobile||'').replace(/\D/g,''),msg=L(`Hello ${v.name}, your visit to ${O.cfg.shop.name} is booked for ${fdate(v.date,true)} at ${hm(v.time)}. Please bring your original documents.`,`नमस्ते ${v.name}, ${O.cfg.shop.name} पर आपकी विज़िट ${fdate(v.date,true)} को ${hm(v.time)} बजे बुक है। कृपया अपने मूल दस्तावेज़ साथ लाएँ।`);
 return`<div class="vrow ${v.status}"><div class="vtime"><b>${esc(hm(v.time))}</b><small>${esc(fdate(v.date))}</small></div><div class="vbody"><b>${esc(v.name)}</b><small>${esc(m)}${v.svcName?' · '+esc(nm(v.svcName)):''}</small>${v.note?`<small class="vnote">${esc(v.note)}</small>`:''}${v.status==='cancelled'?`<small>${v.by==='customer'?L('Cancelled by customer','ग्राहक ने रद्द किया'):L('Cancelled by you','आपने रद्द किया')}</small>`:''}</div>
     <div class="vact">${vchip(v.status)}${m?`<a class="btn sm" href="https://wa.me/91${esc(m)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('wa')}</a><a class="btn sm" href="tel:+91${esc(m)}" aria-label="${L('Call','कॉल करें')}">${ic('phone')}</a>`:''}
-    ${v.status==='booked'?`<button class="sm pri" data-act="ovisit" data-arg="${esc(v.id)}|done">${L('Came','आ गए')}</button><button class="sm" data-act="ovisit" data-arg="${esc(v.id)}|noshow">${L('Did not come','नहीं आए')}</button><button class="sm bad" data-act="ovisit" data-arg="${esc(v.id)}|cancelled">${L('Cancel','रद्द')}</button>`:`<button class="sm quiet" data-act="ovisit" data-arg="${esc(v.id)}|booked">${L('Undo','वापस लें')}</button>`}</div></div>`;};
+    ${v.status==='booked'?`<button class="sm" data-act="moveVisit" data-arg="${esc(v.id)}">${L('Reschedule','समय बदलें')}</button><button class="sm pri" data-act="ovisit" data-arg="${esc(v.id)}|done">${L('Came','आ गए')}</button><button class="sm" data-act="ovisit" data-arg="${esc(v.id)}|noshow">${L('Did not come','नहीं आए')}</button><button class="sm bad" data-act="ovisit" data-arg="${esc(v.id)}|cancelled">${L('Cancel','रद्द')}</button>`:`<button class="sm quiet" data-act="ovisit" data-arg="${esc(v.id)}|booked">${L('Undo','वापस लें')}</button><button class="sm bad" data-act="ovisit" data-arg="${esc(v.id)}|remove">${L('Delete','हटाएँ')}</button>`}</div></div>`;};
 const grpV=(title,list,empty)=>`<div class="card"><h3>${title} <span class="muted small">(${list.length})</span></h3>${list.length?list.map(row).join(''):`<p class="muted" style="margin:0">${empty}</p>`}</div>`;
-const today=all.filter(v=>v.date===t),next=all.filter(v=>v.date>t),past=all.filter(v=>v.date<t).reverse().slice(0,30);
+const today=all.filter(v=>v.date===t),next=all.filter(v=>v.date>t),past=all.filter(v=>v.date<t).reverse();
 return`<section class="band"><div class="wrap"><div class="pagehead row sp"><div><h1>${L('Visits','विज़िट')}</h1><p class="muted">${L('Customers who booked a time to come to the shop.','जिन ग्राहकों ने दुकान आने का समय बुक किया है।')}</p></div><button class="sm" data-act="ov" data-arg="visits">${ic('refresh')}${L('Refresh','रीफ़्रेश')}</button></div>
   ${on?'':`<div class="note warn">${L('Visit booking is off, so customers cannot book. Turn it on in Settings.','विज़िट बुकिंग बंद है, इसलिए ग्राहक बुक नहीं कर सकते। सेटिंग्स में चालू करें।')} <button class="sm" data-act="ov" data-arg="settings">${L('Open settings','सेटिंग्स खोलें')}</button></div>`}
   ${grpV(L('Today','आज'),today,L('No visits today.','आज कोई विज़िट नहीं।'))}
   ${grpV(L('Coming up','आगे की'),next,L('No visits booked yet.','अभी कोई विज़िट बुक नहीं।'))}
-  ${past.length?grpV(L('Earlier','पहले की'),past,''):''}
+  ${past.length?grpV(L('Earlier','पहले की'),past.slice(0,visitLimit),''):''}
+  ${past.length>visitLimit?`<button data-act="moreVisits">${L('Show older visits','पुरानी विज़िट दिखाएँ')}</button>`:''}
   <p class="small muted">${L('Visits are deleted 30 days after the visit date.','विज़िट की तारीख के 30 दिन बाद रिकॉर्ड हट जाता है।')}</p></div></section>`;
 }
 function datesCard(){
@@ -3456,24 +3572,52 @@ historyVersion++;
 MV=MV.map(x=>x.id===k.id?{...cancelled,key:k.key}:x);
 renderKeep();refreshSlots();toast(L('Visit cancelled','विज़िट रद्द हो गई'));}catch(e){fail(e);}
 },
+moreVisits:()=>{visitLimit+=30;render();},
+moveVisit:async(id,b)=>{
+const token=ui.pin,previous=O.visits.find(x=>x.id===id);
+try{
+const slots=await call('visitSlots');
+if(!b.isConnected||token!==ui.pin)return;
+const options=slots.days.flatMap(day=>day.slots.filter(s=>s.free>0&&(day.date!==previous.date||s.t!==previous.time))
+.map(s=>`<option value="${esc(day.date)}|${esc(s.t)}">${esc(fdate(day.date,true))} · ${esc(hm(s.t))}</option>`));
+if(!options.length)return toast(L('No other times available.','अन्य समय उपलब्ध नहीं हैं।'));
+movingVisit=previous;
+openModal(L('Reschedule visit','विज़िट का समय बदलें'),`<b>${esc(previous.name)}</b><p>${esc(fdate(previous.date,true))} · ${esc(hm(previous.time))}</p>
+        <label for="moveSlot">${L('New time','नया समय')}</label><select id="moveSlot">${options.join('')}</select>
+        <p>${L('Confirm the time with the customer first. This does not send a message.','पहले ग्राहक से समय तय करें। कोई संदेश नहीं भेजा जाएगा।')}</p>
+        <button class="pri" data-act="ovisit" data-arg="${esc(id)}|move">${L('Save new time','नया समय सेव करें')}</button>`);
+}catch(e){ownerErr(e);}
+},
 ovisit:async(a,b)=>{
-const[id,act]=a.split('|');
+const[id,act]=a.split('|'),token=ui.pin;
+const previous=act==='move'?movingVisit:O.visits.find(v=>v.id===id);
+if(!previous||previous.id!==id)return;
 if(act==='cancelled'&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again','फिर दबाएँ');return;}
-try{const v=await call('ownerVisitAct',ui.pin,id,act);O.visits=(O.visits||[]).map(x=>x.id===id?v:x);render();}
-catch(e){
-if(e.message==='SLOTFULL'){
-try{O.visits=await call('ownerVisits',ui.pin);if(ui.view==='visits')render();}catch(err){ownerErr(err);return;}
+if(act==='remove'&&!confirm(L('Permanently remove this closed booking and its receipt?','यह बंद बुकिंग और इसकी रसीद स्थायी रूप से हटाएँ?')))return;
+const[date,time]=val('moveSlot').split('|');
+b.disabled=true;
+try{
+const v=await call('ownerVisitAct',token,id,act,previous,act==='move'?{date,time}:null);
+if(!O||token!==ui.pin)return;
+O.visits=O.visits.map(x=>x.id===id?v:x).filter(Boolean).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+if(act==='move'&&b.isConnected)A.closeModal();
+if(ui.view==='visits')render();
+}catch(e){
+if(/SLOTFULL|CHANGED|SLOT|VISIT/.test(e.message)&&token===ui.pin&&O){
+if(act==='move'&&b.isConnected)A.closeModal();
+try{const visits=await call('ownerVisits',token);if(O&&token===ui.pin){O.visits=visits;if(ui.view==='visits')render();}}
+catch(err){return ownerErr(err);}
 }
 ownerErr(e);
-}
+}finally{b.disabled=false;}
 },
 editDate:a=>{ui.editDate=a||null;render();if(a)$('#den')&&$('#den').focus();},
-saveDate:async()=>{
+saveDate:async(a,b)=>{
 const en=val('den'),date=val('ddate');
 if(!en||!/^\d{4}-\d{2}-\d{2}$/.test(date))return toast(L('Enter what it is and the last date.','क्या है और आखिरी तारीख लिखें।'));
-try{O.cfg.dates=await call('ownerSaveDate',ui.pin,{id:ui.editDate||'',en,hi:val('dhi'),date,svc:val('dsvc')});ui.editDate=null;refreshPub();render();toast(L('Saved','सेव हो गया'));}catch(e){ownerErr(e);}
+return changeNotice('dates',ui.editDate,{en,hi:val('dhi'),date,svc:val('dsvc')},b);
 },
-delDate:async(a,b)=>{if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=L('Tap again','फिर दबाएँ');return;}try{O.cfg.dates=await call('ownerDelDate',ui.pin,a);if(String(ui.editDate)===String(a))ui.editDate=null;refreshPub();render();}catch(e){ownerErr(e);}},
+delDate:(a,b)=>{if(confirm(L('Remove this deadline?','यह आखिरी तारीख हटाएँ?')))return changeNotice('dates',a,null,b);},
 install:async()=>{
 if(installEvt){installEvt.prompt();try{const r=await installEvt.userChoice;if(r&&r.outcome==='accepted')A.appNo();}catch(e){}installEvt=null;return;}
 const steps=isIOS()?[L('Open this website in Safari.','यह वेबसाइट Safari में खोलें।'),L('Tap the Share button (square with an arrow).','शेयर बटन (तीर वाला चौकोर) दबाएँ।'),L('Choose "Add to Home Screen", then Add.','"Add to Home Screen" चुनें, फिर Add दबाएँ।')]

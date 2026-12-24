@@ -151,6 +151,14 @@ function makeCore(db) {
   // Compare known fields in stable order even if an Apps Script bridge reorders object keys.
   const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,!!s.active,s.cat||'',
     s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'']),s.fields]) : '';
+  const defaults = {all:['All','सभी'],id:['ID & Aadhaar','पहचान व आधार'],cert:['Certificates','प्रमाण पत्र'],edu:['Education & jobs','पढ़ाई व नौकरी'],bill:['Bills','बिल'],other:['Other','अन्य']};
+  const serviceCategory = s => s.cat || ({aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'})[s.id] || 'other';
+  function checkCategory(list,en,hi,id) {
+    const names = Object.keys(defaults).filter(k=>k!==id).flatMap(k=>defaults[k]);
+    for (const cat of list) if (cat.id!==id) names.push(cat.en,cat.hi||'');
+    const key = v=>v.toLowerCase().replace(/\s+/g,' ');
+    if (names.some(n=>key(n)===key(en) || (hi && key(n)===key(hi)))) E('CATEGORY');
+  }
   const svcOf = id => cfg().services.find(x => x.id === id);
   const svcName = r => { const s = svcOf(r.svc); return s ? { en: s.en, hi: s.hi } : r.svcN || { en: 'Service (removed)', hi: 'सेवा (हटाई गई)' }; };
   const svcDocs = r => { if (r.requirements) return r.requirements; const s = svcOf(r.svc); return s ? s.docs : (r.docs || []).map(d => ({ en: d.label, hi: '', opt: false })); };
@@ -280,6 +288,11 @@ function makeCore(db) {
   const toHM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 
   /* Last dates for forms and exams, shown on the home page with days left */
+  function checkNotice(row,previous) {
+    if (previous===undefined) return;
+    const version=x=>x && JSON.stringify([String(x.id),x.en,x.hi||'',x.date,x.svc||'']);
+    if (!row || version(row)!==version(previous)) E('CHANGED');
+  }
   const datesOf = c => (Array.isArray(c.dates) ? c.dates : []);
   const pubDates = () => { const t = dayStr(db.now()); return datesOf(cfg()).filter(d => d.date >= t).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 8); };
 
@@ -355,8 +368,8 @@ function makeCore(db) {
   const api = {
     getPublic() {
       const c = cfg(), services = c.services.filter(s => s.active);
-      const categories = (c.categories || []).filter(cat => services.some(s => s.cat === cat.id));
-      return { shop: pubShop(), services, ...(categories.length ? {categories} : {}), updates: c.updates.slice(0, 5), dates: pubDates() }; },
+      const categories = (c.categories || []).filter(cat => !cat.removed && services.some(s => serviceCategory(s) === cat.id));
+      return { shop: pubShop(), services, ...(c.content ? {content:c.content} : {}), ...(categories.length ? {categories} : {}), updates: c.updates.slice(0, 5), dates: pubDates() }; },
 
     // ---- visit booking: customer side ----
     visitSlots() { const vs = visitsOf(cfg().shop.visits); if (!vs.on) return { on: false, days: [] }; return slotsFrom(db.activeSlots ? db.activeSlots() : db.visitAll(), db.now()); },
@@ -379,7 +392,7 @@ function makeCore(db) {
         const all = db.visitAll(), today = dayStr(db.now());
         const prior = token && all.find(x => x.attempt === token);
         if (prior) {
-          if (prior.name !== name || prior.mobile !== mobile || prior.date !== date || prior.time !== time ||
+          if (prior.name !== name || prior.mobile !== mobile || (prior.originalDate || prior.date) !== date || (prior.originalTime || prior.time) !== time ||
               prior.note !== T(p.note, 200) || prior.svc !== (p.svc || '')) E('DETAILS');
           replay = true;
           return prior;
@@ -432,11 +445,32 @@ function makeCore(db) {
 
     // ---- visit booking: owner side ----
     ownerVisits(tok, peek) { owner(tok, peek); return db.visitAll().map(v => { const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o; }).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1)); },
-    ownerVisitAct(tok, id, a) {
+    ownerVisitAct(tok, id, a, previous, slot) {
       owner(tok);
-      if (!['done', 'noshow', 'cancelled', 'booked'].includes(a)) E('ACTION');
+      if (!['done', 'noshow', 'cancelled', 'booked','move','remove'].includes(a)) E('ACTION');
       const v = tx(() => {
         const v = db.visitGet(id) || E('VISIT');
+        if (previous && (previous.date!==v.date || previous.time!==v.time || previous.status!==v.status)) E('CHANGED');
+        if (a==='remove') {
+          if (!previous || v.status==='booked') E('STATE');
+          db.visitDel(id);
+          return null;
+        }
+        if (a==='move') {
+          if (!previous || v.status!=='booked') E('STATE');
+          C=db.cfg();
+          if (!visitsOf(C.shop.visits).on) E('SLOT');
+          const others=db.visitAll().filter(x=>x.id!==id);
+          const day=slotsFrom(others,db.now()).days.find(d=>d.date===slot?.date);
+          const available=day?.slots.find(s=>s.t===slot.time);
+          if (!available) E('SLOT');
+          if (available.free<1) E('SLOTFULL');
+          if (others.filter(x=>x.mobile===v.mobile && x.status==='booked' && x.date>=dayStr(db.now())).length>=2) E('VISITMAX');
+          // A retry with the original booking token must return the moved receipt.
+          if (!v.originalDate) { v.originalDate=v.date; v.originalTime=v.time; }
+          v.date=slot.date; v.time=slot.time;
+          db.visitPut(v);return v;
+        }
         if (a === v.status) return v;
         if (a === 'booked') {
           const capacity = visitsOf(db.cfg().shop.visits).per;
@@ -450,7 +484,7 @@ function makeCore(db) {
         db.visitPut(v);
         return v;
       });
-      au('Visit ' + id + ': ' + a); const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o;
+      au('Visit ' + id + ': ' + a); if (!v) return null; const o = forBooker(v); o.created = v.created; o.by = v.by || ''; return o;
     },
 
     // ---- last dates (owner) ----
@@ -462,6 +496,7 @@ function makeCore(db) {
       const out = tx(() => {
         const c = db.cfg(); c.dates = datesOf(c);
         const old = d.id ? c.dates.find(x => String(x.id) === String(d.id)) : null;
+        if (d.id) { if (!old) E('CHANGED'); checkNotice(old,d.previous); }
         if (old) Object.assign(old, { en, hi: T(d.hi, 120), date, svc });
         else { if (c.dates.length >= 30) E('DATEMAX'); c.dates.push({ id: 'd' + db.hash(db.rand() + ':' + db.now()).slice(0, 10), en, hi: T(d.hi, 120), date, svc }); }
         c.dates.sort((a, b) => a.date < b.date ? -1 : 1);
@@ -469,7 +504,9 @@ function makeCore(db) {
       });
       au('Saved last date: ' + en); return out;
     },
-    ownerDelDate(tok, id) { owner(tok); const out = tx(() => { const c = db.cfg(); c.dates = datesOf(c).filter(x => String(x.id) !== String(id)); setCfg(c); return c.dates; }); au('Removed last date'); return out; },
+    ownerDelDate(tok, id, previous) { owner(tok); const out = tx(() => { const c = db.cfg();
+      checkNotice(datesOf(c).find(x=>String(x.id)===String(id)),previous);
+      c.dates = datesOf(c).filter(x => String(x.id) !== String(id)); setCfg(c); return c.dates; }); au('Removed last date'); return out; },
 
     createRequest(p) {
       p = p || {};
@@ -713,7 +750,7 @@ function makeCore(db) {
       owner(pin);
       return listSum();
     },
-    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), services: c.services, categories: c.categories || [], updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
+    ownerCfg(pin) { owner(pin); const c = cfg(); return { shop: ownShop(), content:c.content||{}, services: c.services, categories: c.categories || [], updates: c.updates, quick: quickOf(c), dates: datesOf(c), mailTo: db.mailTo ? db.mailTo() : '' }; },
     ownerGet(pin, id) { owner(pin); return forOwner(db.get(id) || E('NOTFOUND')); },
     ownerFile(pin, id, fid) {
       owner(pin);
@@ -852,16 +889,63 @@ function makeCore(db) {
         au(a + ' ' + r.id); return forOwner(r);
       } catch (e) { if (file) discardUncommitted(id, [file]); throw e; }
     },
+    ownerManage(pin, p) {
+      owner(pin);
+      const result = tx(()=>{
+        const c=db.cfg();
+        if (p.action==='content') {
+          const old=c.content || {};
+          const signature=x=>JSON.stringify([x.title,x.titleHi,x.intro,x.introHi,x.faq]);
+          if (signature(old)!==signature(p.previous || {})) E('CHANGED');
+          const text=(v,n)=>{
+            if (typeof v!=='string' || v.trim().length>n) E('MSG');
+            return v.trim();
+          };
+          const content={title:text(p.title,100),titleHi:text(p.titleHi,100),intro:text(p.intro,320),introHi:text(p.introHi,320)};
+          if (p.faq!==null) {
+            if (!Array.isArray(p.faq) || p.faq.length>15) E('MSG');
+            content.faq=p.faq.map(row=>{
+              if (!Array.isArray(row) || row.length!==4) E('MSG');
+              const fields=row.map((v,i)=>text(v,i<2?150:600));
+              if (!fields[0] || !fields[2]) E('MSG');
+              return fields;
+            });
+          }
+          if (Object.values(content).some(Boolean)) c.content=content;
+          else delete c.content;
+        } else if (p.action==='category') {
+          const list=c.categories || (c.categories=[]);
+          const current=list.find(x=>x.id===p.id);
+          const standard=['id','cert','edu','bill','other'].includes(p.id);
+          if ((!standard && !current) || current?.removed ||
+              (current?.en||'')!==(p.previous?.en||'') || (current?.hi||'')!==(p.previous?.hi||'')) E('CHANGED');
+          const assigned=c.services.filter(x=>serviceCategory(x)===p.id);
+          if (p.remove) {
+            if (p.id==='other') E('CATEGORY');
+            if (JSON.stringify(assigned.map(x=>x.id).sort())!==JSON.stringify(p.assigned)) E('CHANGED');
+            for (const service of assigned) service.cat='other';
+            c.categories=list.filter(x=>x.id!==p.id);
+            if (standard) c.categories.push({id:p.id,en:'',hi:'',removed:true});
+          } else {
+            const en=T(p.en,60),hi=T(p.hi,60);
+            if (!en || p.en!==en || (p.hi||'')!==hi) E('CATEGORY');
+            checkCategory(list,en,hi,p.id);
+            if (current) Object.assign(current,{en,hi}); else list.push({id:p.id,en,hi});
+          }
+        } else E('ACTION');
+        setCfg(c);
+        return {categories:c.categories||[],services:c.services,content:c.content||{}};
+      });
+      au('Updated website '+p.action);
+      return result;
+    },
     ownerAddCategory(pin, data) {
       owner(pin);
       const en = T(data?.en,60), hi = T(data?.hi,60);
       if (!en || en !== data.en || hi !== (data.hi || '')) E('CATEGORY');
       const out = tx(() => {
         const c = db.cfg(), list = c.categories || (c.categories = []);
-        const names = ['All','ID & Aadhaar','Certificates','Education & jobs','Bills','Other','सभी','पहचान व आधार','प्रमाण पत्र','पढ़ाई व नौकरी','बिल','अन्य'];
-        for (const cat of list) names.push(cat.en,cat.hi || '');
-        const key = v => v.toLowerCase().replace(/\s+/g,' ');
-        if (names.some(n => key(n) === key(en) || (hi && key(n) === key(hi)))) E('CATEGORY');
+        checkCategory(list,en,hi);
         list.push({id:uniqueId('cat-',id=>list.some(x=>x.id===id)), en, hi});
         setCfg(c);
         return list;
@@ -878,6 +962,7 @@ function makeCore(db) {
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
       const out = tx(() => {
         const c = db.cfg();
+        if (c.categories?.some(x=>x.id===o.cat && x.removed)) E('CATEGORY');
         if (!['id','cert','edu','bill','other'].includes(o.cat) && !(c.categories || []).some(x => x.id === o.cat)) E('CATEGORY');
         if (!o.id) o.id = uniqueId('s',id => c.services.some(x=>x.id===id));
         const i = c.services.findIndex(x => x.id === o.id);
@@ -891,13 +976,14 @@ function makeCore(db) {
     ownerDelService(pin, sid, previous) { owner(pin); const out = tx(() => {
       const c = db.cfg(), service = c.services.find(s=>s.id===sid);
       if (previous && service && serviceVersion(service)!==serviceVersion(previous)) E('SVCCHANGED');
-      c.services = c.services.filter(s => s.id !== sid); setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
+      c.services = c.services.filter(s => s.id !== sid); for (const d of c.dates || []) if (d.svc===sid) d.svc=''; setCfg(c); return c.services; }); au('Deleted service ' + sid); return out; },
     ownerSaveUpdate(pin, u) {
       owner(pin); u = u || {};
       const en = T(u.en, 300) || E('MSG');
       const out = tx(() => {
         const c = db.cfg();
         const old = u.id ? c.updates.find(x => String(x.id) === String(u.id)) : null;
+        if (u.id) { if (!old) E('CHANGED'); checkNotice(old,u.previous); }
         if (old) Object.assign(old, { en, hi: T(u.hi, 300), date: T(u.date, 20) || old.date });
         else { c.updates.unshift({ id: db.now(), date: T(u.date, 20), en, hi: T(u.hi, 300) }); c.updates = c.updates.slice(0, 20); }
         setCfg(c); return c.updates;
@@ -905,7 +991,9 @@ function makeCore(db) {
       au('Saved update'); return out;
     },
     ownerAddUpdate(pin, u) { return api.ownerSaveUpdate(pin, Object.assign({}, u, { id: '' })); },
-    ownerDelUpdate(pin, uid) { owner(pin); const out = tx(() => { const c = db.cfg(); c.updates = c.updates.filter(u => String(u.id) !== String(uid)); setCfg(c); return c.updates; }); au('Removed update'); return out; },
+    ownerDelUpdate(pin, uid, previous) { owner(pin); const out = tx(() => { const c = db.cfg();
+      checkNotice(c.updates.find(x=>String(x.id)===String(uid)),previous);
+      c.updates = c.updates.filter(u => String(u.id) !== String(uid)); setCfg(c); return c.updates; }); au('Removed update'); return out; },
     ownerSaveShop(pin, s) {
       owner(pin); s = s || {};
       // shop hours: closing time must be after opening time, and at least one day open
@@ -971,7 +1059,12 @@ function makeCore(db) {
       });
       // visit bookings: deleted 30 days after the visit date
       const dcut = dayStr(cut);
-      if (db.visitAll) db.visitAll().forEach(v => { if (v.date < dcut) { tx(() => db.visitDel(v.id)); n++; } });
+      if (db.visitAll) db.visitAll().forEach(v => {
+        if (v.date < dcut) tx(() => {
+          const latest=db.visitGet(v.id);
+          if (latest && latest.date < dcut) { db.visitDel(v.id); n++; }
+        });
+      });
       return n;
     }
   };
