@@ -257,7 +257,7 @@ test('Sheets adapter reads existing column G and publishes versions after flush'
       createTextFinder: text => ({
         matchEntireCell: () => ({ findNext: () => null }),
         matchCase: () => ({ findNext: () => {
-          assert.deepEqual(args, [2,7,1,1]);
+          assert.deepEqual(args, ['G:G']);
           return JSON.stringify(row).includes(text) ? { getValue: () => JSON.stringify(row) } : null;
         } })
       })
@@ -902,7 +902,7 @@ test('config reader crossing a flush cannot republish old settings', () => {
   const make = vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()')) + '\ngdb_', {
     CacheService:{ getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)}) },
     PropertiesService:{getScriptProperties:()=>({getProperty:()=>'id'})},
-    SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getLastRow:()=>1,getRange:()=>range})}),flush(){if(fail) throw Error('flush');}},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getLastRow:()=>1,getDataRange:()=>range,getRange:()=>range})}),flush(){if(fail) throw Error('flush');}},
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}, Utilities:{getUuid:()=>crypto.randomUUID()},
     pushDb_:()=>null, API_CTX_:false, sha_:String
   });
@@ -2263,13 +2263,14 @@ test('alert worker requires a valid ticket, handles competing wakes and recovers
 
 test('number allocation reserves ranges only after flush and fresh folders avoid lookup',()=>{
   const code=read('apps-script/Code.gs'),values=new Map([['SHEET','shop']]);
-  let config={next:1001},writes=0,fail=false,folders=0,stored=0;
-  const sheet={getLastRow:()=>1,getRange:()=>({getValues:()=>[[JSON.stringify(config)]],setNumberFormat(){},
+  let config={next:1001},writes=0,fail=false,folders=0,stored=0,flushes=0;
+  const counters={};
+  const sheet={getLastRow:()=>1,getDataRange:()=>sheet.getRange(),getRange:()=>({getValues:()=>[[JSON.stringify(config)]],setNumberFormat(){},
     setValues:rows=>{writes++;config=JSON.parse(rows[0][0]);}}),appendRow:()=>stored++};
   const create=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_',{
     API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>values.get(k),setProperty:(k,v)=>values.set(k,v)})},
-    SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush:()=>{if(fail)throw Error('flush')}},
-    CacheService:{getScriptCache:()=>({put(){},remove(){}})},pushDb_:()=>({}),
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush:()=>{flushes++;if(fail)throw Error('flush')}},
+    CacheService:{getScriptCache:()=>({getAll:()=>counters,put:(k,v)=>counters[k]=v,remove(){}})},pushDb_:()=>({}),
     Utilities:{getUuid:()=>crypto.randomUUID(),newBlob(){},base64Decode(){}},
     DriveApp:{getFolderById:()=>({createFolder:()=>{folders++;return {createFile:()=>({getId:()=>1})}}})},
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
@@ -2286,6 +2287,13 @@ test('number allocation reserves ranges only after flush and fresh folders avoid
     db.tx(()=>db.put({id,created:1}));
   }
   assert.equal(writes,3);
+  assert.equal(flushes,20);
+  const db=create();
+  db.countRequest('a',1,2);
+  assert.throws(()=>db.countRequest('a',1,2),/BUSY/);
+  db.countRequest('b',1,2);
+  assert.throws(()=>db.countRequest('c',1,2),/BUSY/);
+  assert.equal(counters.c,undefined);
   assert.equal(ids.size,17);assert.equal(folders,17);assert.equal(stored,17);
   values.delete('requestRange1');
   assert.ok(!ids.has(allocate(create())));

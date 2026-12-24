@@ -545,9 +545,14 @@ function makeCore(db) {
       if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
       const km = 'reqmob:' + mobile;
-      if ((db.tries ? db.tries(km) : 0) >= MAX_REQ_PER_MOBILE || (db.tries ? db.tries('reqnew') : 0) >= MAX_REQ_PER_HOUR) E('BUSY');
-      if (db.bump) { db.bump(km); db.bump('reqnew'); }
-      const id = tx(() => db.nextId());
+      const id = tx(() => {
+        if (db.countRequest) db.countRequest(km,MAX_REQ_PER_MOBILE,MAX_REQ_PER_HOUR);
+        else {
+          if ((db.tries ? db.tries(km) : 0) >= MAX_REQ_PER_MOBILE || (db.tries ? db.tries('reqnew') : 0) >= MAX_REQ_PER_HOUR) E('BUSY');
+          if (db.bump) { db.bump(km); db.bump('reqnew'); }
+        }
+        return db.nextId();
+      });
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };

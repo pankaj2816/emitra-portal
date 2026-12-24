@@ -298,7 +298,7 @@ function gdb_(catalogueRevision, stats) {
   let inTx = false;   // inside the write lock the config is always read from the sheet, never from the cache
   const rowOf = id => { const f = RQ().getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
   // Keep the folder handle only for this invocation, never across requests.
-  let freshId, reserved;
+  let freshId, reserved, numberOnly=false;
   const folders = new Map();
   const folder = name => {
     if (!folders.has(name)) {
@@ -331,7 +331,7 @@ function gdb_(catalogueRevision, stats) {
     } catch (e) {}
     const sheetStart = Date.now();
     if (stats) stats.sheet = true;
-    const n = Math.max(1, CF().getLastRow()); const j = CF().getRange(1, 1, n, 1).getValues().map(v => String(v[0] || '')).join('');
+    const j = CF().getDataRange().getValues().map(v => String(v[0] || '')).join('');
     if (stats && stats.phases) stats.phases.sheet = Date.now()-sheetStart;
     const c = JSON.parse(j);
     if (key) try { cache.put(key, j, 21600); } catch (e) {}
@@ -367,7 +367,8 @@ function gdb_(catalogueRevision, stats) {
       let flushed = false;
       try {
         const out = fn();
-        SpreadsheetApp.flush();
+        // Picking an already reserved number changes only Script Properties.
+        if (!numberOnly || changed.size || stagedConfig) SpreadsheetApp.flush();
         flushed = true;
         // Only expose a new range after the high-water mark is durable.
         if (reserved) {
@@ -379,6 +380,7 @@ function gdb_(catalogueRevision, stats) {
         // Publish versions after the sheet write is visible. A cache failure must
         // not turn a successful write into a failed response.
         reserved = null;
+        numberOnly = false;
         inTx = false;
         try {
           changed.forEach(k => {
@@ -409,6 +411,18 @@ function gdb_(catalogueRevision, stats) {
     rand: () => Utilities.getUuid(),
     // counters in a fixed one-hour window: "count|start time". Bumping never makes the window longer.
     tries: k => Number(String(cache.get(k) || '0').split('|')[0]) || 0,
+    // Read both limits together inside the existing number allocation lock.
+    countRequest: (mobileKey, mobileLimit, totalLimit) => {
+      const counts = cache.getAll([mobileKey,'reqnew']);
+      const now=Date.now(), updates=[];
+      for (const [key,limit] of [[mobileKey,mobileLimit],['reqnew',totalLimit]]) {
+        const [n,t]=String(counts[key]||'0').split('|').map(Number);
+        if (n>=limit) throw Error('BUSY');
+        const start=t||now;
+        updates.push([key,(n+1)+'|'+start,Math.max(1,Math.round(3600-(now-start)/1000))]);
+      }
+      updates.forEach(([key,value,ttl])=>cache.put(key,value,ttl));
+    },
     bump: k => {
       const now = Date.now(), v = String(cache.get(k) || '').split('|'), n = Number(v[0]) || 0, t0 = Number(v[1]) || now;
       const left = Math.max(1, Math.round(3600 - (now - t0) / 1000));
@@ -436,9 +450,7 @@ function gdb_(catalogueRevision, stats) {
     get: id => { const i = rowOf(id); return i > 1 ? JSON.parse(RQ().getRange(i, 7).getValue()) : null; },
     // Match the dedicated JSON field in existing column G. No sheet migration required.
     bySubmission: hash => {
-      const n = RQ().getLastRow();
-      if (n < 2) return null;
-      const hit = RQ().getRange(2, 7, n - 1, 1).createTextFinder('"submission":"' + hash + '"').matchCase(true).findNext();
+      const hit = RQ().getRange('G:G').createTextFinder('"submission":"' + hash + '"').matchCase(true).findNext();
       if (!hit) return null;
       const r = JSON.parse(hit.getValue());
       return r.submission === hash ? r : null;
@@ -466,6 +478,7 @@ function gdb_(catalogueRevision, stats) {
           Number.isSafeInteger(range.end) && range.next > 0 && range.next < range.end) {
         n = range.next++;
         props.setProperty('requestRange1', JSON.stringify(range));
+        numberOnly=true;
       } else {
         const c = cfgRead();
         n = c.next;
