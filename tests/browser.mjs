@@ -124,12 +124,20 @@ try {
   for (const field of ['#cn','#cm','#cnote','#cok','input[data-doc]','.docrow button','[data-act=submitReq]'])
     assert.ok(await page.locator(field).first().isDisabled(),field);
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
+  await page.waitForFunction(()=>{
+    const hi=document.documentElement.lang==='hi';
+    return ['#transferLabel','#transferTime','#transferPercent'].every(id=>
+      /[\u0900-\u097f]/.test(document.querySelector(id).textContent)===hi);
+  });
   assert.ok(await page.locator('#cnote').isDisabled());
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
   page.once('dialog',d=>d.accept());
   await page.locator('#app [data-act=home]').first().click();
   await page.locator('#sgrid [data-arg=aadhaar]').first().click();
   await page.fill('#cn','Second draft');
+  await page.waitForSelector('#transfer',{state:'hidden'});
+  assert.equal(await page.locator('#busy').evaluate(el=>el.hidden),false);
+  console.log('PASS pending progress follows language and leaves the next draft clear');
   release();
   release=undefined;
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.match(/Earlier application saved|पिछला आवेदन सहेजा/));

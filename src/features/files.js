@@ -13,23 +13,18 @@ export default function files({ file, payload, progress, L, API, call, isOld, st
     img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('FILE')); }; img.src = u;
   });
   async function sendApplication(payload) {
-    const show = (message, sent, total) => {
-      if (stage) return stage.progress(sent,total+1);
-      progress?.(message,total ? sent/total : undefined);
-    };
-    const saving = () => progress?.(L('Saving request…', 'आवेदन सहेज रहे हैं…'),1);
     const direct = () => {
       if (stage) throw Error('INTERRUPTED');
-      progress?.(L('Sending documents and saving…', 'दस्तावेज़ भेजकर सहेज रहे हैं…'),0);
+      progress?.('direct');
       return call('createRequest', payload);
     };
     const size = payload.docs.reduce((sum, d) => sum + d.data.length, 0);
     if (size > 30000000) throw new Error('BIG');
     if (prepared) {
-      show(L('Finishing background upload…','अपलोड पूरा हो रहा है…'));
+      progress?.('background');
       const driveTicket = await prepared;
       if (driveTicket) {
-        progress?.(L('Saving request…','आवेदन सहेज रहे हैं…'),1,5);
+        progress?.('ticket');
         try { return await call('createRequest', { ...payload, docs:[], driveTicket }); }
         catch (e) {
           // Missing temporary files are safe to replace only after a confirmed rejection.
@@ -64,7 +59,8 @@ export default function files({ file, payload, progress, L, API, call, isOld, st
     const stagedSize = fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
     const lastBlock = stagedSize < data.length ? data.slice(stagedSize) : undefined;
     let sent = 0;
-    const update = () => show(L('Uploaded ', 'अपलोड हुआ ') + Math.floor(sent * 100 / data.length) + '%', sent, data.length);
+    // Acknowledged blocks are only the transfer phase. Reserve completion for the receipt.
+    const update = () => stage ? stage.progress(sent,data.length+1) : progress?.('parts',sent/data.length);
     update();
     try {
       let next = 0, failure;
@@ -88,8 +84,7 @@ export default function files({ file, payload, progress, L, API, call, isOld, st
       await Promise.all([worker(), worker()]);
       if (failure) throw failure;
       if (stage) return await toDrive({...payload,docs,staged:true,lastBlock});
-      if (lastBlock) show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
-      else saving();
+      progress?.(lastBlock ? 'final' : 'save',sent/data.length);
       return await call('createRequest', { ...payload, docs, staged: true, lastBlock });
     } catch (e) {
       // Only retry directly if the server confirmed no write or lacks this feature.

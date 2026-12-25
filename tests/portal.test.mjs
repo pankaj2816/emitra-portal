@@ -2128,6 +2128,38 @@ test('medium transfer avoids staging only on fast unmetered links and larger upl
   }
 });
 
+test('progress ignores out-of-order tiny tails, budgets Drive saving and releases the panel on failure',async()=>{
+  let ms=0,timer,cleared=false;
+  const time={},meter={value:0},label={},percent={},busy={hidden:false};
+  const panel={querySelector:id=>({'#transferTime':time,'#transferLabel':label,progress:meter,'#transferPercent':percent})[id],
+    replaceChildren(){cleared=true}};
+  const form=vm.runInNewContext(read('src/features/tracking.js').replace('export default ','')+'\ntracking',{
+    document:{getElementById:id=>id==='transfer'?panel:busy},performance:{now:()=>ms},
+    setInterval:fn=>timer=fn,clearInterval:()=>timer=null
+  });
+  const p=payload();
+  p.docs[0].data='A'.repeat(1800010);
+  await assert.rejects(form({L:en=>en,submit:{payload:p,active:()=>true,
+    submissionToken:async()=>({token:'a'.repeat(32)}),
+    sendApplication:async(_,update)=>{
+      update('parts',0);
+      ms=2000;update('parts',0.00001);
+      assert.ok(Number(time.textContent.match(/\d+/)[0])<30);
+      ms=4000;update('parts',0.5);
+      assert.equal(time.textContent,'About 13s left');
+      ms=8000;update('save',1);
+      assert.equal(time.textContent,'About 9s left');
+      assert.equal(label.textContent,'Saving request…');
+      ms=19000;timer();
+      assert.equal(meter.value,95);
+      assert.match(time.textContent,/elapsed/);
+      throw Error('NET');
+    }
+  }}),/NET/);
+  assert.equal(timer,null);
+  assert.ok(panel.hidden && !busy.hidden && cleared);
+});
+
 test('lost final acknowledgement checks only the receipt and never resends files automatically',async()=>{
   const form=vm.runInNewContext(read('src/features/tracking.js').replace('export default ','')+'\ntracking',{});
   for(const found of [true,false]) {

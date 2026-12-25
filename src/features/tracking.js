@@ -92,15 +92,36 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     const budget=7+Math.ceil(size/(slow?100000:600000));
     const start=performance.now();
     const elapsed=()=>(performance.now()-start)/1000;
-    let end=budget, floor=0, anchor=0;
+    // A Drive ticket already covers file storage. Cache blocks still need writing to Drive.
+    const saveBudget=7+Math.ceil(size/1000000);
+    let end=budget, floor=0, anchor=0, uploadStart=0, phase='check', uploaded=0;
+    const saving=['Saving request…','आवेदन सहेज रहे हैं…'];
+    const messages={
+      check:['Checking application…','आवेदन जाँच रहे हैं…'],
+      receipt:['Checking for your receipt…','रसीद जाँच रहे हैं…'],
+      background:['Finishing background upload…','अपलोड पूरा हो रहा है…'],
+      ticket:saving, save:saving,
+      direct:['Sending documents and saving…','दस्तावेज़ भेजकर सहेज रहे हैं…'],
+      final:['Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…']
+    };
     panel.innerHTML=`<div id="transferLabel" role="status"></div>
-      <progress id="transferMeter" aria-labelledby="transferTime" max="100" value="0"></progress>
+      <progress id="transferMeter" aria-labelledby="transferLabel" aria-describedby="transferTime transferPercent" max="100" value="0"></progress>
       <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:14px;font-weight:400">
         <span id="transferTime"></span><strong id="transferPercent"></strong>
       </div>`;
     const label=panel.querySelector('#transferLabel'), meter=panel.querySelector('progress');
     const time=panel.querySelector('#transferTime'), percent=panel.querySelector('#transferPercent');
     function tick() {
+      // The pending receipt still belongs to the old draft after navigation.
+      if (!input.active()) {
+        panel.hidden=true;
+        busy.hidden=false;
+        return;
+      }
+      const title=phase==='parts'
+        ? L('Uploaded '+uploaded+'% of documents', uploaded+'% दस्तावेज़ अपलोड हुए')
+        : L(...messages[phase]);
+      if (label.textContent!==title) label.textContent=title;
       const now=elapsed(), left=Math.ceil(end-now);
       const value=Math.min(95,Math.floor(floor+(95-floor)*(now-anchor)/Math.max(1,end-anchor)));
       meter.value=value;
@@ -110,18 +131,26 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
         : L('Still working · '+seconds+'s elapsed','काम जारी है · '+seconds+' सेकंड हुए');
       if (time.textContent!==text) time.textContent=text;
     }
-    function progress(message,fraction,remaining) {
-      label.textContent=message;
-      if (fraction!==undefined || remaining) {
-        anchor=elapsed();
-        floor=Math.max(meter.value,Math.round((fraction||0)*65));
-        if (remaining) end=anchor+remaining;
-        else if (fraction===0) end=anchor+budget;
-        else if (fraction>0) end=Math.max(anchor+5,anchor/fraction+5);
-      }
+    function progress(next,fraction=0) {
+      const previous=phase;
+      phase=next;
+      anchor=elapsed();
+      uploaded=Math.floor(100*fraction);
+      floor=Math.max(meter.value,Math.round((next==='ticket'?1:fraction)*65));
+      if (next==='receipt' || next==='ticket') end=anchor+5;
+      else if (next==='direct' || (next==='parts' && !fraction)) {
+        uploadStart=anchor;
+        end=anchor+budget;
+      } else if (next==='save' || next==='final') {
+        end=anchor+saveBudget;
+      } else if (next==='parts' && fraction>=0.15) {
+        // Concurrent blocks can arrive out of order. A tiny tail is not a speed sample.
+        const spent=anchor-uploadStart;
+        end=anchor+saveBudget+spent*(1-fraction)/fraction;
+      } else if (previous==='receipt' && next==='check') end=anchor+budget;
       tick();
     }
-    progress(L('Checking application…','आवेदन जाँच रहे हैं…'));
+    tick();
     panel.hidden=false;
     busy.hidden=true;
     const timer=setInterval(tick,250);
@@ -149,12 +178,13 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     payload.submission = token;
     // Resolve a lost acknowledgement before uploading the same documents again.
     const lookup = () => {
-      progress?.(L('Checking for your receipt…','रसीद जाँच रहे हैं…'),undefined,5);
+      progress?.('receipt');
       return call('createRequest', { ...payload, docs: [], receiptOnly: true });
     };
     const prior = retry && await lookup();
     // Recheck before spending mobile data on medium and large uploads.
     if (!prior && API && size > 1800000) {
+      progress?.('check');
       const live = await call('getPublic');
       if (!validCatalogue(live)) throw Error('NET');
       const current = live.services.find(x => x.id === payload.svc);
