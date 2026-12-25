@@ -2583,7 +2583,7 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details','आपकी जानकारी')}</h3></div>
     <label for="cm">${L('Mobile number','मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
     ${early&&!withdrawn&&ready===need&&Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000?`<div class="note">
-    <p class="small" id="earlyInfo">${L('Optional. Upload to the shop’s Drive while you finish. Only Send submits. Unsent files go to Drive trash at cleanup after 30 minutes.','वैकल्पिक। जानकारी भरते समय दुकान के Drive पर अपलोड करें। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा की फ़ाइलें 30 मिनट बाद सफ़ाई पर ट्रैश में जाएँगी।')}</p>
+    <p class="small" id="earlyInfo">${L('Ready? Skip this and tap Send below for the quickest receipt. Still filling in details? Upload to the shop’s Drive now. Only Send submits. Unsent files go to Drive trash at cleanup after 30 minutes.','तैयार हैं? जल्दी रसीद के लिए इसे छोड़कर नीचे भेजें दबाएँ। जानकारी भर रहे हैं तो अभी दुकान के Drive पर अपलोड कर सकते हैं। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा की फ़ाइलें 30 मिनट बाद सफ़ाई पर ट्रैश में जाएँगी।')}</p>
     <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Upload now','अभी अपलोड करें')}</button>
     <span role="status" id="earlyStatus" class="small"></span></div>`:''}
     <label for="cn">${L('Full name','पूरा नाम')}</label><input id="cn" autocomplete="name">

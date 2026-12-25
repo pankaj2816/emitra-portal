@@ -73,6 +73,7 @@ try {
     await page.fill('#cm','9000000001');
     const pre=early && bytes>25000;
     assert.equal(calls.filter(x=>x!=='getPublic').length,0);
+    if(local && bytes>25000) assert.match(await page.innerText('#earlyInfo'),/Skip this and tap Send/);
     if(pre){
       if(scenario==='expired') await page.evaluate(()=>{
         const timer=window.setTimeout;
