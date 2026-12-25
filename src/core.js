@@ -986,6 +986,15 @@ function makeCore(db) {
           }
           if (Object.values(content).some(Boolean)) c.content=content;
           else delete c.content;
+        } else if (p.action==='serviceOrder') {
+          // Reorder only the current records under the config lock. Never accept client service data.
+          const byId=new Map(c.services.map(s=>[s.id,s]));
+          const current=c.services.map(s=>s.id);
+          const same=ids=>Array.isArray(ids) && ids.length===current.length && current.every((id,i)=>ids[i]===id);
+          if (!same(p.previous) && !same(p.ids)) E('CHANGED');
+          if (!Array.isArray(p.ids) || p.ids.length!==current.length || new Set(p.ids).size!==current.length ||
+              !p.ids.every(id=>byId.has(id))) E('ACTION');
+          c.services=p.ids.map(id=>byId.get(id));
         } else if (p.action==='category') {
           const list=c.categories || (c.categories=[]);
           const current=list.find(x=>x.id===p.id);

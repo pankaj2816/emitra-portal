@@ -331,6 +331,17 @@ header nav.links button{border-radius:var(--r1)}
 #toast{border-radius:var(--r2);box-shadow:var(--sh2)}
 .okbig{display:grid;place-items:center;margin:var(--s3) auto}.okbig .ic{width:56px;height:56px;color:var(--ok);stroke-width:2.4}
 ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2)}
+#serviceOrder{margin:12px 0;padding:0;max-height:52vh;overflow:auto;overscroll-behavior:contain;list-style:none}
+#serviceOrder li{display:flex;align-items:center;gap:4px;padding:6px 0;border-block:2px solid transparent;box-shadow:inset 0 -1px var(--line)}
+#serviceOrder .orderName{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;line-height:1.35}
+#serviceOrder .orderGrip{cursor:grab;touch-action:none;user-select:none;color:var(--mut);flex:none;padding:11px 9px}
+#serviceOrder .orderGrip:before{content:"";display:block;width:16px;height:24px;background:radial-gradient(circle,currentColor 2px,transparent 2.5px) 0 0/8px 8px}
+#serviceOrder button{font-size:19px;min-width:36px;min-height:42px;padding:3px}
+#serviceOrder li.moved,#serviceOrder li.moving{background:var(--soft)}
+#serviceOrder li.before{border-top-color:var(--rani)}
+#serviceOrder li.after{border-bottom-color:var(--rani)}
+#orderStatus{margin-top:6px;overflow-wrap:anywhere}
+@media(max-width:400px){#modal .box:has(#serviceOrder){padding:14px}#serviceOrder .orderGrip{padding-inline:7px}}
 .icon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(105px,100%),1fr));gap:8px}
 .icon-grid .icon-choice{display:flex;flex-direction:column;gap:6px;min-height:88px;font-size:14px;padding:8px 4px;line-height:1.25}
 .icon-choice[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--rani);background:var(--soft)}
@@ -906,10 +917,10 @@ return`<section class="hero band"><div class="wrap"><div>
   <div class="row heroBtns"><button class="gold big" data-act="toSvc">${ic('grid')}${L('Choose a service','सेवा चुनें')}</button><button class="ghostw big" data-act="toTrack">${ic('track')}${L('Track my request','मेरा आवेदन देखें')}</button></div>
   </div>${heroArt}</div></section>
   <div id="bulletins">${bulletins()}</div>
-  <section class="band"><div class="wrap"><h2>${L('How it works','कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i,e,h,de,dh],k)=>`<li>${ic(i)}<b>${k+1}. ${L(e,h)}</b><span class="muted">${L(de,dh)}</span></li>`).join('')}</ol></div></section>
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services','सेवाएँ')}</h2>
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar','खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search','खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
+  <section class="band"><div class="wrap"><h2>${L('How it works','कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i,e,h,de,dh],k)=>`<li>${ic(i)}<b>${k+1}. ${L(e,h)}</b><span class="muted">${L(de,dh)}</span></li>`).join('')}</ol></div></section>
   <div id="savedRequests">${savedRequests()}</div>
   ${appCard()?`<div class="wrap" style="margin-top:8px">${appCard()}</div>`:''}
   <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request','अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.','आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
@@ -1395,14 +1406,126 @@ toast(L('Saved','सेव हो गया'));
 if(e.message?.includes('CHANGED')&&token===ui.pin&&O){
 try{
 const cfg=await call('ownerCfg',token);
-if(token===ui.pin&&O){O.cfg=cfg;if(ui.view==='services')render();}
+if(token===ui.pin&&O){
+O.cfg=cfg;
+if(ui.view==='services')render();
+if(p.action==='serviceOrder'&&b.isConnected&&$('#modal.on')){
+openServiceOrder();
+return toast(L('The list changed. Review the latest order and try again.','सूची बदल गई। नया क्रम जाँचकर फिर कोशिश करें।'));
+}
+}
 }catch(err){return ownerErr(err);}
 }
 ownerErr(e);
 }finally{b.disabled=false;}
 }
+function openServiceOrder(){
+const token=ui.pin;
+const items=O.cfg.services.slice(),ids=()=>items.map(s=>s.id),previous=ids();
+openModal(L('Reorder services','सेवाओं का क्रम बदलें'),`
+    <p class="small muted">${L('Drag a handle or use the arrows. Customers see numbered services in this order.','हैंडल खींचें या तीर दबाएँ। ग्राहकों को नंबर वाली सेवाएँ इसी क्रम में दिखेंगी।')}</p>
+    <div id="orderEditor">
+      <ol id="serviceOrder"></ol>
+      <div class="row sp"><button id="resetOrder">${L('Reset','पहले जैसा करें')}</button>
+      <button class="pri" id="saveOrder">${L('Save order','क्रम सहेजें')}</button></div>
+      <div role="status" class="small" id="orderStatus"></div>
+    </div>`);
+const editor=$('#orderEditor'),list=$('#serviceOrder'),save=$('#saveOrder'),reset=$('#resetOrder');
+const original=items.slice();
+let drag;
+function draw(){
+let rank=0;
+list.innerHTML=items.map((s,i)=>{
+const name=esc(nm(s));
+const control=(move,icon,title,disabled)=>`<button class="sm" data-move="${move}" title="${title}" aria-label="${title} · ${name}" ${disabled?'disabled':''}>${icon}</button>`;
+return`<li data-index="${i}">
+        <span class="orderGrip" aria-hidden="true"></span>
+        <span class="orderName">${s.active?`<b>${++rank}.</b>`:`<small class="muted">${L('Hidden','छिपी')}</small>`} ${name}</span>
+        ${control('first','↟',L('Move to top','सबसे ऊपर करें'),!i)}
+        ${control('up','↑',L('Move up','ऊपर करें'),!i)}
+        ${control('down','↓',L('Move down','नीचे करें'),i===items.length-1)}
+      </li>`;
+}).join('');
+reset.disabled=save.disabled=items.every((s,i)=>s.id===previous[i]);
+}
+function move(from,to,action){
+if(from===to||to<0||to>=items.length||editor.inert)return;
+items.splice(to,0,items.splice(from,1)[0]);
+draw();
+const row=list.children[to];
+row.classList.add('moved');
+if(action)(row.querySelector(`[data-move="${action}"]:enabled`)||row.querySelector('button:enabled'))?.focus({preventScroll:true});
+row.scrollIntoView({block:'nearest'});
+$('#orderStatus').textContent=nm(items[to])+L(' moved.',' का क्रम बदला।');
+}
+list.onclick=e=>{
+const b=e.target.closest('[data-move]');
+if(!b||drag)return;
+const from=Number(b.parentNode.dataset.index),action=b.dataset.move;
+move(from,action==='first'?0:from+(action==='up'?-1:1),action);
+};
+function target(y){
+const rows=list.children;
+const bounds=list.getBoundingClientRect();
+const at=Math.max(bounds.top+2,Math.min(y,bounds.bottom-2));
+for(let i=0;i<rows.length;i++)if(rows[i].getBoundingClientRect().bottom>=at)return i;
+return rows.length-1;
+}
+function track(){
+if(!drag||!list.isConnected||!$('#modal.on'))return;
+const bounds=list.getBoundingClientRect(),y=drag.y;
+if(y<bounds.top+28)list.scrollTop-=7;
+else if(y>bounds.bottom-28)list.scrollTop+=7;
+const to=target(y);
+if(drag.to!==to){
+list.children[drag.to].classList.remove('before','after');
+if(drag.from!==to)list.children[to].classList.add(drag.from<to?'after':'before');
+drag.to=to;
+}
+drag.frame=requestAnimationFrame(track);
+}
+list.onpointerdown=e=>{
+if(!e.target.matches('.orderGrip')||drag||e.button!==0||editor.inert)return;
+const from=Number(e.target.parentNode.dataset.index);
+e.preventDefault();
+list.setPointerCapture(e.pointerId);
+drag={id:e.pointerId,from,to:from,y:e.clientY};
+list.children[from].classList.add('moving');
+};
+list.onpointermove=e=>{
+if(drag&&e.pointerId===drag.id){
+drag.y=e.clientY;
+if(!drag.frame)track();
+}
+};
+list.onpointercancel=list.onlostpointercapture=list.onpointerup=e=>{
+if(!drag||e.pointerId!==drag.id)return;
+const{from,to,frame}=drag;
+drag=null;
+cancelAnimationFrame(frame);
+list.children[from].classList.remove('moving');
+list.children[to].classList.remove('before','after');
+if(e.type==='pointerup'&&frame)move(from,target(e.clientY));
+};
+reset.onclick=()=>{
+if(drag)return;
+items.splice(0,items.length,...original);
+draw();
+list.scrollTop=0;
+$('#orderStatus').textContent=L('Original order restored.','पहले वाला क्रम वापस आ गया।');
+};
+save.onclick=async()=>{
+if(editor.inert||drag||!O||token!==ui.pin)return;
+editor.inert=true;
+try{await manageWebsite(save,{action:'serviceOrder',previous,ids:ids()});}
+finally{editor.inert=false;}
+};
+draw();
+$('#modal .box').scrollTop=0;
+list.querySelector('button:enabled')?.focus({preventScroll:true});
+}
 function vServices(){
-return`<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services','सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.','ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><div class="row">${categoryButton()}<button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service','सेवा जोड़ें')}</button></div></div><div class="card">
+return`<section class="band"><div class="wrap">${onav()}<div class="pagehead row sp"><div><h1>${L('Services','सेवाएँ')}</h1><p class="muted">${L('What customers can choose, with your fee and the documents needed.','ग्राहक क्या चुन सकते हैं, आपके शुल्क और ज़रूरी दस्तावेज़ों के साथ।')}</p></div><div class="row">${O.cfg.services.length>1?`<button data-act="orderServices">⇅ ${L('Reorder services','सेवाओं का क्रम बदलें')}</button>`:''}${categoryButton()}<button class="pri" data-act="editSvc" data-arg="">+ ${L('Add service','सेवा जोड़ें')}</button></div></div><div class="card">
   ${categoryPanel()}<table class="stack"><thead><tr><th>${L('Service','सेवा')}</th><th>${L('Fee','शुल्क')}</th><th>${L('Documents','दस्तावेज़')}</th><th>${L('Shown','दिख रही')}</th></tr></thead><tbody>${O.cfg.services.map(s=>`<tr class="click" data-act="editSvc" data-arg="${esc(s.id)}" tabindex="0"><td><b>${esc(s.en)}</b><br><span class="muted small">${esc(s.hi)}</span></td><td>${rupee(s.fee)}</td><td>${s.docs.length}</td><td>${s.active?L('Yes','हाँ'):L('Hidden','छिपी')}</td></tr>`).join('')}</tbody></table></div></div></section>`;
 }
 function vOSvc(){
@@ -2271,6 +2394,7 @@ const confirmed=OR.cleanupFile&&$('#confirmGone');
 if(confirmed&&confirmed.checked&&confirmed.value===OR.cleanupFile)params.confirmGone=OR.cleanupFile;
 await writeRequest('delete',params,b);
 },
+orderServices:()=>openServiceOrder(),
 editSvc:a=>{
 const s=O.cfg.services.find(x=>x.id===a);
 serviceDraft=s?{...s,cat:catOf(s),docs:s.docs.map(d=>({...d})),fields:s.fields.slice()}:

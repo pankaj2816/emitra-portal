@@ -136,7 +136,7 @@ try {
   const firstDelivery=page.waitForResponse(r=>r.request().method()==='POST' && r.request().postDataJSON().fn==='reportSpeed');
   await page.goto(host);
   await page.waitForSelector('#sgrid button');
-  assert.equal(await page.locator('.how4').evaluate(el=>el.closest('section').nextElementSibling.id),'services');
+  assert.equal(await page.locator('.how4').evaluate(el=>el.closest('section').previousElementSibling.id),'services');
   await page.waitForFunction(() => localStorage.getItem('ss-pub-at'));
   assert.equal(reports[0],undefined);
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('ss-timing-v1'))?.catalogueCount);

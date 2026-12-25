@@ -2605,3 +2605,27 @@ test('missing Drive files fall back to retryable blocks on slow connections, nev
     }
   }
 });
+
+test('only the owner can reorder services, including hidden services, without overwriting other edits',()=>{
+  const {api,db}=setup();
+  const token=api.ownerLogin('123456'), original=api.ownerCfg(token).services;
+  const previous=original.map(s=>s.id), ids=previous.slice().reverse();
+  const change={action:'serviceOrder',previous,ids};
+  assert.throws(()=>api.ownerManage('expired',change),/SESSION/);
+  for(const bad of [undefined,ids.slice(1),[ids[1],...ids.slice(1)],['missing',...ids.slice(1)],[...ids,'extra']]){
+    assert.throws(()=>api.ownerManage(token,{...change,ids:bad}),/ACTION/);
+  }
+  assert.equal(JSON.stringify(api.ownerCfg(token).services),JSON.stringify(original));
+  const updated=api.ownerSaveService(token,{...original[0],active:false,fee:432});
+  const result=api.ownerManage(token,change);
+  assert.equal(JSON.stringify(result.services),JSON.stringify(updated.slice().reverse()));
+  assert.equal(result.services.at(-1).fee,432);
+  assert.equal(JSON.stringify(api.getPublic().services),JSON.stringify(result.services.filter(s=>s.active)));
+  assert.equal(JSON.stringify(api.ownerManage(token,change).services),JSON.stringify(result.services));
+  assert.throws(()=>api.ownerManage(token,{...change,ids:[...ids.slice(1),ids[0]]}),/CHANGED/);
+  api.ownerDelService(token,ids[0]);
+  assert.throws(()=>api.ownerManage(token,{...change,previous:ids}),/CHANGED/);
+  assert.ok(!api.ownerCfg(token).services.some(s=>s.id===ids[0]));
+  db.isOwner=()=>false;
+  assert.throws(()=>api.ownerManage(token,change),/NOTOWNER/);
+});
