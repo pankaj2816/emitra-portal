@@ -305,8 +305,10 @@ function gdb_(catalogueRevision, stats) {
     if (!folders.has(name)) {
       // Only the allocator can issue a fresh ID. Corrections still reuse the original folder.
       if (name === freshId) {
-        folders.set(name, ROOT().createFolder(name));
-        return folders.get(name);
+        const dir=ROOT().createFolder(name);
+        privateFolder(dir);
+        folders.set(name,dir);
+        return dir;
       }
       const it = ROOT().getFoldersByName(name);
       folders.set(name, it.hasNext() ? it.next() : ROOT().createFolder(name));
@@ -352,16 +354,18 @@ function gdb_(catalogueRevision, stats) {
     if (typeof ticket!=='string' || !/^[0-9a-f-]{36}$/i.test(ticket)) throw Error('PARTS');
     return 'driveTemp1:'+sha_(ticket);
   };
+  const privateFolder = dir => {
+    const owner=Session.getEffectiveUser().getEmail();
+    if (dir.getSharingAccess()!==DriveApp.Access.PRIVATE ||
+        dir.getEditors().concat(dir.getViewers()).some(u=>!owner || u.getEmail()!==owner)) throw Error('PRIVATE');
+  };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
     beginStage: (id,submission,schema) => {
       if (id!==freshId) throw Error('STATE');
       ensureWorker_();
-      const dir=folder(id), owner=Session.getEffectiveUser().getEmail();
-      // Reject shared folders, including inherited individual or group access.
-      if (dir.getSharingAccess()!==DriveApp.Access.PRIVATE ||
-          dir.getEditors().concat(dir.getViewers()).some(u=>!owner || u.getEmail()!==owner)) throw Error('PRIVATE');
+      const dir=folder(id);
       const ticket=Utilities.getUuid();
       props.setProperty(stageKey(ticket), JSON.stringify({id,submission,schema,folder:dir.getId(),expires:Date.now()+1800000}));
       return ticket;
@@ -369,11 +373,55 @@ function gdb_(catalogueRevision, stats) {
     finishStage: (ticket,docs) => {
       const key=stageKey(ticket), temp=JSON.parse(props.getProperty(key)||'null');
       if (!temp || temp.id!==freshId || temp.expires<=Date.now()) throw Error('PARTS');
-      // No ticket, file data or mobile number is persisted in this manifest.
-      props.setProperty(key,JSON.stringify({...temp,docs}));
+      // Leave room for multibyte filenames and Hindi labels in each property.
+      const raw=JSON.stringify({...temp,docs});
+      if (raw.length<=2600) props.setProperty(key,raw);
+      else {
+        const chunks=JSON.stringify(docs).match(/[\s\S]{1,1900}/gu);
+        const values={[key]:JSON.stringify({...temp,ids:docs.map(d=>d.id),parts:chunks.length})};
+        chunks.forEach((chunk,i)=>{values[key+':'+i]=chunk;});
+        props.setProperties(values);
+      }
+      return temp.expires-Date.now();
     },
-    readStage: ticket => JSON.parse(props.getProperty(stageKey(ticket))||'null'),
-    clearStage: ticket => props.deleteProperty(stageKey(ticket)),
+    // Drive reads must not hold the application write lock. Reread the ticket inside it.
+    verifyStage: (ticket,submission) => {
+      const temp=JSON.parse(props.getProperty(stageKey(ticket))||'null');
+      if (!temp || temp.expires<=Date.now() || temp.submission!==submission) return false;
+      const expected=new Set(temp.ids || (temp.docs||[]).map(d=>d.id));
+      if (!expected.size) return false;
+      try {
+        const dir=DriveApp.getFolderById(temp.folder);
+        if (dir.isTrashed() || dir.getName()!==temp.id || dir.getFolders().hasNext()) return false;
+        privateFolder(dir);
+        const files=dir.getFiles();
+        while (files.hasNext()) {
+          const f=files.next();
+          if (!f.isTrashed() && !expected.delete(f.getId())) return false;
+        }
+        return !expected.size;
+      } catch (err) {
+        if (err.message==='PRIVATE') throw err;
+        if (/no item with the given id could be found|file not found|does not exist/i.test(err.message)) return false;
+        throw Error('INTERRUPTED');
+      }
+    },
+    readStage: ticket => {
+      const key=stageKey(ticket),temp=JSON.parse(props.getProperty(key)||'null');
+      if (temp && temp.parts) {
+        try {
+          const raw=Array.from({length:temp.parts},(_,i)=>props.getProperty(key+':'+i)).join('');
+          temp.docs=JSON.parse(raw);
+          if (JSON.stringify(temp.ids)!==JSON.stringify(temp.docs.map(d=>d.id))) throw Error('PARTS');
+        } catch (err) { throw Error('PARTS'); }
+      }
+      return temp;
+    },
+    clearStage: ticket => {
+      const key=stageKey(ticket),item=JSON.parse(props.getProperty(key)||'null');
+      if (item) clearStageMarker_(props,key,item);
+    },
+    hasRequest: id => rowOf(id)>1,
     paymentUpi: () => cfgRead(true).shop.upi,
     deferApproval: (id, file) => props.setProperty('pendingApproval:' + file, id),
     pendingApprovals: () => Object.entries(props.getProperties())
@@ -480,11 +528,12 @@ function gdb_(catalogueRevision, stats) {
       return r.submission === hash ? r : null;
     },
     all: () => { const n = RQ().getLastRow(); return n < 2 ? [] : RQ().getRange(2, 7, n - 1, 1).getValues().filter(v => v[0]).map(v => JSON.parse(v[0])); },
-    put: r => {
+    put: (r, insertOnly=false) => {
       changed.add('rqv');
       const vals = [safe(r.id), new Date(r.created), safe(r.status), safe(r.name), safe(r.mobile), safe(r.svc), JSON.stringify(r)];
       if (r.id === freshId) { RQ().appendRow(vals); freshId = null; return; }
       const i = rowOf(r.id);
+      if (insertOnly && i>1) throw Error('STATE');
       if (i > 1) RQ().getRange(i, 1, 1, 7).setValues([vals]); else RQ().appendRow(vals);
     },
     del: id => { const i = rowOf(id); if (i > 1) RQ().deleteRow(i); changed.add('rqv'); },
@@ -641,7 +690,7 @@ function run_(fn, args, revision, stats, saveMs) {
     // Time each outer operation once. A transaction includes lock wait and flush.
     let timing = false;
     for (const [name,phase] of Object.entries({tx:'sheets',bySubmission:'sheets',cfg:'sheets',
-        saveFile:'drive',queueAlert:'alerts',notify:'alerts'})) {
+        saveFile:'drive',verifyStage:'drive',queueAlert:'alerts',notify:'alerts'})) {
       const original = db[name];
       db[name] = (...a) => {
         if (timing) return original(...a);
@@ -698,7 +747,7 @@ function drainAlerts_() {
     if (Date.now()-start>180000) break;
     try { dispatchAlert_(key.slice(7)); } catch (e) { console.warn('Alert job pending'); }
   }
-  for (const key of keys.filter(k=>k.startsWith('driveTemp1:'))) {
+  for (const key of keys.filter(k=>/^driveTemp1:[a-f0-9]{64}$/.test(k))) {
     if (Date.now()-start>240000) break;
     try { expireTemp_(props,key); } catch (e) { console.warn('Temporary folder pending review'); }
   }
@@ -715,13 +764,34 @@ function expireTemp_(props,key) {
   try {
     const item=read();
     if (!item || !Number.isFinite(item.expires) || item.expires>Date.now() || !/^MC-\d+$/.test(item.id)) return;
-    if (!gdb_().get(item.id)) {
+    // Check column A independently of the row JSON, including pending or damaged records.
+    if (!gdb_().hasRequest(item.id)) {
       const dir=DriveApp.getFolderById(item.folder);
       if (dir.getName()!==item.id) return;
-      if (!dir.isTrashed()) dir.setTrashed(true);
+      if (!dir.isTrashed()) {
+        const owned=new Set(item.ids || (item.docs||[]).map(d=>d.id));
+        const files=dir.getFiles(),ours=[];
+        let extra=dir.getFolders().hasNext();
+        while (files.hasNext()) {
+          const f=files.next();
+          if (owned.has(f.getId())) ours.push(f);
+          else extra=true;
+        }
+        if (!extra) dir.setTrashed(true);
+        else {
+          // A folder changed by the owner must never take unrelated contents to trash.
+          for (const f of ours) if (!f.isTrashed()) f.setTrashed(true);
+          if (!owned.size) { console.warn('Incomplete temporary folder needs review'); return; }
+        }
+      }
     }
-    props.deleteProperty(key);
+    clearStageMarker_(props,key,item);
   } finally { lock.releaseLock(); }
+}
+
+function clearStageMarker_(props,key,item) {
+  for (let i=0;i<(item.parts||0);i++) props.deleteProperty(key+':'+i);
+  props.deleteProperty(key);
 }
 
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).

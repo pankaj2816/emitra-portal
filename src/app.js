@@ -52,6 +52,7 @@ const ERR = {
   CATEGORY: ['Choose a unique category name or select an existing category.', 'अलग श्रेणी नाम लिखें या मौजूदा श्रेणी चुनें।'],
 // @owner-end
   FEE: ['Enter a non-negative amount with at most two decimal places.', 'शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
+  PRIVATE: ['Private storage is unavailable. Please contact the shop.', 'निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।'],
   SCHEMA: ['Requirements or fees changed. Review the service again before sending.', 'दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
   CLEANUP: ['Deletion incomplete. Open the request to retry cleanup.', 'हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
   INTERRUPTED: ['Upload interrupted. Your files are still selected. Check your connection and try again.', 'अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],

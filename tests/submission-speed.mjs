@@ -54,10 +54,10 @@ try {
     await new Promise(r=>setTimeout(r,500));
     if(mode==='failed' && msg.fn==='stageDrive')return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});
     if(mode==='evicted' && final?.driveTicket){mode='';return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});}
-    const v=msg.fn==='stageDrive'?{ticket:'prepared'}:msg.fn==='uploadPart'?msg.a[3].length:msg.a[0].receiptOnly?null:{id:'TEST',key:'local'};
+    const v=msg.fn==='stageDrive'?{ticket:'prepared',validFor:1795000}:msg.fn==='uploadPart'?msg.a[3].length:msg.a[0].receiptOnly?null:{id:'TEST',key:'local'};
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v}});
   });
-  for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','failed','recheck']:['standard']){
+  for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','late','failed','recheck']:['standard']){
   for(const bytes of (scenario==='standard'||scenario==='ready'?[25000,850000,1600000]:[850000])){
     mode=scenario; drive=final=null;parts.clear();calls.length=0;
     await page.goto('about:blank');
@@ -75,7 +75,7 @@ try {
     if(pre){
       if(scenario==='expired') await page.evaluate(()=>{
         const timer=window.setTimeout;
-        window.setTimeout=(fn,ms,...a)=>ms===1200000?(window.expireUpload=fn,0):timer(fn,ms,...a);
+        window.setTimeout=(fn,ms,...a)=>ms===1780000?(window.expireUpload=fn,0):timer(fn,ms,...a);
       });
       await page.click('[data-act=earlyUpload]');
       assert.equal(await page.isVisible('[data-act=earlyUpload]'),false);
@@ -86,9 +86,14 @@ try {
       else if(scenario!=='instant') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('Tap Send'));
       assert.equal(final,null);
       if(scenario==='expired') {
-        await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+1250000;window.expireUpload()});
+        await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+1781000;window.expireUpload()});
         assert.ok(await page.isVisible('[data-act=earlyUpload]'));
         assert.match(await page.innerText('#earlyStatus'),/upload on Send/);
+      }
+      if(scenario==='late'){
+        await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+1500000});
+        await page.fill('#cm','9000000001');
+        assert.match(await page.innerText('#earlyStatus'),/Tap Send/);
       }
       if(scenario==='recheck'){
         await page.check('#cok');

@@ -454,6 +454,7 @@ CHANGED:['The saved details changed. Reopen and review them.','जानका�
 SVCCHANGED:['This service changed. Your draft is still here. Reopen it from Services to see the latest version.','सेवा बदल गई है। आपका ड्राफ़्ट यहाँ है। नई जानकारी के लिए सेवाएँ से दोबारा खोलें।'],
 CATEGORY:['Choose a unique category name or select an existing category.','अलग श्रेणी नाम लिखें या मौजूदा श्रेणी चुनें।'],
 FEE:['Enter a non-negative amount with at most two decimal places.','शून्य या उससे अधिक राशि लिखें, दशमलव के बाद अधिकतम दो अंक।'],
+PRIVATE:['Private storage is unavailable. Please contact the shop.','निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।'],
 SCHEMA:['Requirements or fees changed. Review the service again before sending.','दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
 CLEANUP:['Deletion incomplete. Open the request to retry cleanup.','हटाना अधूरा है। आवेदन खोलकर फिर प्रयास करें।'],
 INTERRUPTED:['Upload interrupted. Your files are still selected. Check your connection and try again.','अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
@@ -1187,13 +1188,13 @@ const{mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,c
 const mobile=mob(val('cm')),service=pinnedService;
 if(!/^[6-9]\d{9}$/.test(mobile)){$('#cm').focus();return toast(L('Enter your mobile number first.','पहले मोबाइल नंबर डालें।'));}
 const files=Object.entries(pending),submission=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
-const job={service,mobile,files,submission,start:Date.now(),progress:0};
+const job={service,mobile,files,submission,deadline:Date.now()+1200000,progress:0};
 set(job);
 job.update=(serviceNow,selected)=>{
 const status=$('#earlyStatus');
 const changed=job.mobile!==mob(val('cm'))||Object.keys(selected).length!==files.length||
 files.some(([i,d])=>selected[i]!==d);
-if(!status||changed||job.service!==serviceNow||Date.now()-job.start>=1200000){
+if(!status||changed||job.service!==serviceNow||Date.now()>=job.deadline){
 set(null);
 if(changed&&$('#cok'))$('#cok').checked=false;
 if(status){
@@ -1217,12 +1218,23 @@ if(!active()||!current||serviceSchema(current)!==serviceSchema(service))throw Er
 job.started=true;
 const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
 return featureTask('files',{payload:{docs,mobile,submission,svc:service.id,schema:serviceSchema(service),website:val('cweb')},$,L,API,call,isOld,
-stage:{active,progress:(n,total)=>{job.progress=total?Math.floor(n*100/total):null;if(get()===job)updateEarly();}}});
-}).catch(()=>{
+stage:{active,progress:(n,total,validFor)=>{
+if(get()!==job)return;
+if(Number.isFinite(validFor)){
+const wait=Math.max(0,Math.min(validFor,1800000)-15000);
+job.deadline=Date.now()+wait;
+setTimeout(updateEarly,wait);
+}
+job.progress=total?Math.floor(n*100/total):null;
+updateEarly();
+}}});
+}).catch(err=>{
 if(active()){
 set(null);
 $('[data-act=earlyUpload]').hidden=false;
-$('#earlyStatus').textContent=L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
+$('#earlyStatus').textContent=err.message==='PRIVATE'
+?L('Private storage is unavailable. Please contact the shop.','निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।')
+:L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
 }
 return null;
 });
@@ -1346,8 +1358,7 @@ if(driveTicket){
 saving();
 try{return await call('createRequest',{...payload,docs:[],driveTicket});}
 catch(e){
-if(e.message==='PARTS'||isOld(e))return await direct();
-throw e;
+if(e.message!=='PARTS'&&!isOld(e))throw e;
 }
 }
 }
@@ -1359,7 +1370,7 @@ if(!stage.active())throw Error('INTERRUPTED');
 stage.progress(0,0);
 const result=await call('stageDrive',{...input,optIn:true});
 if(!result?.ticket)throw Error('PARTS');
-stage.progress(1,1);
+stage.progress(1,1,result.validFor);
 return result.ticket;
 };
 if(!API||size<=step)return await direct();

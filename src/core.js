@@ -544,8 +544,10 @@ function makeCore(db) {
       });
       const ticket=db.beginStage(id,submissionHash(p,mobile),db.hash(schema(s)));
       const docs=saveFiles(id,list,true);
-      db.finishStage(ticket,docs);
-      return {ticket};
+      let validFor;
+      try { validFor=db.finishStage(ticket,docs); }
+      catch (err) { drop(docs); throw err; }
+      return {ticket,validFor};
     },
     createRequest(p) {
       p = p || {};
@@ -559,14 +561,15 @@ function makeCore(db) {
       const submission = p.submission ? submissionHash(p,mobile) : '';
       const findExisting = () => submission && db.bySubmission(submission);
       const receipt = r => ({ id: r.id, key: r.key, request: forCustomer(r) });
-      const previous = p.driveTicket && !p.receiptOnly ? null : findExisting();
+      const staged = !!p.driveTicket && !p.receiptOnly;
+      const usable=staged && submission && db.verifyStage && db.verifyStage(p.driveTicket,submission);
+      const previous = usable ? null : findExisting();
       if (previous && previous.cleanup) E('STATE');
       if (previous) return receipt(previous);
       if (p.receiptOnly) return null;
       if (!s) E(p.schema !== undefined ? 'SCHEMA' : 'SERVICE');
       if (p.schema !== undefined && p.schema !== schema(s)) E('SCHEMA');
-      const staged = !!p.driveTicket;
-      if (staged && (!submission || !db.readStage || p.staged || p.docs?.length)) E('PARTS');
+      if (staged && (!usable || !db.readStage || p.staged || p.docs?.length)) E('PARTS');
       const list = staged ? [] : applicationFiles(p,s);
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
       const km = 'reqmob:' + mobile;
@@ -603,7 +606,7 @@ function makeCore(db) {
               r.docs=temp.docs;
               r.consent.background=true;
             }
-            db.put(r);
+            db.put(r,staged);
           }
           return found;
         });

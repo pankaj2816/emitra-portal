@@ -1,0 +1,220 @@
+export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, docRows: legacyRows, draw, view, CONSENT_SIGN, ic,
+  payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, service, pinnedService, pending, icOf, ui, toast,
+  vHome, CONSENT_UP, canvas, submit, receipt, early, earlyTask }) {
+  if (draw) {
+    const {a, openModal, $} = draw;
+    openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`);
+    return pad($('#dsig'));
+  }
+  if (view) {
+    const {a,t,openModal,showFile,$} = view;
+    const f = selectedDoc(a); if (!f) return; const row = t && t.closest('.docrow'), title = row ? row.querySelector('.n b').childNodes[0].textContent.trim() : f.name;
+    const tip = `<p class="note small">${L('Check that all text, photo and numbers are clear and easy to read. If it is blurry, dark or cut off, close this and tap Retake.', 'देखें कि सारा लिखा हुआ, फोटो और नंबर साफ़ पढ़ने में आ रहे हैं। अगर धुंधला, अंधेरा या कटा हुआ है तो बंद करके "फिर से" दबाएँ।')}</p>`;
+    if (/^data:image\//.test(f.data)) return openModal(title, `${tip}<img src="${esc(f.data)}" alt="">`);
+    showFile(f, title); $('#mb').insertAdjacentHTML('afterbegin', tip);
+    return;
+  }
+  if (canvas) return pad(canvas);
+  // @form-begin
+  if (earlyTask) {
+    const {mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,get,set,updateEarly}=earlyTask;
+    const mobile=mob(val('cm')), service=pinnedService;
+    if (!/^[6-9]\d{9}$/.test(mobile)) { $('#cm').focus(); return toast(L('Enter your mobile number first.','पहले मोबाइल नंबर डालें।')); }
+    const files=Object.entries(pending), submission=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
+    const job={service,mobile,files,submission,deadline:Date.now()+1200000,progress:0};
+    set(job);
+    job.update=(serviceNow,selected)=>{
+      const status=$('#earlyStatus');
+
+      const changed=job.mobile!==mob(val('cm')) || Object.keys(selected).length!==files.length ||
+        files.some(([i,d])=>selected[i]!==d);
+      if (!status || changed || job.service!==serviceNow || Date.now()>=job.deadline) {
+        set(null);
+        if (changed && $('#cok')) $('#cok').checked=false;
+        if (status) {
+          status.textContent=L('Files will upload on Send.','भेजें दबाने पर फाइलें अपलोड होंगी।');
+          $('[data-act=earlyUpload]').hidden=false;
+        }
+        return;
+      }
+      $('[data-act=earlyUpload]').hidden=true;
+      status.textContent=job.progress===null ? L('Saving files privately in Google Drive…','फाइलें निजी Google Drive में सहेजी जा रही हैं…') :
+        job.progress===100 ? $('[data-act=submitReq]').disabled ? L('Saving request…','आवेदन सहेज रहे हैं…') : L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।') :
+        L('Uploading… ','अपलोड हो रहा है… ')+job.progress+'%';
+      return job;
+    };
+    const active=()=>get()===job && updateEarly()===job;
+    updateEarly();
+    // The shared callback does not retain this draft's documents after navigation.
+    setTimeout(updateEarly,1200000);
+    job.promise=checkFee().then(live=>{
+      const current=validCatalogue(live) && live.services.find(x=>x.id===service.id);
+      if (!active() || !current || serviceSchema(current)!==serviceSchema(service)) throw Error('SCHEMA');
+      job.started=true;
+      const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
+      return featureTask('files',{payload:{docs,mobile,submission,svc:service.id,schema:serviceSchema(service),website:val('cweb')}, $, L, API, call, isOld,
+        stage:{active,progress:(n,total,validFor)=>{
+          if (get()!==job) return;
+          if (Number.isFinite(validFor)) {
+            // Use remaining server lifetime, allowing time for redirect and final delivery.
+            const wait=Math.max(0,Math.min(validFor,1800000)-15000);
+            job.deadline=Date.now()+wait;
+            setTimeout(updateEarly,wait);
+          }
+          job.progress=total ? Math.floor(n*100/total) : null;
+          updateEarly();
+        }}});
+    }).catch(err=>{
+      if (active()) {
+        set(null);
+        $('[data-act=earlyUpload]').hidden=false;
+        $('#earlyStatus').textContent=err.message==='PRIVATE'
+          ? L('Private storage is unavailable. Please contact the shop.','निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।')
+          : L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
+      }
+      return null;
+    });
+    return;
+  }
+  if (submit) return send(submit);
+  if (receipt) {
+    const {id,key,openModal} = receipt;
+    openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
+    return;
+  }
+  async function send({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active}) {
+    const docs = payload.docs;
+    const size = docs.reduce((n,d)=>n+d.data.length,0);
+    if (size > 30000000) throw Error('BIG');
+    const { token, retry } = await submissionToken(payload);
+    payload.submission = token;
+    // Resolve a lost acknowledgement before uploading the same documents again.
+    const lookup = () => call('createRequest', { ...payload, docs: [], receiptOnly: true });
+    const prior = retry && await lookup();
+    // Recheck before spending mobile data on medium and large uploads.
+    if (!prior && API && size > 1800000) {
+      const live = await call('getPublic');
+      if (!validCatalogue(live)) throw Error('NET');
+      const current = live.services.find(x => x.id === payload.svc);
+      if (!current || serviceSchema(current) !== payload.schema) {
+        const change = Error('SCHEMA');
+        change.catalogue = live;
+        throw change;
+      }
+    }
+    if (!prior && !active()) throw Error('INTERRUPTED');
+    if (prior) return prior;
+    try { return await sendApplication(payload); }
+    catch (e) {
+      // A dropped redirect can hide an already committed receipt. Never replay the upload here.
+      if (e.message==='UNCERTAIN' && globalThis.navigator?.onLine!==false) {
+        const recovered = await lookup().catch(()=>null);
+        if (recovered?.id && recovered.key) return recovered;
+      }
+      throw e;
+    }
+  }
+  // @form-end
+  function pad(c) {
+    const x = c.getContext('2d'); let d = false, has = false;
+    const fit = () => { const r = c.getBoundingClientRect(), k = window.devicePixelRatio || 1; c.width = Math.max(1, r.width * k); c.height = Math.max(1, r.height * k); x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#1d1250'; has = false; };
+    fit();
+    const p = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.addEventListener('pointerdown', e => { d = true; try { c.setPointerCapture(e.pointerId); } catch (_) {} const [a, b] = p(e); x.beginPath(); x.moveTo(a, b); });
+    c.addEventListener('pointermove', e => { if (!d) return; const [a, b] = p(e); x.lineTo(a, b); x.stroke(); has = true; });
+    const up = () => { d = false; }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    // keep the saved image small: max 600px wide
+    const out = type => { const s = Math.min(1, 600 / c.width), o = document.createElement('canvas'); o.width = Math.round(c.width * s); o.height = Math.round(c.height * s); const y = o.getContext('2d'); y.fillStyle = '#fff'; y.fillRect(0, 0, o.width, o.height); y.drawImage(c, 0, 0, o.width, o.height); return o.toDataURL(type, .9); };
+    const restore = old => {
+      x.save(); x.resetTransform(); x.drawImage(old, 0, 0, c.width, c.height); x.restore(); has = true;
+    };
+    return { clear: fit, restore, has: () => has, img: () => out('image/png'), jpg: () => out('image/jpeg') };
+  }
+  // Shared by the owner picker and the two on-demand upload views.
+// All SVG geometry is local. Only a short preset key is saved with a document.
+const documentIcons = [
+  ['family','Jan Aadhaar','जन आधार',/jan\s*aa?dh|जन\s*आधार/i,'#7c319c','#f5e6fc',
+    '<circle cx="10" cy="11" r="3"/><circle cx="22" cy="11" r="3"/><circle cx="16" cy="17" r="2.5"/><path d="M4 23v-2a6 6 0 0 1 7-6m17 8v-2a6 6 0 0 0-7-6m-10 11v-1a5 5 0 0 1 10 0v1"/>'],
+  ['aadhaar','Aadhaar','आधार',/\baa?dh+aa?r|आधार/i,'#a83818','#fff0d8',
+    '<path d="M6 16a10 10 0 0 1 20 0v4M6 20v-1m4 5c1-3 0-5 1-9a5 5 0 0 1 10 1c0 3-1 7 2 9M14 27c2-4 1-7 2-11m2 5c0 2 0 4 1 6"/><path stroke="#ed8500" d="M16 2v1M5 6l1 1m20 0 1-1"/>'],
+  ['pan','PAN card','पैन कार्ड',/\bpan(?:\s*card)?\b|पैन/i,'#124c9c','#e3eeff',
+    '<rect x="2" y="6" width="28" height="20" rx="3"/><circle cx="9" cy="15" r="2.4"/><path d="M5 22a4 4 0 0 1 8 0m3-2h10"/><text x="15" y="16" fill="currentColor" stroke="none" font-size="6" font-weight="900" font-family="Arial,sans-serif">PAN</text>'],
+  ['home','Address proof','पते का प्रमाण',/address|domicile|पते|निवास/i,'#16644a','#dcf6eb',
+    '<path d="M3 15 16 4l13 11m-23-2v14h20V13M13 27v-9h6v9"/>'],
+  ['bank','Bank / passbook','बैंक / पासबुक',/bank|pass\s*book|बैंक|पासबुक/i,'#005874','#d8f4ff',
+    '<path d="m3 12 13-8 13 8H3Zm4 4v7m6-7v7m6-7v7m6-7v7M4 27h24"/>'],
+  ['photo','Photo','फोटो',/photo|portrait|फोटो|फ़ोटो/i,'#a92361','#ffe4f0',
+    '<rect x="5" y="3" width="22" height="26" rx="3"/><circle cx="16" cy="12" r="4"/><path d="M9 24a7 7 0 0 1 14 0Z"/>'],
+  ['sign','Signature','हस्ताक्षर',/sign(?:ature)?\b|हस्ताक्षर|साइन/i,'#613bb0','#efe8ff',
+    '<path d="M4 24l2-7L20 3l5 5-14 14-7 2Zm13-18 5 5M5 28h22m-12-5c5-9 3 3 8-3 1-1 2 2 5 0"/>'],
+  ['school','Marksheet','अंकतालिका',/mark\s*sheet|school|qualification|अंक|विद्यालय/i,'#303ca3','#e7eaff',
+    '<path d="m2 12 14-7 14 7-14 7L2 12Zm5 3v7q9 7 18 0v-7m4-2v10"/>'],
+  ['certificate','Certificate','प्रमाण पत्र',/certificate|birth|प्रमाण|जन्म/i,'#946000','#fff3cc',
+    '<path d="M14 25H5V4h22v13M10 10h12m-12 5h5m3 9-1 5 4-2 4 2-1-5"/><circle cx="21" cy="20" r="5"/>'],
+  ['bill','Bill / receipt','बिल / रसीद',/bill|receipt|बिल|रसीद/i,'#00684e','#d6f6ed',
+    '<path d="M6 4h20v24l-5-3-5 3-5-3-5 3Z M12 9h8m-8 4h8m-5-4c4 1 4 7-3 7l6 5"/>'],
+  ['ration','Ration card','राशन कार्ड',/ration\s*card|राशन/i,'#755119','#f9eddb',
+    '<rect x="4" y="5" width="24" height="22" rx="3"/><path d="M16 23V11m0 10q-5 0-6-5 6 0 6 5Zm0-4q5 0 6-5-6 0-6 5Z"/>'],
+  ['id','Other ID','अन्य पहचान पत्र',/passport|voter|licen[cs]e|identity|पहचान|मतदाता/i,'#175c80','#e1f3fa',
+    '<rect x="3" y="6" width="26" height="20" rx="3"/><circle cx="11" cy="14" r="3"/><path d="M6 22a5 5 0 0 1 10 0m3-9h6m-6 5h5"/>'],
+  ['file','Document','दस्तावेज़',/.*/,'#495467','#eef1f6',
+    '<path d="M7 3h12l7 7v19H7zM18 3v8h8M12 17h9m-9 5h7"/>']
+];
+function documentIcon(d) {
+  const key=d.icon || (d.kind==='signature'?'sign':'');
+  const selected=documentIcons.find(x=>x[0]===key) || documentIcons.find(x=>x[3].test(d.en+' '+(d.hi||'')));
+  const [id,,,,color,bg,shape]=selected;
+  return `<svg class="doc-icon" data-icon="${id}" viewBox="0 0 32 32" width="38" height="38" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" style="color:${color};background:${bg};border-radius:10px;padding:3px">${shape}</svg>`;
+}
+
+  const docRows = legacyRows || ((s, again) => s.docs.map((d, i) => {
+    const pdf = d.kind === 'pdf', image = ['image','signature'].includes(d.kind);
+    const f = selectedDoc(i), img = f && /^data:image\//.test(f.data);
+    return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${documentIcon(d)}${f ? ic('check') : ''}</span>
+    <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : pdf ? L('PDF only','केवल PDF') : d.kind === 'image' ? L('Photo only','केवल फोटो') : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
+    <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}${pdf ? '' : `<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label>`}<label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="${pdf ? 'application/pdf' : image ? 'image/*' : 'image/*,application/pdf'}" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
+  }).join(''));
+  // @form-begin
+  function vService() {
+    const s = pinnedService; if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
+    const withdrawn = !P.services.some(x => x.id === s.id);
+    const need = s.docs.filter(d => !d.opt).length, ready = s.docs.filter((d, i) => !d.opt && pending[i]).length;
+    return `<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back', 'वापस')}</button>
+    <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p></div></div></div></section>
+    <section class="band"><div class="wrap narrow">
+    ${withdrawn ? `<p class="note bad" id="withdrawn" role="alert">${L('This service has closed. You cannot send this application.', 'यह सेवा बंद हो गई है। आवेदन नहीं भेज सकते।')}</p>` : ''}
+    <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
+    <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
+    <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
+    ${early && !withdrawn && ready===need && Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000 ? `<div class="note">
+    <p class="small" id="earlyInfo">${L('Optional. Use my mobile number to upload these files to the shop’s private Google Drive. Only Send submits the application. Unsubmitted uploads expire after 30 minutes and are moved to Drive trash during cleanup.', 'वैकल्पिक। मेरे मोबाइल नंबर से ये फाइलें दुकान के निजी Google Drive पर अपलोड करें। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा किए अपलोड की गई फाइलें 30 मिनट बाद सफाई के समय Drive के ट्रैश में जाएँगी।')}</p>
+    <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Start background upload','अभी अपलोड शुरू करें')}</button>
+    <span role="status" id="earlyStatus" class="small"></span></div>` : ''}
+    <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
+    <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
+    <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
+    <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
+    <p></p><button ${withdrawn ? 'disabled' : ''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
+    <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready', 'दस्तावेज़ तैयार')}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
+  }
+  if (service) return vService();
+  // @form-end
+
+}
+
+export const errors = {
+form0:['Still sending the previous application.', 'पिछला आवेदन भेज रहे हैं।'],
+form1:['Maximum 20 documents.', 'अधिकतम 20 दस्तावेज़।'],
+form2:['Earlier application saved. Check Your requests.', 'पिछला आवेदन सहेजा गया। आपके आवेदन देखें।'],
+form3:['Earlier submission unconfirmed. Check before resending.', 'पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'],
+  CONSENT_UP: ['My documents will be used only for this form and deleted 30 days after the work is completed.', 'मेरे दस्तावेज़ केवल इसी फॉर्म के लिए उपयोग होंगे और काम पूरा होने के 30 दिन बाद हटा दिए जाएँगे।'],
+  PRIVATE: ['Private storage is unavailable. Please contact the shop.', 'निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।'],
+  SCHEMA: ['Requirements or fees changed. Review the service again before sending.', 'दस्तावेज़ या शुल्क बदले हैं। भेजने से पहले फिर जाँचें।'],
+  INTERRUPTED: ['Upload interrupted. Your files are still selected. Check your connection and try again.', 'अपलोड रुक गया। आपकी फ़ाइलें चुनी हुई हैं। इंटरनेट जाँचकर फिर कोशिश करें।'],
+  UNCERTAIN: ['No receipt received. Retry with the same details and files in this tab.', 'रसीद नहीं मिली। इसी टैब में वही जानकारी और दस्तावेज़ फिर से भेजें।'],
+  CONSENT: ['Please tick the consent box.', 'कृपया सहमति बॉक्स पर टिक करें।'], DOCS: ['Please upload all required documents.', 'कृपया सभी ज़रूरी दस्तावेज़ अपलोड करें।'],
+};
+
+const style = document.createElement('style');
+style.textContent = ".svchead{background:var(--rani);color:#fff;padding-bottom:24px}\n.svchead .sico{background:rgba(255,255,255,.15);color:#fff}\n.sechead{display:flex;align-items:center;gap:10px;margin-bottom:8px}\n.sechead h3{margin:0;flex:1}\n.num{width:34px;height:34px;border-radius:50%;background:var(--rani);color:#fff;display:grid;place-items:center;font-weight:800;flex:none}\n.pill{background:var(--soft);border-radius:99px;padding:3px 12px;font-weight:700;font-size:14px;white-space:nowrap}\n.docrow{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}\n.docrow:last-child{border:0}\n.dstate{position:relative;display:grid;flex:none}\n.docrow.done .dstate .ic{position:absolute;right:-4px;bottom:-3px;background:var(--rani2);color:white;border:2px solid var(--card);border-radius:50%;width:20px;height:20px;stroke-width:3;padding:1px}\n.dthumbb{padding:0;border:0;background:none;min-height:0;cursor:zoom-in}.dthumb{width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#fff}\n.dprev{flex:1 1 100%;margin-inline-start:42px}\n.dprevb{padding:0;border:0;background:none;min-height:0;cursor:zoom-in;display:block;max-width:100%}\n.dprevb img{display:block;max-width:100%;max-height:320px;width:auto;height:auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff}\n.dprevb.dpdf{display:flex;align-items:center;gap:10px;padding:14px 16px;border:1.5px dashed var(--line);border-radius:12px;background:var(--soft);color:var(--ink);font-weight:600;overflow-wrap:anywhere;text-align:start}\n@media(max-width:560px){.dprev{margin-inline-start:0}.dprevb img{max-height:260px}}\n.docrow .n{flex:1 1 170px;display:flex;flex-direction:column}\n.docrow small{color:var(--mut)}\n.dbtns{display:flex;gap:8px;flex-wrap:wrap}\n.dbtns .btn,.dbtns button{min-height:42px;height:42px;align-self:center}\n.actionbar{display:none}\n@media(max-width:760px){.actionbar{display:flex;position:fixed;left:0;right:0;bottom:62px;z-index:14;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 -4px 18px rgba(0,0,0,.06)}body.hasbar{padding-bottom:132px}}\n";
+document.head.append(style);

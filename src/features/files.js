@@ -38,8 +38,9 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
           saving();
           try { return await call('createRequest', { ...payload, docs:[], driveTicket }); }
           catch (e) {
-            if (e.message === 'PARTS' || isOld(e)) return await direct();
-            throw e;
+            // Missing temporary files are safe to replace only after a confirmed rejection.
+            // Continue through the normal size-aware transfer, including slow-link blocks.
+            if (e.message !== 'PARTS' && !isOld(e)) throw e;
           }
         }
       }
@@ -53,7 +54,7 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
         stage.progress(0,0);
         const result=await call('stageDrive',{...input,optIn:true});
         if (!result?.ticket) throw Error('PARTS');
-        stage.progress(1,1);
+        stage.progress(1,1,result.validFor);
         return result.ticket;
       };
       if (!API || size <= step) return await direct();

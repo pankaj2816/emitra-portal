@@ -2280,7 +2280,10 @@ test('number allocation reserves ranges only after flush and fresh folders avoid
     SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush:()=>{flushes++;if(fail)throw Error('flush')}},
     CacheService:{getScriptCache:()=>({getAll:()=>counters,put:(k,v)=>counters[k]=v,remove(){}})},pushDb_:()=>({}),
     Utilities:{getUuid:()=>crypto.randomUUID(),newBlob(){},base64Decode(){}},
-    DriveApp:{getFolderById:()=>({createFolder:()=>{folders++;return {createFile:()=>({getId:()=>1})}}})},
+    Session:{getEffectiveUser:()=>({getEmail:()=>'owner'})},
+    DriveApp:{Access:{PRIVATE:'private'},getFolderById:()=>({createFolder:()=>{folders++;return {
+      getSharingAccess:()=>'private',getEditors:()=>[],getViewers:()=>[],createFile:()=>({getId:()=>1})
+    }}})},
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
   });
   const allocate=db=>db.tx(()=>db.nextId());
@@ -2326,6 +2329,7 @@ function privateStage(){
   p.docs[0].data='data:image/png;base64,'+'A'.repeat(1800000);
   db.beginStage=(id,submission,schema)=>{const ticket=crypto.randomUUID();temp.set(ticket,{id,submission,schema,expires:db.now()+1800000});return ticket};
   db.finishStage=(ticket,docs)=>temp.get(ticket).docs=docs;
+  db.verifyStage=(ticket,submission)=>temp.get(ticket)?.submission===submission;
   db.readStage=ticket=>temp.get(ticket);
   db.clearStage=ticket=>temp.delete(ticket);
   db.countRequest=(k,m,t,global)=>counts.push(global||'reqnew');
@@ -2393,8 +2397,8 @@ test('expiry only trashes the specific unused folder under lock, never a pending
   const props={getProperty:()=>JSON.stringify(item),deleteProperty:()=>{item=null}};
   const expire=vm.runInNewContext(source.slice(source.indexOf('function expireTemp_'),source.indexOf('/* Phone alerts while'))+'\nexpireTemp_',{
     Date:{now:()=>500},LockService:{getScriptLock:()=>({tryLock:()=>locked=true,releaseLock:()=>locked=false})},
-    gdb_:()=>({get:id=>{assert.ok(locked);assert.equal(id,'MC-1234');if(record==='error')throw Error('sheet');return record}}),
-    DriveApp:{getFolderById:id=>{assert.equal(id,'folder');return {getName:()=> 'MC-1234',isTrashed:()=>false,setTrashed:v=>{assert.ok(locked);trashed=v}}}}
+    gdb_:()=>({hasRequest:id=>{assert.ok(locked);assert.equal(id,'MC-1234');if(record==='error')throw Error('sheet');return record}}),
+    DriveApp:{getFolderById:id=>{assert.equal(id,'folder');return {getName:()=> 'MC-1234',getFolders:()=>({hasNext:()=>false}),getFiles:()=>({hasNext:()=>false}),isTrashed:()=>false,setTrashed:v=>{assert.ok(locked);trashed=v}}}}
   });
   const marker={expires:100,id:'MC-1234',folder:'folder'};
   item={...marker,expires:501};expire(props,key);assert.ok(item&&!trashed);
@@ -2408,12 +2412,18 @@ test('expiry only trashes the specific unused folder under lock, never a pending
 test('Drive adapter refuses shared staging, records only server file metadata and clears the marker',()=>{
   const code=read('apps-script/Code.gs'),props=new Map([['SHEET','shop'],['requestRange1',JSON.stringify({sheet:'shop',next:1200,end:1210})]]);
   let access='PUBLIC',viewers=[],workers=0;
-  const folder={getId:()=> 'privateFolder',getSharingAccess:()=>access,getEditors:()=>[],getViewers:()=>viewers};
-  const db=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_()',{
-    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
+  let ids=['file1'],deleted=false,extraFolder=false;
+  const folder={getId:()=> 'privateFolder',getSharingAccess:()=>access,getEditors:()=>[],getViewers:()=>viewers,
+    getName:()=> 'MC-1200',isTrashed:()=>deleted,getFolders:()=>({hasNext:()=>extraFolder}),
+    getFiles:()=>{const list=ids.slice();return {hasNext:()=>list.length>0,next:()=>{const id=list.shift();return {getId:()=>id,isTrashed:()=>false}}}}};
+  const db=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+
+    code.slice(code.indexOf('function clearStageMarker_'),code.indexOf('/* Phone alerts while'))+'\ngdb_()',{
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),
+      setProperties:values=>Object.entries(values).forEach(([k,v])=>{assert.ok(Buffer.byteLength(v)<9000);props.set(k,v)}),
+      deleteProperty:k=>props.delete(k)})},
     CacheService:{getScriptCache:()=>({})},pushDb_:()=>({}),Session:{getEffectiveUser:()=>({getEmail:()=> 'shop'})},
     Utilities:{getUuid:()=>crypto.randomUUID()},sha_:s=>s.split('').reverse().join(''),
-    DriveApp:{getFolderById:()=>({createFolder:()=>folder}),Access:{PRIVATE:'PRIVATE'}},ensureWorker_:()=>workers++,
+    DriveApp:{getFolderById:key=>key==='privateFolder'?folder:({createFolder:()=>folder}),Access:{PRIVATE:'PRIVATE'}},ensureWorker_:()=>workers++,
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
   });
   const id=db.tx(()=>db.nextId());
@@ -2427,6 +2437,92 @@ test('Drive adapter refuses shared staging, records only server file metadata an
   db.finishStage(t,[{id:'file1'}]);
   assert.equal(db.readStage(t).docs[0].id,'file1');
   assert.equal(db.readStage(t).folder,'privateFolder');
+  assert.ok(db.verifyStage(t,'bound'));
+  assert.equal(db.verifyStage(t,'wrong'),false);
+  ids=[];assert.equal(db.verifyStage(t,'bound'),false);
+  ids=['file1','extra'];assert.equal(db.verifyStage(t,'bound'),false);
+  ids=['file1'];extraFolder=true;assert.equal(db.verifyStage(t,'bound'),false);
+  extraFolder=false;deleted=true;assert.equal(db.verifyStage(t,'bound'),false);
+  deleted=false;access='PUBLIC';assert.throws(()=>db.verifyStage(t,'bound'),/PRIVATE/);
+  access='PRIVATE';
   db.clearStage(t);
   assert.equal(db.readStage(t),null);
+  const large=db.beginStage(id,'bound','schema');
+  const docs=Array.from({length:20},(_,i)=>({id:'file'+i,label:'द'.repeat(115)+i,name:'😀'.repeat(58)+'.pdf'}));
+  db.finishStage(large,docs);
+  assert.equal(JSON.stringify(db.readStage(large).docs),JSON.stringify(docs));
+  assert.ok(props.size>4);
+  const part=[...props.keys()].find(k=>k.endsWith(':0'));
+  props.delete(part);
+  assert.throws(()=>db.readStage(large),/PARTS/);
+  db.clearStage(large);
+  assert.equal(props.size,2);
+});
+
+test('mixed temporary folders preserve owner files and subfolders, even during cleanup retries',()=>{
+  const source=read('apps-script/Code.gs'),key='driveTemp1:'+'b'.repeat(64),removed=[],trashed=[];
+  const item={expires:1,id:'MC-1077',folder:'F',ids:['temp1','temp2'],parts:2};
+  const props={getProperty:k=>k===key?JSON.stringify(item):null,deleteProperty:k=>removed.push(k)};
+  let locked=false,fail=true;
+  const dir={getName:()=>item.id,isTrashed:()=>false,getFolders:()=>({hasNext:()=>true}),setTrashed:()=>assert.fail('unrelated folder'),
+    getFiles:()=>{
+      const files=['temp1','owner','temp2'].map(id=>({getId:()=>id,isTrashed:()=>trashed.includes(id),setTrashed:()=>{
+        if(id==='temp2'&&fail)throw Error('drive');trashed.push(id)
+      }}));
+      return {hasNext:()=>files.length>0,next:()=>files.shift()};
+    }};
+  const expire=vm.runInNewContext(source.slice(source.indexOf('function expireTemp_'),source.indexOf('/* Phone alerts while'))+'\nexpireTemp_',{
+    Date:{now:()=>500},LockService:{getScriptLock:()=>({tryLock:()=>locked=true,releaseLock:()=>locked=false})},
+    gdb_:()=>({hasRequest:()=>false}),DriveApp:{getFolderById:()=>dir}
+  });
+  assert.throws(()=>expire(props,key),/drive/);
+  assert.ok(!locked && !removed.length);
+  fail=false;expire(props,key);
+  assert.deepEqual(trashed,['temp1','temp2']);
+  assert.deepEqual(removed,[key+':0',key+':1',key]);
+});
+
+test('failed manifest write rolls back the files without creating an application',()=>{
+  const {api,db,p,files,alerts}=privateStage();
+  db.finishStage=()=>{throw Error('quota')};
+  assert.throws(()=>api.stageDrive(p),/quota/);
+  assert.equal(files().length,0);
+  assert.equal(db.all().length,0);
+  assert.equal(alerts.length,0);
+});
+
+test('ticket expiry during the final lock blocks adoption, while an existing request wins the retry',()=>{
+  const {api,db,p,temp,files}=privateStage();
+  const {ticket}=api.stageDrive(p);
+  const req={...p,docs:[],driveTicket:ticket};
+  db.verifyStage=()=>{temp.get(ticket).expires=db.now()-1;return true};
+  assert.throws(()=>api.createRequest(req),/PARTS/);
+  assert.equal(db.all().length,0);
+  assert.equal(files().length,2);
+  const prior=api.createRequest(p);
+  db.verifyStage=()=>false;
+  assert.equal(api.createRequest(req).id,prior.id);
+  assert.equal(db.all().length,1);
+});
+
+test('missing Drive files fall back to retryable blocks on slow connections, never replay an uncertain save',async()=>{
+  const files=vm.runInNewContext(read('src/features/files.js').replace('export default ','')+'\nfiles',{navigator:{connection:{effectiveType:'3g'}}});
+  for(const reason of ['PARTS','UNCERTAIN','PRIVATE']){
+    const p=payload(),calls=[];
+    p.docs[0].data='data:image/png;base64,'+'A'.repeat(2100000);
+    const input={payload:p,prepared:'prepared',API:true,L:x=>x,$:()=>({removeAttribute(){}}),isOld:()=>false,call:async(fn,...args)=>{
+      calls.push(fn);
+      if(fn==='uploadPart')return args[3].length;
+      if(args[0].driveTicket)throw Error(reason);
+      assert.equal(args[0].staged,true);
+      return {id:'saved'};
+    }};
+    if(reason==='PARTS'){
+      assert.equal((await files(input)).id,'saved');
+      assert.deepEqual(calls,['createRequest','uploadPart','uploadPart','createRequest']);
+    }else{
+      await assert.rejects(files(input),new RegExp(reason));
+      assert.deepEqual(calls,['createRequest']);
+    }
+  }
 });

@@ -24,14 +24,14 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     const mobile=mob(val('cm')), service=pinnedService;
     if (!/^[6-9]\d{9}$/.test(mobile)) { $('#cm').focus(); return toast(L('Enter your mobile number first.','पहले मोबाइल नंबर डालें।')); }
     const files=Object.entries(pending), submission=hexBytes(crypto.getRandomValues(new Uint8Array(16)));
-    const job={service,mobile,files,submission,start:Date.now(),progress:0};
+    const job={service,mobile,files,submission,deadline:Date.now()+1200000,progress:0};
     set(job);
     job.update=(serviceNow,selected)=>{
       const status=$('#earlyStatus');
 
       const changed=job.mobile!==mob(val('cm')) || Object.keys(selected).length!==files.length ||
         files.some(([i,d])=>selected[i]!==d);
-      if (!status || changed || job.service!==serviceNow || Date.now()-job.start>=1200000) {
+      if (!status || changed || job.service!==serviceNow || Date.now()>=job.deadline) {
         set(null);
         if (changed && $('#cok')) $('#cok').checked=false;
         if (status) {
@@ -56,12 +56,24 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
       job.started=true;
       const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
       return featureTask('files',{payload:{docs,mobile,submission,svc:service.id,schema:serviceSchema(service),website:val('cweb')}, $, L, API, call, isOld,
-        stage:{active,progress:(n,total)=>{job.progress=total ? Math.floor(n*100/total) : null; if (get()===job) updateEarly();}}});
-    }).catch(()=>{
+        stage:{active,progress:(n,total,validFor)=>{
+          if (get()!==job) return;
+          if (Number.isFinite(validFor)) {
+            // Use remaining server lifetime, allowing time for redirect and final delivery.
+            const wait=Math.max(0,Math.min(validFor,1800000)-15000);
+            job.deadline=Date.now()+wait;
+            setTimeout(updateEarly,wait);
+          }
+          job.progress=total ? Math.floor(n*100/total) : null;
+          updateEarly();
+        }}});
+    }).catch(err=>{
       if (active()) {
         set(null);
         $('[data-act=earlyUpload]').hidden=false;
-        $('#earlyStatus').textContent=L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
+        $('#earlyStatus').textContent=err.message==='PRIVATE'
+          ? L('Private storage is unavailable. Please contact the shop.','निजी स्टोरेज उपलब्ध नहीं है। कृपया दुकान से संपर्क करें।')
+          : L('Upload paused. Use Send to try again.','अपलोड रुका। फिर से प्रयास करने के लिए भेजें दबाएँ।');
       }
       return null;
     });

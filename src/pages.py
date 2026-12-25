@@ -11,7 +11,7 @@ import subprocess
 FEATURE_ERRORS = {
     'booking': ('VISIT','NOVISIT','SLOTFULL','SLOT','VISITMAX'),
     'chat': ('CHATDETAILS','SLOW'),
-    'form': ('SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT','CONSENT_UP'),
+    'form': ('PRIVATE','SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT','CONSENT_UP'),
     'tracking': ('CONSENT_SIGN',),
 }
 
