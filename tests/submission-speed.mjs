@@ -19,7 +19,7 @@ try {
   if(local) await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{effectiveType:'4g'}}));
   const calls=[],errors=[];
   const parts=new Map();
-  let final,mode='';
+  let final,drive,mode='';
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const req=route.request();
@@ -43,22 +43,23 @@ try {
       await new Promise(r=>setTimeout(r,500));
       return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:JSON.parse(readFileSync('src/pub-snapshot.json','utf8'))}});
     }
-    if(!['createRequest','uploadPart'].includes(msg.fn))return route.abort();
+    if(!['createRequest','uploadPart','stageDrive'].includes(msg.fn))return route.abort();
     calls.push(msg.fn);
     if(msg.fn==='uploadPart'){
       const [token,mobile,index,data]=msg.a;
       parts.set([token,mobile,index].join(':'),data);
-    } else final=msg.a[0];
+    } else if(msg.fn==='stageDrive') drive=msg.a[0];
+    else final=msg.a[0];
     // Fixed-delay responses make differences in serial network waits observable.
     await new Promise(r=>setTimeout(r,500));
-    if(mode==='failed' && msg.fn==='uploadPart')return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});
-    if(mode==='evicted' && final?.staged){mode='';return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});}
-    const v=msg.fn==='uploadPart'?msg.a[3].length:msg.a[0].receiptOnly?null:{id:'TEST',key:'local'};
+    if(mode==='failed' && msg.fn==='stageDrive')return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});
+    if(mode==='evicted' && final?.driveTicket){mode='';return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});}
+    const v=msg.fn==='stageDrive'?{ticket:'prepared'}:msg.fn==='uploadPart'?msg.a[3].length:msg.a[0].receiptOnly?null:{id:'TEST',key:'local'};
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v}});
   });
   for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','failed','recheck']:['standard']){
   for(const bytes of (scenario==='standard'||scenario==='ready'?[25000,850000,1600000]:[850000])){
-    mode=scenario; final=null;parts.clear();calls.length=0;
+    mode=scenario; drive=final=null;parts.clear();calls.length=0;
     await page.goto('about:blank');
     await page.goto(site+'#svc=aadhaar');
     await page.waitForSelector('#cn');
@@ -79,8 +80,8 @@ try {
       await page.click('[data-act=earlyUpload]');
       assert.equal(await page.isVisible('[data-act=earlyUpload]'),false);
       if(scenario==='sending') {
-        for(let i=0;!parts.size && i<500;i++) await page.waitForTimeout(10);
-        assert.ok(parts.size);
+        for(let i=0;!drive && i<2000;i++) await page.waitForTimeout(10);
+        assert.ok(drive);
       } else if(scenario==='failed') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('paused'));
       else if(scenario!=='instant') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('Tap Send'));
       assert.equal(final,null);
@@ -127,12 +128,17 @@ try {
     if(scenario==='recheck') assert.ok(!calls.includes('uploadPart'));
     if(pre){
       if(['replace','mobile','evicted','expired','failed','instant'].includes(scenario)){
-        assert.ok(!final.staged);
+        assert.ok(!final.driveTicket);
         if(scenario==='replace') assert.equal(final.docs[0].name,'replacement.pdf');
         if(scenario==='mobile') assert.equal(final.mobile,'9000000002');
       } else {
-        assert.ok(final.staged);
-        let restored='';
+        assert.equal(final.driveTicket,'prepared');
+        assert.deepEqual(final.docs,[]);
+        assert.equal(drive.optIn,true);
+        assert.equal(drive.schema,final.schema);
+        assert.equal(drive.svc,final.svc);
+        assert.equal(drive.submission,final.submission);
+        let restored=drive.staged?'':drive.docs.map(d=>d.data.split(',')[1]).join('');
         for(let i=0;i<parts.size;i++) restored+=parts.get([final.submission,final.mobile,i].join(':'));
         assert.equal(restored===Buffer.concat([Buffer.from('%PDF-1.4'),Buffer.alloc(bytes)]).toString('base64').repeat(2),true);
         if(scenario==='ready') assert.deepEqual(calls,['createRequest']);

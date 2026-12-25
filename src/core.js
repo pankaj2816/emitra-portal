@@ -365,6 +365,16 @@ function makeCore(db) {
       }
     });
   };
+  const applicationFiles = (p,s) => {
+      // check everything before saving any file
+      const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
+      if (list.length !== have.size || list.some(f=>!s.docs.some(d=>d.en === T(f.label,120)))) E('DOCS');
+      checkFormats(list, s.docs);
+      if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
+      if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
+      return list;
+  };
+  const submissionHash = (p,mobile) => db.hash('submission:' + p.submission + ':' + mobile + ':' + T(p.svc,40));
   const announceRequest = r => {
       const { name, mobile } = r;
       pushOwner('📝 New request from ' + one(name).slice(0, 40), r.id + ' · ' + one(r.svcN.en).slice(0,50) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
@@ -519,6 +529,24 @@ function makeCore(db) {
       checkNotice(datesOf(c).find(x=>String(x.id)===String(id)),previous);
       c.dates = datesOf(c).filter(x => String(x.id) !== String(id)); setCfg(c); return c.dates; }); au('Removed last date'); return out; },
 
+    // Explicit opt-in only. No application, owner notification or customer receipt here.
+    stageDrive(p) {
+      if (!db.beginStage || !p || p.optIn !== true || p.website) E('CONSENT');
+      const mobile=T(p.mobile,10);
+      if (!/^[6-9]\d{9}$/.test(mobile) || typeof p.submission!=='string' || !/^[a-f0-9]{32}$/.test(p.submission)) E('DETAILS');
+      const s=cfg().services.find(x=>x.id===p.svc && x.active);
+      if (!s || p.schema!==schema(s)) E('SCHEMA');
+      const list=applicationFiles(p,s);
+      if (!list.length || list.reduce((n,d)=>n+d.data.length,0)<=1800000) E('DOCS');
+      const id=tx(()=>{
+        db.countRequest('stageMob:'+mobile,MAX_REQ_PER_MOBILE,MAX_REQ_PER_HOUR,'stagenew');
+        return db.nextId();
+      });
+      const ticket=db.beginStage(id,submissionHash(p,mobile),db.hash(schema(s)));
+      const docs=saveFiles(id,list,true);
+      db.finishStage(ticket,docs);
+      return {ticket};
+    },
     createRequest(p) {
       p = p || {};
       const s = cfg().services.find(x => x.id === p.svc && x.active);
@@ -528,35 +556,32 @@ function makeCore(db) {
       if (p.website) E('DETAILS');   // hidden field that only spam robots fill in
       // New clients send a random per-submission token. Only its hash is stored.
       if (p.submission != null && (typeof p.submission !== 'string' || !/^[0-9a-f]{32}$/.test(p.submission))) E('DETAILS');
-      const submission = p.submission ? db.hash('submission:' + p.submission + ':' + mobile + ':' + T(p.svc, 40)) : '';
+      const submission = p.submission ? submissionHash(p,mobile) : '';
       const findExisting = () => submission && db.bySubmission(submission);
       const receipt = r => ({ id: r.id, key: r.key, request: forCustomer(r) });
-      const previous = findExisting();
+      const previous = p.driveTicket && !p.receiptOnly ? null : findExisting();
       if (previous && previous.cleanup) E('STATE');
       if (previous) return receipt(previous);
       if (p.receiptOnly) return null;
       if (!s) E(p.schema !== undefined ? 'SCHEMA' : 'SERVICE');
       if (p.schema !== undefined && p.schema !== schema(s)) E('SCHEMA');
-      // check everything before saving any file
-      const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
-      if (list.length !== have.size || list.some(f=>!s.docs.some(d=>d.en === T(f.label,120)))) E('DOCS');
-      checkFormats(list, s.docs);
-      if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
-      if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
+      const staged = !!p.driveTicket;
+      if (staged && (!submission || !db.readStage || p.staged || p.docs?.length)) E('PARTS');
+      const list = staged ? [] : applicationFiles(p,s);
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
       const km = 'reqmob:' + mobile;
-      const id = tx(() => {
+      const count = () => {
         if (db.countRequest) db.countRequest(km,MAX_REQ_PER_MOBILE,MAX_REQ_PER_HOUR);
         else {
           if ((db.tries ? db.tries(km) : 0) >= MAX_REQ_PER_MOBILE || (db.tries ? db.tries('reqnew') : 0) >= MAX_REQ_PER_HOUR) E('BUSY');
           if (db.bump) { db.bump(km); db.bump('reqnew'); }
         }
-        return db.nextId();
-      });
+      };
+      const id = staged ? null : tx(()=>{count();return db.nextId();});
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
-      r.docs = saveFiles(r.id, list, true);
+      if (!staged) r.docs = saveFiles(r.id, list, true);
       mark(r, 'new', 'customer');
       if (submission) r.submission = submission;
       let existing;
@@ -568,12 +593,23 @@ function makeCore(db) {
           if (!found) {
             const live = db.cfg().services.find(x => x.id === s.id && x.active);
             if (!live || schema(live) !== schema(s)) E('SCHEMA');
+            if (staged) {
+              // Validate and commit under the same lock as expiry. No client-supplied file IDs.
+              const temp=db.readStage(p.driveTicket);
+              if (!temp || temp.expires<=db.now() || temp.submission!==submission || !temp.docs?.length) E('PARTS');
+              if (temp.schema!==db.hash(schema(live))) E('SCHEMA');
+              count();
+              r.id=temp.id;
+              r.docs=temp.docs;
+              r.consent.background=true;
+            }
             db.put(r);
           }
           return found;
         });
-      } catch (e) { discardUncommitted(id, r.docs); throw e; }
-      if (existing) { drop(r.docs); return receipt(existing); }
+      } catch (e) { if (!staged) discardUncommitted(id, r.docs); throw e; }
+      if (existing) { if (!staged) drop(r.docs); return receipt(existing); }
+      if (staged) try { db.clearStage(p.driveTicket); } catch (e) { console.warn('Pending upload marker retained'); }
       // The successful commit is the only place that can enqueue an alert.
       let ticket;
       try { if (db.queueAlert) ticket = db.queueAlert(r.id); } catch (e) { console.warn('Alert queue unavailable'); }

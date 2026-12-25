@@ -41,7 +41,8 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
         return;
       }
       $('[data-act=earlyUpload]').hidden=true;
-      status.textContent=job.progress===100 ? $('[data-act=submitReq]').disabled ? L('Saving request…','आवेदन सहेज रहे हैं…') : L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।') :
+      status.textContent=job.progress===null ? L('Saving files privately in Google Drive…','फाइलें निजी Google Drive में सहेजी जा रही हैं…') :
+        job.progress===100 ? $('[data-act=submitReq]').disabled ? L('Saving request…','आवेदन सहेज रहे हैं…') : L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।') :
         L('Uploading… ','अपलोड हो रहा है… ')+job.progress+'%';
       return job;
     };
@@ -54,8 +55,8 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
       if (!active() || !current || serviceSchema(current)!==serviceSchema(service)) throw Error('SCHEMA');
       job.started=true;
       const docs=files.map(([i,d])=>({...d,label:service.docs[i].en}));
-      return featureTask('files',{payload:{docs,mobile,submission}, $, L, API, call, isOld,
-        stage:{active,progress:(n,total)=>{job.progress=Math.floor(n*100/total); if (get()===job) updateEarly();}}});
+      return featureTask('files',{payload:{docs,mobile,submission,svc:service.id,schema:serviceSchema(service),website:val('cweb')}, $, L, API, call, isOld,
+        stage:{active,progress:(n,total)=>{job.progress=total ? Math.floor(n*100/total) : null; if (get()===job) updateEarly();}}});
     }).catch(()=>{
       if (active()) {
         set(null);
@@ -141,7 +142,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
     <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
     ${early && !withdrawn && ready===need && Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000 ? `<div class="note">
-    <p class="small" id="earlyInfo">${L('Optional. Upload the selected files and mobile number to temporary storage while you finish the form. Files expire within 30 minutes. Only Send submits your application.', 'वैकल्पिक। फॉर्म भरते समय चुनी हुई फाइलें और मोबाइल नंबर अस्थायी रूप से भेजें। फाइलें 30 मिनट के अंदर हट जाएँगी। आवेदन केवल भेजें दबाने पर जमा होगा।')}</p>
+    <p class="small" id="earlyInfo">${L('Optional. Use my mobile number to upload these files to the shop’s private Google Drive. Only Send submits the application. Unsubmitted uploads expire after 30 minutes and are moved to Drive trash during cleanup.', 'वैकल्पिक। मेरे मोबाइल नंबर से ये फाइलें दुकान के निजी Google Drive पर अपलोड करें। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा किए अपलोड की गई फाइलें 30 मिनट बाद सफाई के समय Drive के ट्रैश में जाएँगी।')}</p>
     <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Start background upload','अभी अपलोड शुरू करें')}</button>
     <span role="status" id="earlyStatus" class="small"></span></div>` : ''}
     <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">

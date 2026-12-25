@@ -313,26 +313,34 @@ test('network deadlines restore loading state and distinguish uncertain writes',
 
 import { uploadFixture } from './upload-fixture.mjs';
 
-test('optional upload only stages temporary parts and the final Send restores both documents once',async()=>{
-  const {entries,uploadPart_,restoreParts_}=uploadFixture();
-  const files=vm.runInNewContext(read('src/features/files.js').replace('export default ','')+'\nfiles',{navigator:{connection:{effectiveType:'4g'}}});
-  const p=payload(), calls=[];
-  p.docs.forEach((d,i)=>{d.data='data:image/png;base64,'+(i?'B':'A').repeat(1100000);});
-  const input={payload:p,API:true,L:x=>x,$:()=>({removeAttribute(){}}),isOld:()=>false,call:async(fn,...args)=>{
-    calls.push(fn);
-    if(fn==='uploadPart') return uploadPart_(...args);
-    assert.equal(fn,'createRequest');
-    assert.equal(args[0].staged,true);
-    restoreParts_(args[0]);
-    args[0].docs.forEach((d,i)=>assert.ok(d.data===p.docs[i].data));
-    return {id:'saved'};
-  }};
-  const prepared=await files({...input,stage:{active:()=>true,progress(){}}});
-  assert.deepEqual(calls,['uploadPart','uploadPart']);
-  assert.ok(entries.size);
-  assert.equal((await files({...input,prepared})).id,'saved');
-  assert.equal(entries.size,0);
-  assert.deepEqual(calls,['uploadPart','uploadPart','createRequest']);
+test('optional upload transfers files directly or via parts, then sends only the ticket',async()=>{
+  for(const size of [1100000,2200000]){
+    const {entries,uploadPart_,restoreParts_}=uploadFixture();
+    const files=vm.runInNewContext(read('src/features/files.js').replace('export default ','')+'\nfiles',{navigator:{connection:{effectiveType:'4g'}}});
+    const p=payload(),calls=[];
+    p.docs.forEach((d,i)=>{d.data='data:image/png;base64,'+(i?'B':'A').repeat(size);});
+    const input={payload:p,API:true,L:x=>x,$:()=>({removeAttribute(){}}),isOld:()=>false,call:async(fn,...args)=>{
+      calls.push(fn);
+      if(fn==='uploadPart')return uploadPart_(...args);
+      if(fn==='stageDrive'){
+        assert.equal(args[0].optIn,true);
+        if(args[0].staged)restoreParts_(args[0]);
+        args[0].docs.forEach((d,i)=>assert.ok(d.data===p.docs[i].data));
+        return {ticket:'prepared'};
+      }
+      assert.equal(fn,'createRequest');
+      assert.equal(args[0].driveTicket,'prepared');
+      assert.equal(args[0].docs.length,0);
+      return {id:'saved'};
+    }};
+    const prepared=await files({...input,stage:{active:()=>true,progress(){}}});
+    assert.equal(calls.at(-1),'stageDrive');
+    assert.ok(!calls.includes('createRequest'));
+    assert.equal((await files({...input,prepared})).id,'saved');
+    assert.equal(entries.size,0);
+    assert.equal(calls.filter(x=>x==='uploadPart').length,size===1100000?0:3);
+    assert.equal(calls.filter(x=>x==='createRequest').length,1);
+  }
 });
 
 test('background transfer cannot fall through to a direct application on error or cancellation',async()=>{
@@ -2308,4 +2316,117 @@ test('save timings count nested work once and contain no customer details',()=>{
   });
   run('createRequest',[],null,null,ms);
   assert.deepEqual(ms,{sheets:15,drive:20,alerts:6});
+});
+
+function privateStage(){
+  const {api,db,files}=setup(),temp=new Map(),alerts=[],counts=[];
+  const service=db.cfg().services.find(s=>s.id==='aadhaar');
+  const schema=JSON.stringify([service.en,service.fee,service.docs.map(d=>[d.en,d.hi||'',!!d.opt,...(d.kind?[d.kind]:[])])]);
+  const p={...payload(),optIn:true,schema};
+  p.docs[0].data='data:image/png;base64,'+'A'.repeat(1800000);
+  db.beginStage=(id,submission,schema)=>{const ticket=crypto.randomUUID();temp.set(ticket,{id,submission,schema,expires:db.now()+1800000});return ticket};
+  db.finishStage=(ticket,docs)=>temp.get(ticket).docs=docs;
+  db.readStage=ticket=>temp.get(ticket);
+  db.clearStage=ticket=>temp.delete(ticket);
+  db.countRequest=(k,m,t,global)=>counts.push(global||'reqnew');
+  db.queueAlert=id=>{alerts.push(id);return 'alert'};
+  return {p,api,db,temp,alerts,counts,files};
+}
+
+test('private staging needs opt-in, valid schema and required documents, and Send adopts the files once',()=>{
+  const {p,api,db,temp,alerts,counts,files}=privateStage();
+  assert.throws(()=>api.stageDrive({...p,optIn:false}),/CONSENT/);
+  assert.throws(()=>api.stageDrive({...p,schema:'changed'}),/SCHEMA/);
+  assert.throws(()=>api.stageDrive({...p,docs:p.docs.slice(0,1)}),/DOCS/);
+  assert.equal(files().length,0);
+  const {ticket}=api.stageDrive(p);
+  const request={...p,driveTicket:ticket,docs:[]};
+  assert.equal(db.all().length,0);
+  assert.equal(files().length,2);
+  assert.equal(alerts.length,0);
+  const saved=files();
+  db.saveFile=()=>{throw Error('unexpected second upload')};
+  const result=api.createRequest(request);
+  assert.equal(db.get(result.id).consent.background,true);
+  assert.deepEqual(Array.from(db.get(result.id).docs,d=>d.id),saved);
+  assert.equal(api.createRequest(request).id,result.id);
+  assert.equal(temp.size,0);
+  assert.deepEqual(counts,['stagenew','reqnew']);
+  assert.deepEqual(alerts,[result.id]);
+  assert.equal(db.all().length,1);
+  assert.equal(files().length,2);
+  assert.ok(!JSON.stringify(result).includes(ticket));
+});
+
+test('expired, mismatched and altered Drive references cannot create an application',()=>{
+  const {p,api,db,temp}=privateStage();
+  const {ticket}=api.stageDrive(p);
+  const req={...p,driveTicket:ticket,docs:[]};
+  for(const change of [{mobile:'9000000002'},{driveTicket:'other'},{submission:'f'.repeat(32)},{docs:[{id:'foreign'}]}])
+    assert.throws(()=>api.createRequest({...req,...change}),/PARTS/);
+  assert.throws(()=>api.createRequest({...req,consent:false}),/CONSENT/);
+  temp.get(ticket).expires=db.now()-1;
+  assert.throws(()=>api.createRequest(req),/PARTS/);
+  assert.equal(db.all().length,0);
+});
+
+test('failed commit retains staged files, updated service requires review and ambiguous flush preserves request',()=>{
+  const {p,db,api,temp,files}=privateStage();
+  const {ticket}=api.stageDrive(p);
+  const req={...p,driveTicket:ticket,docs:[]},cfg=db.cfg(),put=db.put;
+  cfg.services.find(x=>x.id===p.svc).fee+=10;db.setCfg(cfg);
+  assert.throws(()=>api.createRequest(req),/SCHEMA/);
+  cfg.services.find(x=>x.id===p.svc).fee-=10;db.setCfg(cfg);
+  db.put=()=>{throw Error('write')};
+  assert.throws(()=>api.createRequest(req),/write/);
+  assert.equal(temp.size,1);
+  db.put=r=>{put(r);throw Error('flush')};
+  assert.throws(()=>api.createRequest(req),/flush/);
+  assert.equal(files().length,2);
+  assert.equal(api.createRequest(req).id,temp.get(ticket).id);
+  assert.equal(db.all().length,1);
+});
+
+test('expiry only trashes the specific unused folder under lock, never a pending application',()=>{
+  const source=read('apps-script/Code.gs'),key='driveTemp1:'+'a'.repeat(64);
+  let item,locked=false,record=null,trashed=false;
+  const props={getProperty:()=>JSON.stringify(item),deleteProperty:()=>{item=null}};
+  const expire=vm.runInNewContext(source.slice(source.indexOf('function expireTemp_'),source.indexOf('/* Phone alerts while'))+'\nexpireTemp_',{
+    Date:{now:()=>500},LockService:{getScriptLock:()=>({tryLock:()=>locked=true,releaseLock:()=>locked=false})},
+    gdb_:()=>({get:id=>{assert.ok(locked);assert.equal(id,'MC-1234');if(record==='error')throw Error('sheet');return record}}),
+    DriveApp:{getFolderById:id=>{assert.equal(id,'folder');return {getName:()=> 'MC-1234',isTrashed:()=>false,setTrashed:v=>{assert.ok(locked);trashed=v}}}}
+  });
+  const marker={expires:100,id:'MC-1234',folder:'folder'};
+  item={...marker,expires:501};expire(props,key);assert.ok(item&&!trashed);
+  item=marker;record='error';assert.throws(()=>expire(props,key),/sheet/);assert.ok(!locked&&item&&!trashed);
+  for(const status of ['new','review','submitted','done']){
+    item=marker;record={status};expire(props,key);assert.equal(item,null);assert.ok(!trashed);
+  }
+  item=marker;record=null;expire(props,key);assert.ok(trashed&&!locked&&!item);
+});
+
+test('Drive adapter refuses shared staging, records only server file metadata and clears the marker',()=>{
+  const code=read('apps-script/Code.gs'),props=new Map([['SHEET','shop'],['requestRange1',JSON.stringify({sheet:'shop',next:1200,end:1210})]]);
+  let access='PUBLIC',viewers=[],workers=0;
+  const folder={getId:()=> 'privateFolder',getSharingAccess:()=>access,getEditors:()=>[],getViewers:()=>viewers};
+  const db=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_()',{
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
+    CacheService:{getScriptCache:()=>({})},pushDb_:()=>({}),Session:{getEffectiveUser:()=>({getEmail:()=> 'shop'})},
+    Utilities:{getUuid:()=>crypto.randomUUID()},sha_:s=>s.split('').reverse().join(''),
+    DriveApp:{getFolderById:()=>({createFolder:()=>folder}),Access:{PRIVATE:'PRIVATE'}},ensureWorker_:()=>workers++,
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
+  });
+  const id=db.tx(()=>db.nextId());
+  assert.throws(()=>db.beginStage(id,'bound','schema'),/PRIVATE/);
+  access='PRIVATE';viewers=[{getEmail:()=>'stranger'}];
+  assert.throws(()=>db.beginStage(id,'bound','schema'),/PRIVATE/);
+  viewers=[];
+  const t=db.beginStage(id,'bound','schema');
+  assert.ok(workers>0 && !JSON.stringify([...props]).includes(t));
+  assert.throws(()=>db.readStage('not a ticket'),/PARTS/);
+  db.finishStage(t,[{id:'file1'}]);
+  assert.equal(db.readStage(t).docs[0].id,'file1');
+  assert.equal(db.readStage(t).folder,'privateFolder');
+  db.clearStage(t);
+  assert.equal(db.readStage(t),null);
 });

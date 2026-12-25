@@ -94,7 +94,7 @@ function doGet() {
 //   - PIN 8 to 32 characters; 5 wrong tries lock website login for 15 minutes, 10 in 6 hours lock it for 6 hours
 //     (and email the shop); the private Google owner link has its own separate limit, so it still works during a lock
 //   - every owner action needs a login token that ends after 15 minutes without use
-const API_FNS_ = ['dispatchAlert', 'reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
+const API_FNS_ = ['stageDrive', 'dispatchAlert', 'reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
   'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerManage', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
@@ -217,7 +217,7 @@ function doPost(e) {
     operation = q.fn === 'getPublic' ? 'catalogue' :
       /^(getRequest|getFile|custIssue)$/.test(q.fn) ? 'tracking' :
       /^visit/.test(q.fn) ? 'booking' :
-      /^(createRequest|uploadPart|custResend)$/.test(q.fn) ? 'uploads' :
+      /^(createRequest|stageDrive|uploadPart|custResend)$/.test(q.fn) ? 'uploads' :
       q.fn === 'custPaid' ? 'payment' : q.fn === 'custSign' ? 'signing' : null;
     API_CTX_ = true;
     API_G_ = typeof q.g === 'string' ? q.g : '';
@@ -227,6 +227,7 @@ function doPost(e) {
       const result = dispatchAlert_(args[0]);
       return ContentService.createTextOutput(JSON.stringify({v:result})).setMimeType(ContentService.MimeType.JSON);
     }
+    if (q.fn==='stageDrive' && args[0]?.staged) restoreParts_(args[0]);
     if (q.fn === 'createRequest' && args[0] && !args[0].receiptOnly) {
       saveMs = {parse:parsed-began,restore:0,drive:0,sheets:0,alerts:0};
       if (args[0].staged) restoreParts_(args[0]);
@@ -347,9 +348,32 @@ function gdb_(catalogueRevision, stats) {
     stagedConfig = j;
   };
   const chatRow = (sh, id) => { const f = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext(); return f ? f.getRow() : 0; };
+  const stageKey = ticket => {
+    if (typeof ticket!=='string' || !/^[0-9a-f-]{36}$/i.test(ticket)) throw Error('PARTS');
+    return 'driveTemp1:'+sha_(ticket);
+  };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
+    beginStage: (id,submission,schema) => {
+      if (id!==freshId) throw Error('STATE');
+      ensureWorker_();
+      const dir=folder(id), owner=Session.getEffectiveUser().getEmail();
+      // Reject shared folders, including inherited individual or group access.
+      if (dir.getSharingAccess()!==DriveApp.Access.PRIVATE ||
+          dir.getEditors().concat(dir.getViewers()).some(u=>!owner || u.getEmail()!==owner)) throw Error('PRIVATE');
+      const ticket=Utilities.getUuid();
+      props.setProperty(stageKey(ticket), JSON.stringify({id,submission,schema,folder:dir.getId(),expires:Date.now()+1800000}));
+      return ticket;
+    },
+    finishStage: (ticket,docs) => {
+      const key=stageKey(ticket), temp=JSON.parse(props.getProperty(key)||'null');
+      if (!temp || temp.id!==freshId || temp.expires<=Date.now()) throw Error('PARTS');
+      // No ticket, file data or mobile number is persisted in this manifest.
+      props.setProperty(key,JSON.stringify({...temp,docs}));
+    },
+    readStage: ticket => JSON.parse(props.getProperty(stageKey(ticket))||'null'),
+    clearStage: ticket => props.deleteProperty(stageKey(ticket)),
     paymentUpi: () => cfgRead(true).shop.upi,
     deferApproval: (id, file) => props.setProperty('pendingApproval:' + file, id),
     pendingApprovals: () => Object.entries(props.getProperties())
@@ -412,10 +436,10 @@ function gdb_(catalogueRevision, stats) {
     // counters in a fixed one-hour window: "count|start time". Bumping never makes the window longer.
     tries: k => Number(String(cache.get(k) || '0').split('|')[0]) || 0,
     // Read both limits together inside the existing number allocation lock.
-    countRequest: (mobileKey, mobileLimit, totalLimit) => {
-      const counts = cache.getAll([mobileKey,'reqnew']);
+    countRequest: (mobileKey, mobileLimit, totalLimit, totalKey="reqnew") => {
+      const counts = cache.getAll([mobileKey,totalKey]);
       const now=Date.now(), updates=[];
-      for (const [key,limit] of [[mobileKey,mobileLimit],['reqnew',totalLimit]]) {
+      for (const [key,limit] of [[mobileKey,mobileLimit],[totalKey,totalLimit]]) {
         const [n,t]=String(counts[key]||'0').split('|').map(Number);
         if (n>=limit) throw Error('BUSY');
         const start=t||now;
@@ -637,12 +661,15 @@ function queueAlert_(id) {
   const props=PropertiesService.getScriptProperties(), lock=LockService.getScriptLock();
   lock.waitLock(5000);
   try {
-    if (!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='drainAlerts_'))
-      ScriptApp.newTrigger('drainAlerts_').timeBased().everyMinutes(5).create();
+    ensureWorker_();
     const ticket=Utilities.getUuid();
     props.setProperty('alert1:'+ticket,JSON.stringify({id}));
     return ticket;
   } finally { lock.releaseLock(); }
+}
+function ensureWorker_() {
+  if (!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='drainAlerts_'))
+    ScriptApp.newTrigger('drainAlerts_').timeBased().everyMinutes(5).create();
 }
 function dispatchAlert_(ticket) {
   if (typeof ticket!=='string' || !/^[0-9a-f-]{36}$/i.test(ticket)) return false;
@@ -666,10 +693,35 @@ function dispatchAlert_(ticket) {
 function drainAlerts_() {
   const props=PropertiesService.getScriptProperties();
   const start=Date.now();
-  for (const key of props.getKeys().filter(k=>k.startsWith('alert1:'))) {
+  const keys=props.getKeys();
+  for (const key of keys.filter(k=>k.startsWith('alert1:'))) {
     if (Date.now()-start>180000) break;
     try { dispatchAlert_(key.slice(7)); } catch (e) { console.warn('Alert job pending'); }
   }
+  for (const key of keys.filter(k=>k.startsWith('driveTemp1:'))) {
+    if (Date.now()-start>240000) break;
+    try { expireTemp_(props,key); } catch (e) { console.warn('Temporary folder pending review'); }
+  }
+}
+
+// This job can only trash a never-submitted temporary folder. It cannot erase a request.
+// Lock against final submission and check the authoritative row even after a failed flush.
+function expireTemp_(props,key) {
+  if (!/^driveTemp1:[a-f0-9]{64}$/.test(key)) return;
+  const read=()=>JSON.parse(props.getProperty(key)||'null');
+  if (!(read()?.expires<=Date.now())) return;
+  const lock=LockService.getScriptLock();
+  if (!lock.tryLock(1500)) return;
+  try {
+    const item=read();
+    if (!item || !Number.isFinite(item.expires) || item.expires>Date.now() || !/^MC-\d+$/.test(item.id)) return;
+    if (!gdb_().get(item.id)) {
+      const dir=DriveApp.getFolderById(item.folder);
+      if (dir.getName()!==item.id) return;
+      if (!dir.isTrashed()) dir.setTrashed(true);
+    }
+    props.deleteProperty(key);
+  } finally { lock.releaseLock(); }
 }
 
 /* Phone alerts while the owner app is closed (Web Push, free, no extra account).

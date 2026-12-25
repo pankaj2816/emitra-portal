@@ -17,7 +17,7 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
   async function sendApplication(payload) {
     const panel = $('#transfer'), label = $('#transferLabel'), meter = $('#transferMeter');
     const show = (message, sent, total) => {
-      if (stage) return stage.progress(sent,total);
+      if (stage) return stage.progress(sent,total+1);
       panel.hidden = false;
       label.textContent = message;
       if (total) { meter.max = total; meter.value = sent; }
@@ -33,10 +33,10 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
       const size = payload.docs.reduce((sum, d) => sum + d.data.length, 0);
       if (size > 30000000) throw new Error('BIG');
       if (prepared) {
-        const docs = await prepared;
-        if (docs) {
+        const driveTicket = await prepared;
+        if (driveTicket) {
           saving();
-          try { return await call('createRequest', { ...payload, docs, staged:true }); }
+          try { return await call('createRequest', { ...payload, docs:[], driveTicket }); }
           catch (e) {
             if (e.message === 'PARTS' || isOld(e)) return await direct();
             throw e;
@@ -48,7 +48,16 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
       // retryable blocks on slow, metered or unclassified connections.
       const network = globalThis.navigator?.connection;
       const fast = network?.effectiveType === '4g' && !network.saveData;
-      if (!API || size <= step || (!stage && fast && size <= step*2)) return await direct();
+      const toDrive = async input => {
+        if (!stage.active()) throw Error('INTERRUPTED');
+        stage.progress(0,0);
+        const result=await call('stageDrive',{...input,optIn:true});
+        if (!result?.ticket) throw Error('PARTS');
+        stage.progress(1,1);
+        return result.ticket;
+      };
+      if (!API || size <= step) return await direct();
+      if (fast && size <= step*2) return stage ? await toDrive(payload) : await direct();
       const data = payload.docs.map(d => d.data.slice(d.data.indexOf(',') + 1)).join('');
       const docs = payload.docs.map(d => {
         const start = d.data.indexOf(',') + 1;
@@ -83,7 +92,7 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
         }
         await Promise.all([worker(), worker()]);
         if (failure) throw failure;
-        if (stage) return docs;
+        if (stage) return await toDrive({...payload,docs,staged:true});
         if (lastBlock) show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
         else saving();
         return await call('createRequest', { ...payload, docs, staged: true, lastBlock });

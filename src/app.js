@@ -219,7 +219,7 @@ let quiet = false;   // background checks do not show the loading bar
 const call = (fn, ...a) => new Promise((res, rej) => {
   const show = !quiet; if (show) { busy++; $('#busy').classList.add('on'); }
   // Local DevTools timings only. No customer fields, URLs or IDs.
-  const measure = /^(getRequest|createRequest|uploadPart|visitBook|visitSlots|visitHistory|visitReceipt|ownerBoot|ownerPoll|ownerFiles?|getFile)$/.test(fn) &&
+  const measure = /^(getRequest|createRequest|stageDrive|uploadPart|visitBook|visitSlots|visitHistory|visitReceipt|ownerBoot|ownerPoll|ownerFiles?|getFile)$/.test(fn) &&
     globalThis.performance?.measure && globalThis.navigator?.doNotTrack !== '1' && !globalThis.navigator?.globalPrivacyControl;
   const start = measure && performance.now();
   const done = success => {
@@ -242,7 +242,7 @@ const call = (fn, ...a) => new Promise((res, rej) => {
     const body = JSON.stringify({ fn, a, snapshot, measure: monitor ? true : undefined, g: GID && /^owner/.test(fn) ? GID : undefined, d: DEV && /^owner/.test(fn) ? DEV : undefined });
     // Allow 90 seconds for processing plus transfer at 100 kbit/s, bounded at 45 minutes.
     // Every acknowledged part starts its own deadline, so a stalled part cannot hang forever.
-    const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart';
+    const upload = body.length > 100000 || fn === 'createRequest' || fn === 'uploadPart' || fn === 'stageDrive';
     const ms = upload ? Math.min(2700000, 90000 + Math.ceil(body.length / (fn === 'uploadPart' ? 6250 : 12500)) * 1000)
       : /^(ownerFiles?|getFile)$/.test(fn) ? 600000 : 35000;
     const timeout = setTimeout(() => controller.abort(), ms);
