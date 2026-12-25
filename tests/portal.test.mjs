@@ -338,7 +338,7 @@ test('optional upload transfers files directly or via parts, then sends only the
     assert.ok(!calls.includes('createRequest'));
     assert.equal((await files({...input,prepared})).id,'saved');
     assert.equal(entries.size,0);
-    assert.equal(calls.filter(x=>x==='uploadPart').length,size===1100000?0:3);
+    assert.equal(calls.filter(x=>x==='uploadPart').length,size===1100000?0:2);
     assert.equal(calls.filter(x=>x==='createRequest').length,1);
   }
 });
@@ -2050,15 +2050,62 @@ test('Drive folder lookup occurs once per application within an invocation',()=>
   const code=read('apps-script/Code.gs');
   const lookups=[],created=[];
   const root={getFoldersByName:name=>{lookups.push(name);return {hasNext:()=>false}},
-    createFolder:name=>({createFile:()=>{created.push(name);return {getId:()=>name}}})};
+    createFolder:name=>({getSharingAccess:()=>'private',getEditors:()=>[],getViewers:()=>[],createFile:()=>{created.push(name);return {getId:()=>name}}})};
   const db=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_()',{
-    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:()=>'test'})},
-    CacheService:{getScriptCache:()=>({})},DriveApp:{getFolderById:()=>root},
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==='SHEET'?'test':null})},
+    CacheService:{getScriptCache:()=>({})},Session:{getEffectiveUser:()=>({getEmail:()=>'shop'})},DriveApp:{Access:{PRIVATE:'private'},getFolderById:()=>root},
     Utilities:{newBlob:()=>({}),base64Decode:()=>[]},pushDb_:()=>({})
   });
   for(const id of ['a','a','a','b']) db.saveFile(id,'document','image/png',file('x').data);
   assert.deepEqual(lookups,['a','b']);
   assert.deepEqual(created,['a','a','a','b']);
+});
+
+test('staff are owner-managed, normalized, conflict checked and never in the public catalogue',()=>{
+  const {api,db}=setup();
+  const token=api.ownerLogin('123456');
+  const change={previous:'',emails:' Staff@Example.com\nstaff@example.com,second@example.com '};
+  assert.throws(()=>api.ownerDrive('bad',change),/SESSION/);
+  const result=api.ownerDrive(token,change);
+  assert.equal(result.emails.join(','),'second@example.com,staff@example.com');
+  assert.equal(JSON.stringify(api.getPublic()).includes('staff@example.com'),false);
+  assert.equal(JSON.stringify(api.ownerCfg(token)).includes('staff@example.com'),false);
+  assert.throws(()=>api.ownerDrive(token,change),/STATE/);
+  for(const emails of ['*@example.com','hello','a@example.com<script>',Array.from({length:21},(_,i)=>i+'@example.org').join(',')])
+    assert.throws(()=>api.ownerDrive(token,{emails,previous:result.emails.join(',')}),/EMAIL/);
+  assert.equal(api.ownerDrive(token,{emails:'',previous:result.emails.join(',')}).emails.length,0);
+  db.isOwner=()=>false;
+  assert.throws(()=>api.ownerDrive(token),/NOTOWNER/);
+});
+
+test('Drive permits listed users only, checks both new and existing folders, and reports health independently',()=>{
+  const code=read('apps-script/Code.gs'),props=new Map([['SHEET','shop'],['requestRange1',JSON.stringify({sheet:'shop',next:1200,end:1210})]]);
+  let writes=0,access='private',users=['Staff@example.com'],role='reader',type='user',space=0,worker=false,missing=false;
+  const dir={getId:()=>'dir',getSharingAccess:()=>access,isTrashed:()=>false,
+    getEditors:()=>role==='writer'?users.map(email=>({getEmail:()=>email})):[],
+    getViewers:()=>role==='reader'?users.map(email=>({getEmail:()=>email})):[],
+    createFile:()=>{writes++;return {getId:()=>'file'}},createFolder:()=>dir,getFoldersByName:()=>({hasNext:()=>true,next:()=>dir})};
+  const create=vm.runInNewContext(code.slice(code.indexOf('function gdb_('),code.indexOf('function testEmail()'))+'\ngdb_',{
+    API_CTX_:true,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})},
+    CacheService:{getScriptCache:()=>({})},pushDb_:()=>({}),Session:{getEffectiveUser:()=>({getEmail:()=> 'owner@example.com'})},
+    DriveApp:{getFolderById:()=>dir,getFileById:()=>dir,Access:{PRIVATE:'private'},getStorageLimit:()=>1e8,getStorageUsed:()=>1e8-space},
+    Drive:{Files:{get:()=>{if(missing)throw Error('disabled');return {ownedByMe:true,permissions:[{role:'owner',type:'user',emailAddress:'owner@example.com'},...users.map(emailAddress=>({type,emailAddress,role}))]}}}},
+    ScriptApp:{getProjectTriggers:()=>worker?[{getHandlerFunction:()=>'drainAlerts_'}]:[]},
+    Utilities:{newBlob(){},base64Decode(){}},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}
+  });
+  const upload=fresh=>{const db=create();db.saveFile(fresh?db.tx(()=>db.nextId()):'existing','doc','image/png',file('x').data)};
+  assert.throws(()=>upload(true),/PRIVATE/);
+  create().setDriveStaff(['staff@example.com']);
+  upload(true);role='writer';upload(false);
+  assert.deepEqual({...create().driveHealth()},{folder:true,sheet:false,space:false,worker:false});
+  type='group';assert.throws(()=>upload(true),/PRIVATE/);
+  type='user';access='domain';assert.throws(()=>upload(false),/PRIVATE/);
+  access='private';missing=true;assert.throws(()=>upload(true),/PRIVATE/);
+  missing=false;users.push('');assert.throws(()=>upload(false),/PRIVATE/);
+  users=['stranger@example.com'];assert.throws(()=>upload(true),/PRIVATE/);
+  users=[];space=4e7;worker=true;
+  assert.deepEqual({...create().driveHealth()},{folder:true,sheet:true,space:true,worker:true});
+  assert.equal(writes,2);
 });
 
 test('medium transfer avoids staging only on fast unmetered links and larger uploads stay staged',async()=>{

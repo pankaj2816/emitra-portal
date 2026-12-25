@@ -67,7 +67,7 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
       // Two workers handle full pairs. Include a lone final block in the
       // commit on fast links instead of waiting for another Google redirect.
       const blocks = Math.ceil(data.length / step);
-      const stagedSize = !stage && fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
+      const stagedSize = fast && blocks >= 3 && blocks % 2 ? (blocks-1)*step : data.length;
       const lastBlock = stagedSize < data.length ? data.slice(stagedSize) : undefined;
       let sent = 0;
       const update = () => show(L('Uploaded ', 'अपलोड हुआ ') + Math.floor(sent * 100 / data.length) + '%', sent, data.length);
@@ -93,7 +93,7 @@ export default function files({ file, payload, $, L, API, call, isOld, stage, pr
         }
         await Promise.all([worker(), worker()]);
         if (failure) throw failure;
-        if (stage) return await toDrive({...payload,docs,staged:true});
+        if (stage) return await toDrive({...payload,docs,staged:true,lastBlock});
         if (lastBlock) show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
         else saving();
         return await call('createRequest', { ...payload, docs, staged: true, lastBlock });

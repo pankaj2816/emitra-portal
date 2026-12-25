@@ -666,7 +666,7 @@ const serviceSchema=s=>JSON.stringify([s.en,s.fee,s.docs.map(d=>[d.en,d.hi||'',!
 const reading=new Map();
 let trackingEpoch=0;
 function clearDraft(){
-earlyUpload=feeCheck=null;
+earlyUpload=null;
 draftId++;
 pending={};
 pendFor='';
@@ -908,11 +908,11 @@ return`<section class="hero band"><div class="wrap"><div>
   </div>${heroArt}</div></section>
   <div id="bulletins">${bulletins()}</div>
   <section class="band"><div class="wrap"><h2>${L('How it works','कैसे काम करता है')}</h2><ol class="how4">${HOW.map(([i,e,h,de,dh],k)=>`<li>${ic(i)}<b>${k+1}. ${L(e,h)}</b><span class="muted">${L(de,dh)}</span></li>`).join('')}</ol></div></section>
-  <div id="savedRequests">${savedRequests()}</div>
-  ${appCard()?`<div class="wrap" style="margin-top:8px">${appCard()}</div>`:''}
   <section class="band svcband" id="services"><div class="wrap"><h2>${L('Services','सेवाएँ')}</h2>
   <div class="search">${ic('search')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${L('Search, e.g. PAN or Aadhaar','खोजें, जैसे पैन या आधार')}" value="${esc(ui.q)}" aria-label="${L('Search','खोजें')}"></div>
   <div class="chips" id="chips">${chips()}</div><div class="grid" id="sgrid">${svcCards()}</div></div></section>
+  <div id="savedRequests">${savedRequests()}</div>
+  ${appCard()?`<div class="wrap" style="margin-top:8px">${appCard()}</div>`:''}
   <section class="band trackband" id="track"><div class="wrap"><div class="trackcard"><h2>${L('Track your request','अपना आवेदन देखें')}</h2><p class="muted">${L('Enter the request ID, your mobile number and the 6-digit code we gave you.','आवेदन संख्या, अपना मोबाइल नंबर और हमारा दिया 6 अंकों का कोड डालें।')}</p>
   <div class="row4 tl"><div><label for="tid">${L('Request ID','आवेदन संख्या')}</label><input id="tid" placeholder="${L('e.g. MC-1001','जैसे MC-1001')}" autocomplete="off"></div><div><label for="tmob">${L('Mobile number','मोबाइल नंबर')}</label><input id="tmob" inputmode="tel" maxlength="16" autocomplete="tel"></div><div><label for="tkey">${L('6-digit code','6 अंकों का कोड')}</label><input id="tkey" inputmode="numeric" maxlength="9" autocomplete="off"></div><button class="pri big" data-act="track">${L('Find','खोजें')}</button></div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tsave" checked><span class="small">${L('Remember on this device (untick on a shared computer)','इस डिवाइस पर याद रखें (साझा कंप्यूटर पर टिक हटाएँ)')}</span></label>${DEMO?`<p class="small muted" style="margin:8px 0 0">${L('Demo: open the sample request under "Your requests" above.','डेमो: ऊपर "आपके आवेदन" में नमूना आवेदन खोलें।')}</p>`:''}</div></div></section>`;
@@ -1204,7 +1204,7 @@ $('[data-act=earlyUpload]').hidden=false;
 return;
 }
 $('[data-act=earlyUpload]').hidden=true;
-status.textContent=job.progress===null?L('Saving files privately in Google Drive…','फाइलें निजी Google Drive में सहेजी जा रही हैं…'):
+status.textContent=job.progress===null?L('Uploading to Google Drive…','Google Drive पर अपलोड हो रहा है…'):
 job.progress===100?$('[data-act=submitReq]').disabled?L('Saving request…','आवेदन सहेज रहे हैं…'):L('Uploaded. Tap Send to submit.','अपलोड हो गया। आवेदन जमा करने के लिए भेजें दबाएँ।'):
 L('Uploading… ','अपलोड हो रहा है… ')+job.progress+'%';
 return job;
@@ -1229,6 +1229,7 @@ job.progress=total?Math.floor(n*100/total):null;
 updateEarly();
 }}});
 }).catch(err=>{
+if(err.message==='PRIVATE')job.blocked=true;
 if(active()){
 set(null);
 $('[data-act=earlyUpload]').hidden=false;
@@ -1308,8 +1309,8 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details','आपकी जानकारी')}</h3></div>
     <label for="cm">${L('Mobile number','मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
     ${early&&!withdrawn&&ready===need&&Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000?`<div class="note">
-    <p class="small" id="earlyInfo">${L('Optional. Use my mobile number to upload these files to the shop’s private Google Drive. Only Send submits the application. Unsubmitted uploads expire after 30 minutes and are moved to Drive trash during cleanup.','वैकल्पिक। मेरे मोबाइल नंबर से ये फाइलें दुकान के निजी Google Drive पर अपलोड करें। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा किए अपलोड की गई फाइलें 30 मिनट बाद सफाई के समय Drive के ट्रैश में जाएँगी।')}</p>
-    <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Start background upload','अभी अपलोड शुरू करें')}</button>
+    <p class="small" id="earlyInfo">${L('Optional. Upload to the shop’s Drive while you finish. Only Send submits. Unsent files go to Drive trash at cleanup after 30 minutes.','वैकल्पिक। जानकारी भरते समय दुकान के Drive पर अपलोड करें। आवेदन केवल भेजें दबाने पर जमा होगा। बिना जमा की फ़ाइलें 30 मिनट बाद सफ़ाई पर ट्रैश में जाएँगी।')}</p>
+    <button type="button" aria-describedby="earlyInfo" data-act="earlyUpload">${L('Upload now','अभी अपलोड करें')}</button>
     <span role="status" id="earlyStatus" class="small"></span></div>`:''}
     <label for="cn">${L('Full name','पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${L('Anything we should know? (optional)','कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
@@ -1381,7 +1382,7 @@ const start=d.data.indexOf(',')+1;
 return{label:d.label,name:d.name,data:d.data.slice(0,start),length:d.data.length-start};
 });
 const blocks=Math.ceil(data.length/step);
-const stagedSize=!stage&&fast&&blocks>=3&&blocks%2?(blocks-1)*step:data.length;
+const stagedSize=fast&&blocks>=3&&blocks%2?(blocks-1)*step:data.length;
 const lastBlock=stagedSize<data.length?data.slice(stagedSize):undefined;
 let sent=0;
 const update=()=>show(L('Uploaded ','अपलोड हुआ ')+Math.floor(sent*100/data.length)+'%',sent,data.length);
@@ -1407,7 +1408,7 @@ sent+=n;update();
 }
 await Promise.all([worker(),worker()]);
 if(failure)throw failure;
-if(stage)return await toDrive({...payload,docs,staged:true});
+if(stage)return await toDrive({...payload,docs,staged:true,lastBlock});
 if(lastBlock)show(L('Sending final documents and saving…','अंतिम दस्तावेज़ भेजकर सहेज रहे हैं…'));
 else saving();
 return await call('createRequest',{...payload,docs,staged:true,lastBlock});
@@ -1803,6 +1804,7 @@ const list=(reviewing||O.list).filter(r=>included(r)&&(!q||(r.id+' '+r.name+' '+
 const K=[['open','Needs your work','आपका काम बाकी',cnt('open'),'hot'],['pay','Payments to confirm','भुगतान पुष्टि',cnt('pay'),cnt('pay')?'hot':''],['wait','Waiting for customer','ग्राहक की प्रतीक्षा',cnt('wait'),''],['sub','Submitted','जमा हुए',cnt('sub'),''],['done','Completed','पूरे हुए',cnt('done'),'']];
 return`<section class="band"><div class="wrap">
   <div class="pagehead row sp"><div><h1>${L('Namaste','नमस्ते')} 🙏</h1><p class="muted">${esc(now.toLocaleDateString(ui.lang==='hi'?'hi-IN':'en-IN',{weekday:'long',day:'numeric',month:'long'}))} · ${newToday} ${L('new today','आज नए')}</p></div><button class="sm" data-act="reload">${ic('refresh')}${L('Refresh','रीफ़्रेश')}</button></div>
+  ${!DEMO?`<button class="note bad" data-act="driveCheck" id="driveWarn" style="display:${O.driveWarning?'block':'none'}">${L('Check Google Drive before accepting documents','दस्तावेज़ लेने से पहले Google Drive जाँचें')}</button>`:''}
   <div class="kpis">${K.map(([g,e,h,n,cls])=>`<button class="kpi ${cls} ${ui.filter===g?'on':''}" data-act="filter" data-arg="${g}"><b>${n}</b>${L(e,h)}</button>`).join('')}<button class="kpi money" data-act="summary"><b>${rupee(money)}</b>${L('Collected this month','इस महीने मिला')}<small class="kpis2">${L('Summary and Excel','सारांश और Excel')} ›</small></button></div>
   <div class="row" style="margin:12px 0">
     <button class="sm ${ui.filter==='inactive'?'pri':''}" data-act="filter" data-arg="inactive">${L('Review inactive','निष्क्रिय आवेदन देखें')} (${flagged.length})</button>
@@ -2137,6 +2139,7 @@ return`<section class="band"><div class="wrap">${onav()}<div class="pagehead"><h
   <label for="grev">${L('Your Google review link','आपका Google रिव्यू लिंक')}</label><input id="grev" value="${esc(sh.review||'')}" placeholder="https://g.page/r/..." inputmode="url" autocomplete="off">
   <p class="muted small">${L('To get it: open your shop on Google Maps or your Google Business Profile, choose "Ask for reviews" or "Share review form", and copy the link. Leave empty to hide the button.','लिंक पाने के लिए: Google Maps या Google Business Profile में अपनी दुकान खोलें, "Ask for reviews" या "Share review form" चुनें और लिंक कॉपी करें। खाली छोड़ें तो बटन नहीं दिखेगा।')}</p>`)}
   </div>
+  ${sec('lock',DEMO?'Google Drive (demo)':'Google Drive',L('Review staff access, folder sharing, storage and automatic cleanup.','स्टाफ की पहुँच, फ़ोल्डर, खाली जगह और सफ़ाई जाँचें।'),`<button data-act="driveCheck">${L('Check Drive and manage staff','Drive जाँचें और स्टाफ प्रबंधित करें')}</button>`)}
   ${sec('track',L('Website speed','वेबसाइट की गति'),L('Anonymous homepage samples from the last seven reporting days, including slow visits.','पिछले सात दिनों के गुमनाम होमपेज आँकड़े और धीमी विज़िट।'),`<button data-act="speedReport">${L('View last 7 days','पिछले 7 दिन देखें')}</button>`)}
   ${sec('list',L('Owner activity','संचालक गतिविधि'),L('Every login, wrong PIN and change is recorded. If you see something you did not do, change your PIN and your Google password.','हर लॉगिन, गलत PIN और बदलाव यहाँ दर्ज होता है। अगर कुछ ऐसा दिखे जो आपने नहीं किया, तो PIN और Google पासवर्ड बदलें।'),(O.log||[]).length?`<ul class="log">${O.log.slice(0,20).map(l=>`<li>${esc(fmt(l.t))}: <b>${esc(l.what)}</b> <span class="small">(${esc(l.who)})</span></li>`).join('')}</ul>`:`<p class="muted">${L('Nothing yet.','अभी कुछ नहीं।')}</p>`)}
   <div class="savebar"><button class="pri big" data-act="saveSet">${L('Save settings','सेटिंग्स सेव करें')}</button><button data-act="logout">${ic('out')}${L('Log out','लॉग आउट')}</button>${DEMO?`<button class="bad" data-act="reset">${L('Reset demo data','डेमो डेटा रीसेट करें')}</button>`:''}</div></div></section>`;
@@ -2304,7 +2307,7 @@ if(validCatalogue(data))return data;
 }
 }catch(e){}
 }
-let publicFlight,liveCatalogue;
+let publicFlight,liveCatalogue,feeCheck;
 function sharedCatalogue(){
 if(!publicFlight)publicFlight=refreshCatalogue().finally(()=>{publicFlight=null;});
 return publicFlight;
@@ -2312,8 +2315,9 @@ return publicFlight;
 async function refreshCatalogue(){
 const refresh=async()=>{
 liveCatalogue=Promise.resolve(qcall('getPublic')).finally(()=>{liveCatalogue=null;});
+const check={start:Date.now(),promise:liveCatalogue};
 const result=await liveCatalogue;
-if(validCatalogue(result))cachePublic(JSON.stringify(result));
+if(validCatalogue(result)){feeCheck=check;cachePublic(JSON.stringify(result));}
 return result;
 };
 const locks=navigator.locks;
@@ -2354,12 +2358,20 @@ const refreshPub=()=>{
 if(API)try{localStorage.removeItem(PTIME);}catch(e){}
 return qcall('getPublic').then(p=>{P=p;cachePublic(JSON.stringify(p));}).catch(()=>{});
 };
+function driveWarning(token,h){
+if(!O||token!==ui.pin)return;
+O.driveWarning=!(h.folder&&h.sheet&&h.space&&h.worker);
+if($('#driveWarn'))$('#driveWarn').style.display=O.driveWarning?'block':'none';
+}
 const loadOwner=async(q)=>{
 const token=ui.pin,c=q?qcall:call;let b;
 try{b=await c('ownerBoot',ui.pin);}
 catch(e){if(!isOld(e))throw e;const[list,cfg,chats,visits]=await Promise.all([c('ownerList',ui.pin),c('ownerCfg',ui.pin),c('ownerChats',ui.pin),c('ownerVisits',ui.pin)]);b={list,cfg,chats,visits};}
 if(!token||token!==ui.pin)return;
-O=Object.assign({log:O&&O.log},b);knownIds=new Set(O.list.map(r=>r.id));saveOwn();
+const first=!O;
+O=Object.assign({log:O&&O.log,driveWarning:O?.driveWarning},b);
+if(first&&!DEMO)qcall('ownerDrive',token).then(h=>driveWarning(token,h)).catch(()=>driveWarning(token,{}));
+knownIds=new Set(O.list.map(r=>r.id));saveOwn();
 };
 let knownIds=null;
 const OKEY=KP+'ss-own';
@@ -2419,10 +2431,10 @@ attempt=digest?{digest,token}:{text,token};
 if(digest)try{sessionStorage.setItem(retryKey,JSON.stringify(attempt));}catch(e){}
 return{token,retry:false};
 }
-let earlyUpload,feeCheck;
+let earlyUpload;
 function checkFee(){
 if(feeCheck&&Date.now()-feeCheck.start<15000)return feeCheck.promise;
-const check={start:Date.now(),promise:liveCatalogue||call('getPublic')};
+const check={start:Date.now(),promise:liveCatalogue||qcall('getPublic')};
 feeCheck=check;
 check.promise.catch(()=>{if(feeCheck===check)feeCheck=null;});
 return check.promise;
@@ -2430,7 +2442,10 @@ return check.promise;
 function updateEarly(){
 return earlyUpload?.update(pinnedService,pending);
 }
-document.addEventListener('input',e=>{if(e.target.id==='cm'&&earlyUpload)updateEarly();});
+document.addEventListener('input',e=>{if(e.target.id==='cm'&&$('#earlyStatus')){
+if(earlyUpload)updateEarly();
+if(/^[6-9]\d{9}$/.test(mob(val('cm'))))checkFee();
+}});
 document.addEventListener('change',e=>{
 if(e.target.id==='cok'&&e.target.checked&&$('#earlyStatus'))checkFee();
 });
@@ -2668,7 +2683,7 @@ const result=await views.form({submit:{payload,submissionToken:p=>submissionToke
 call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
 sendApplication:p=>{
 if(job)job.used=true;
-return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
+return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(job.blocked)throw Error('PRIVATE');if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
 },active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;
@@ -2770,6 +2785,33 @@ if(API)GID='';
 clearDocs();ui.pin='';saveOwn();O=null;OR=null;OC=null;ui.editUp=null;
 if(API&&BRAND.gcid&&!DEV)ui.ost={isOwner:false,hasPin:true};
 go('reqs');
+},
+driveCheck:async(a,button)=>{
+const token=ui.pin,editing=a==='save',field=$('#staffEmails');
+if(editing&&!field)return;
+button.disabled=true;
+try{
+const h=await call('ownerDrive',token,editing?{previous:field.dataset.previous,emails:field.value}:null);
+if(token!==ui.pin||!button.isConnected||(editing&&!$('#modal.on')))return;
+driveWarning(token,h);
+const row=(ok,yes,no)=>`<p class="${ok?'':'note bad'}">${ok?'✓ '+yes:'⚠ '+no}</p>`;
+const html=row(h.folder,L('Folder sharing passed','फ़ोल्डर की पहुँच सही है'),L('Check folder access. Remove links, groups and unlisted users. Check the Drive API if staff are listed.','फ़ोल्डर की पहुँच जाँचें। लिंक, समूह और गैर-सूचीबद्ध खाते हटाएँ। स्टाफ होने पर Drive API जाँचें।'))+
+row(h.sheet,L('Request sheet is private','आवेदन शीट निजी है'),L('Check the request sheet. Keep it in an owner-only location to protect chats and codes.','आवेदन शीट जाँचें। चैट और कोड सुरक्षित रखने के लिए इसे सिर्फ़ अपने निजी फ़ोल्डर में रखें।'))+
+row(h.space,L('Storage check passed','जगह उपलब्ध है'),L('Check Drive storage. Keep at least 30 MB free.','Drive की जगह जाँचें। कम से कम 30 MB खाली रखें।'))+
+row(h.worker,L('Temporary cleanup trigger installed','सफ़ाई ट्रिगर मौजूद है'),L('Cleanup trigger missing or inaccessible. Check Apps Script triggers.','सफ़ाई ट्रिगर नहीं मिला। Apps Script ट्रिगर जाँचें।'));
+openModal(L('Google Drive','Google Drive'),html+`
+        <label for="staffEmails">${L('Approved staff emails (up to 20, one per line)','अधिकृत स्टाफ ईमेल (अधिकतम 20, हर पंक्ति में एक)')}</label>
+        <textarea id="staffEmails" rows="4" maxlength="4000" autocomplete="off" data-previous="${esc(h.emails.join(','))}">${esc(h.emails.join('\n'))}</textarea>
+        <p class="small">${L('This list does not grant or revoke Drive access. Manage sharing in Drive separately. Keep the request sheet private before sharing documents. Leave blank for owner only.','यह सूची Drive की पहुँच नहीं बदलती। पहुँच अलग से Drive में बदलें। दस्तावेज़ साझा करने से पहले आवेदन शीट निजी रखें। केवल मालिक के लिए सूची खाली रखें।')}</p>
+        <button class="pri" data-act="driveCheck" data-arg="save">${L('Save staff and recheck','स्टाफ सहेजें और फिर जाँचें')}</button>`);
+if(editing)toast(L('Staff list saved','स्टाफ सूची सहेजी गई'));
+}catch(e){
+if(token===ui.pin){
+if(/EMAIL/.test(e.message))toast(L('Enter up to 20 individual email addresses.','अधिकतम 20 सही ईमेल डालें।'));
+else if(/STATE/.test(e.message))toast(L('Staff changed. Close and check Drive again.','सूची बदल गई। बंद करके फिर जाँचें।'));
+else ownerErr(e);
+}
+}finally{button.disabled=false;}
 },
 speedReport:async(a,button)=>{
 const token=ui.pin;

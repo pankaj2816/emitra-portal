@@ -9,6 +9,9 @@ function mockDb() {
   const cp = o => JSON.parse(JSON.stringify(o));
   const TOK = {}, TRY = {};
   const db = {
+    driveStaff: () => D.staff || [],
+    setDriveStaff: emails => { D.staff=emails; save(); },
+    driveHealth: () => ({folder:true,sheet:true,space:true,worker:true}),
     cfg: () => cp(D.cfg), setCfg: c => { D.cfg = cp(c); save(); },
     get: id => D.req[id] ? cp(D.req[id]) : null,
     bySubmission: hash => cp(Object.values(D.req).find(r => r.submission === hash) || null),

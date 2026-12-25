@@ -802,6 +802,22 @@ function makeCore(db) {
     ownerDevice(tok, op) { owner(tok); if (!db.devAdd) return ''; if (op === 'del') { db.devDel(); au('Phone forgotten'); return ''; } au('Phone remembered'); return db.devAdd(); },
     ownerPing(tok) { owner(tok); return true; },   // keeps the login alive while the owner is typing
     ownerSpeed(tok) { owner(tok); return db.speedReport ? db.speedReport() : []; },
+    ownerDrive(tok,change) {
+      owner(tok);
+      if (!db.driveHealth) E('ACTION');
+      if (change!=null) {
+        if (typeof change.emails!=='string' || change.emails.length>4000) E('EMAIL');
+        const emails=[...new Set(change.emails.trim().toLowerCase().split(/[\s,;]+/).filter(Boolean))].sort();
+        if (emails.length>20 || emails.some(e=>e.length>160 ||
+            !/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(e))) E('EMAIL');
+        tx(()=>{
+          if (change.previous!==db.driveStaff().join(',')) E('STATE');
+          db.setDriveStaff(emails);
+        });
+        au('Updated Drive staff list');
+      }
+      return {emails:db.driveStaff(),...db.driveHealth()};
+    },
     ownerLog(tok) { owner(tok); return db.auditList(); },
     ownerList(pin) {
       owner(pin);

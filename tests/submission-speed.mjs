@@ -60,6 +60,7 @@ try {
   for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','late','failed','recheck']:['standard']){
   for(const bytes of (scenario==='standard'||scenario==='ready'?[25000,850000,1600000]:[850000])){
     mode=scenario; drive=final=null;parts.clear();calls.length=0;
+    if(local && scenario==='ready' && bytes===850000) await page.evaluate(()=>localStorage.removeItem('ss-pub-at'));
     await page.goto('about:blank');
     await page.goto(site+'#svc=aadhaar');
     await page.waitForSelector('#cn');
@@ -77,6 +78,7 @@ try {
         const timer=window.setTimeout;
         window.setTimeout=(fn,ms,...a)=>ms===1780000?(window.expireUpload=fn,0):timer(fn,ms,...a);
       });
+      if(scenario==='instant') await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+16000});
       await page.click('[data-act=earlyUpload]');
       assert.equal(await page.isVisible('[data-act=earlyUpload]'),false);
       if(scenario==='sending') {
@@ -85,6 +87,7 @@ try {
       } else if(scenario==='failed') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('paused'));
       else if(scenario!=='instant') await page.waitForFunction(()=>document.querySelector('#earlyStatus').textContent.includes('Tap Send'));
       assert.equal(final,null);
+      if(local && scenario==='ready' && bytes===850000) assert.equal(calls.filter(x=>x==='getPublic').length,1);
       if(scenario==='expired') {
         await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+1781000;window.expireUpload()});
         assert.ok(await page.isVisible('[data-act=earlyUpload]'));
@@ -145,6 +148,8 @@ try {
         assert.equal(drive.submission,final.submission);
         let restored=drive.staged?'':drive.docs.map(d=>d.data.split(',')[1]).join('');
         for(let i=0;i<parts.size;i++) restored+=parts.get([final.submission,final.mobile,i].join(':'));
+        if(drive.lastBlock) restored+=drive.lastBlock;
+        if(local && bytes===1600000) assert.equal(parts.size,2);
         assert.equal(restored===Buffer.concat([Buffer.from('%PDF-1.4'),Buffer.alloc(bytes)]).toString('base64').repeat(2),true);
         if(scenario==='ready') assert.deepEqual(calls,['createRequest']);
       }

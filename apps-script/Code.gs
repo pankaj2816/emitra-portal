@@ -22,7 +22,7 @@ function setup() {
   if (props.getProperty('SHEET')) return 'Already set up.';
   const root = DriveApp.createFolder('eMitra portal data (private)');
   const ss = SpreadsheetApp.create('eMitra portal requests');
-  DriveApp.getFileById(ss.getId()).moveTo(root);
+  // Keep the request sheet outside any folder that may later be shared with staff.
   const rq = ss.getSheets()[0];
   rq.setName('Requests');
   rq.appendRow(['ID', 'Created', 'Status', 'Name', 'Mobile', 'Service', 'Data (do not edit)']);
@@ -96,7 +96,7 @@ function doGet() {
 //   - every owner action needs a login token that ends after 15 minutes without use
 const API_FNS_ = ['stageDrive', 'dispatchAlert', 'reportSpeed', 'uploadPart', 'getPublic', 'createRequest', 'getRequest', 'getFile', 'custResend', 'custIssue', 'custSign', 'custPaid',
   'chatStart', 'chatGet', 'chatSend', 'visitSlots', 'visitReceipt', 'visitBook', 'visitHistory', 'visitGet', 'visitCancel',
-  'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
+  'ownerDrive', 'ownerStatus', 'ownerSetPin', 'ownerLogin', 'ownerBoot', 'ownerPoll', 'ownerFiles', 'ownerLogout', 'ownerPing', 'ownerSpeed', 'ownerLog', 'ownerList', 'ownerCfg', 'ownerGet', 'ownerFile',
   'ownerAct', 'ownerManage', 'ownerAddCategory', 'ownerSaveService', 'ownerDelService', 'ownerAddUpdate', 'ownerSaveUpdate', 'ownerDelUpdate', 'ownerSaveShop',
   'ownerChats', 'ownerChat', 'ownerChatSend', 'ownerSaveQuick', 'ownerTestEmail', 'ownerVisits', 'ownerVisitAct',
   'ownerSaveDate', 'ownerDelDate', 'ownerChatDel', 'ownerPush', 'pushPeek', 'ownerDevice', 'ownerDevLogin'];
@@ -311,7 +311,9 @@ function gdb_(catalogueRevision, stats) {
         return dir;
       }
       const it = ROOT().getFoldersByName(name);
-      folders.set(name, it.hasNext() ? it.next() : ROOT().createFolder(name));
+      const dir=it.hasNext() ? it.next() : ROOT().createFolder(name);
+      privateFolder(dir);
+      folders.set(name,dir);
     }
     return folders.get(name);
   };
@@ -354,14 +356,38 @@ function gdb_(catalogueRevision, stats) {
     if (typeof ticket!=='string' || !/^[0-9a-f-]{36}$/i.test(ticket)) throw Error('PARTS');
     return 'driveTemp1:'+sha_(ticket);
   };
-  const privateFolder = dir => {
-    const owner=Session.getEffectiveUser().getEmail();
-    if (dir.getSharingAccess()!==DriveApp.Access.PRIVATE ||
-        dir.getEditors().concat(dir.getViewers()).some(u=>!owner || u.getEmail()!==owner)) throw Error('PRIVATE');
+  // The list recognizes existing Drive grants. Never grant or revoke access here.
+  const staff = () => JSON.parse(props.getProperty('driveStaff1') || '[]');
+  const privateFolder = (dir, allowed=staff()) => {
+    const owner=Session.getEffectiveUser().getEmail().toLowerCase();
+    if (!owner || dir.isTrashed?.() || dir.getSharingAccess()!==DriveApp.Access.PRIVATE) throw Error('PRIVATE');
+    const listed=dir.getEditors().concat(dir.getViewers());
+    if (listed.some(u=>![owner,...allowed].includes(u.getEmail().toLowerCase()))) throw Error('PRIVATE');
+    if (allowed.length) {
+      // DriveApp alone cannot distinguish a group address from a person.
+      let info;
+      try {
+        info=Drive.Files.get(dir.getId(),{fields:'ownedByMe,permissions(type,emailAddress,deleted,role)'});
+      } catch (err) { throw Error('PRIVATE'); }
+      if (!info.ownedByMe || !info.permissions?.length || info.permissions.some(p=>
+        p.deleted || p.type!=='user' || !(p.role==='owner' ? owner===p.emailAddress?.toLowerCase()
+          : allowed.includes(p.emailAddress?.toLowerCase())))) throw Error('PRIVATE');
+    }
   };
   const sess = () => props.getProperty('SESS') || '0';   // changes when the PIN changes, so old sessions stop working
   return {
     cfg: cfgRead,
+    driveStaff: staff,
+    setDriveStaff: list => props.setProperty('driveStaff1',JSON.stringify(list)),
+    driveHealth: () => {
+      const check=fn=>{try { return !!fn(); } catch(e) { return false; }};
+      return {
+        folder:check(()=>{privateFolder(ROOT());return true;}),
+        sheet:check(()=>{privateFolder(DriveApp.getFileById(sheetId),[]);return true;}),
+        space:check(()=>{const limit=DriveApp.getStorageLimit();return limit<=0 || limit-DriveApp.getStorageUsed()>=30000000;}),
+        worker:check(()=>ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='drainAlerts_'))
+      };
+    },
     beginStage: (id,submission,schema) => {
       if (id!==freshId) throw Error('STATE');
       ensureWorker_();
@@ -1075,6 +1101,7 @@ function ownerDevice(t, op) { return run_('ownerDevice', [t, op]); }
 function ownerDevLogin() { return run_('ownerDevLogin', []); }
 function ownerPing(t) { return run_('ownerPing', [t]); }
 function ownerSpeed(t) { return run_('ownerSpeed', [t]); }
+function ownerDrive(t, change) { return run_('ownerDrive', [t, change]); }
 function ownerLog(t) { return run_('ownerLog', [t]); }
 function ownerList(t) { return run_('ownerList', [t]); }
 function ownerBoot(t) { return run_('ownerBoot', [t]); }

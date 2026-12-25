@@ -269,6 +269,13 @@ try {
   await page.click('[data-act="login"]');
   await page.evaluate(()=>{window.MOCK.ownerSpeed=()=>[{day:20000,slow:[3,2,1],bins:Array(24).fill(1),calls:5,failures:1,total:5000,max:1990,ttfb:930,pair:[2,200,3000],ops:{uploads:[3,9000,7000,1,1]},server:{count:5,hits:4,sheets:1,total:8000,max:6200,slow:[1,1,1],prep:25}}]});
   await page.locator('[data-act=ov][data-arg=settings]:visible').first().click();
+  await page.click('[data-act=driveCheck]');
+  await page.waitForSelector('#staffEmails');
+  assert.match(await page.innerText('#modal'),/Request sheet is private/);
+  await page.fill('#staffEmails','Staff@example.com');
+  await page.click('#modal [data-act=driveCheck]');
+  await page.waitForFunction(()=>document.querySelector('#staffEmails')?.dataset.previous==='staff@example.com');
+  await page.locator('#modal [data-act=closeModal]').first().click();
   await page.click('[data-act=speedReport]');
   await page.waitForSelector('#modal.on');
   assert.match(await page.innerText('#modal'),/1990 ms/);
