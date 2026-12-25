@@ -1411,7 +1411,7 @@ document.addEventListener('input',e=>{if(e.target.id==='cm' && $('#earlyStatus')
 document.addEventListener('change',e=>{
   if (e.target.id==='cok' && e.target.checked && $('#earlyStatus')) checkFee();
 });
-const sendApplication = (payload, prepared) => featureTask('files', { payload, $, L, API, call, isOld, prepared });
+const sendApplication = (payload, prepared, progress) => featureTask('files', { payload, L, API, call, isOld, prepared, progress });
 // @owner-begin
 // A response belongs to the open request and session that initiated it.
 let writingRequest = null;
@@ -1655,11 +1655,11 @@ const A = {
       // If Send wins the race with the fee check, use the normal transfer path.
       if (earlyUpload && !earlyUpload.started) earlyUpload=null;
       const job=updateEarly();
-      const result = await views.form({submit: {payload, submissionToken:p=>submissionToken(p,job?.submission),
+      const result = await views.form({L,submit: {payload, submissionToken:p=>submissionToken(p,job?.submission),
         call: (fn,...a) => fn === 'getPublic' ? checkFee() : call(fn,...a), API, validCatalogue, serviceSchema,
-        sendApplication:p=>{
+        sendApplication:(p,progress)=>{
           if (job) job.used=true;
-          return sendApplication(p,job && job.submission===p.submission ? job.promise.then(docs=>{if(job.blocked) throw Error('PRIVATE'); if(current!==draftId) throw Error('INTERRUPTED'); return docs;}) : null);
+          return sendApplication(p,job && job.submission===p.submission ? job.promise.then(docs=>{if(job.blocked) throw Error('PRIVATE'); if(current!==draftId) throw Error('INTERRUPTED'); return docs;}) : null,progress);
         }, active: () => draftId === current}});
       if (!result || !result.id || !result.key) throw new Error('UNCERTAIN');
       const { id, key, request } = result;

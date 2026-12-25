@@ -76,6 +76,8 @@ try {
   }
   await fill(true);
   await page.waitForFunction(() => document.querySelector('#toast').textContent.length > 0);
+  assert.ok(await page.isHidden('#transfer'));
+  assert.equal(await page.locator('#transferMeter').count(),0);
   await page.locator('[data-act="lang"]:visible').first().click();
   assert.equal(await page.inputValue('#cn'), 'Synthetic Test');
   await page.check('#cok');
@@ -105,6 +107,20 @@ try {
   await fill();
   for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
   assert.ok(release);
+  await page.waitForSelector('#transferMeter[value]');
+  assert.ok(await page.isHidden('#busy'));
+  assert.match(await page.innerText('#transferTime'),/left|बाकी/);
+  assert.match(await page.innerText('#transferPercent'),/Est\.|अनुमानित/);
+  await page.waitForFunction(()=>document.querySelector('#transferMeter').value>0);
+  assert.ok(await page.locator('#transfer').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.evaluate(()=>{
+    const clock=performance.now.bind(performance);
+    performance.now=()=>clock()+60000;
+  });
+  await page.waitForFunction(()=>document.querySelector('#transferMeter').value===95);
+  assert.match(await page.innerText('#transferTime'),/elapsed|सेकंड हुए/);
+  assert.equal(await page.locator('#modal.on').count(),0);
+  console.log('PASS estimated progress, narrow layout, slow save and no false completion');
   for (const field of ['#cn','#cm','#cnote','#cok','input[data-doc]','.docrow button','[data-act=submitReq]'])
     assert.ok(await page.locator(field).first().isDisabled(),field);
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
@@ -117,6 +133,9 @@ try {
   release();
   release=undefined;
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.match(/Earlier application saved|पिछला आवेदन सहेजा/));
+  assert.ok(await page.isHidden('#transfer'));
+  assert.equal(await page.locator('#transferMeter').count(),0);
+  assert.equal(await page.locator('#busy').evaluate(el=>el.hidden),false);
   assert.equal(await page.inputValue('#cn'),'Second draft');
   assert.equal(await page.locator('#modal.on').count(),0);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).mine[0].id),db.all()[2].id);

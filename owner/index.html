@@ -75,7 +75,7 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
 button[data-act=earlyUpload][hidden]{display:none}
-#transfer{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;width:310px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
+#transfer{position:fixed;z-index:90;left:50%;bottom:150px;pointer-events:none;transform:translateX(-50%);max-width:90vw;width:350px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
 #transfer progress{display:block;width:100%;accent-color:var(--gold);height:10px;margin-top:6px}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
 .big{font-size:clamp(30px,5vw,44px);font-weight:800;color:var(--rani2);line-height:1}
@@ -396,7 +396,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 </head>
 <body>
 <div id="busy"></div>
-<div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
+<div id="transfer" hidden></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
 <header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="../brand/logo-light-compact.webp"><img src="../brand/logo-compact.webp" width="176" height="42" alt="Sugam Seva" decoding="async"></picture><small>eMitra Kendra</small></div></header>
 <main id="app"><div class="band" style="min-height:100vh" aria-busy="true"></div></main>
@@ -999,7 +999,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/4423060af4cb/tracking.js?v=4423060af4cb","form":"./src/features/5d6c20d5f4e3/form.js?v=5d6c20d5f4e3","files":"./src/features/f7e4ac63cf9a/files.js?v=f7e4ac63cf9a","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
+const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/85faf3258e85/payment.js?v=85faf3258e85","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/4423060af4cb/tracking.js?v=4423060af4cb","form":"./src/features/ce6a8d5e58ed/form.js?v=ce6a8d5e58ed","files":"./src/features/2cd237f6355b/files.js?v=2cd237f6355b","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
@@ -1762,7 +1762,7 @@ if(/^[6-9]\d{9}$/.test(mob(val('cm'))))checkFee();
 document.addEventListener('change',e=>{
 if(e.target.id==='cok'&&e.target.checked&&$('#earlyStatus'))checkFee();
 });
-const sendApplication=(payload,prepared)=>featureTask('files',{payload,$,L,API,call,isOld,prepared});
+const sendApplication=(payload,prepared,progress)=>featureTask('files',{payload,L,API,call,isOld,prepared,progress});
 let writingRequest=null;
 const reviewSnapshot=r=>({activity:r.activity,keep:!!r.keep,archived:!!r.archived});
 function requestSummary(r){
@@ -1992,11 +1992,11 @@ const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.
 const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...ERR.CONSENT_UP),consentVersion:'upload-1',schema:serviceSchema(s),docs,website:val('cweb')};
 if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
 const job=updateEarly();
-const result=await views.form({submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
+const result=await views.form({L,submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
 call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
-sendApplication:p=>{
+sendApplication:(p,progress)=>{
 if(job)job.used=true;
-return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(job.blocked)throw Error('PRIVATE');if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
+return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(job.blocked)throw Error('PRIVATE');if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null,progress);
 },active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;

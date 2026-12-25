@@ -50,6 +50,18 @@ try {
       parts.set([token,mobile,index].join(':'),data);
     } else if(msg.fn==='stageDrive') drive=msg.a[0];
     else final=msg.a[0];
+    if(msg.fn==='createRequest' && !msg.a[0].receiptOnly){
+      const snapshot=await page.evaluate(()=>({
+        visible:!!document.querySelector('#transfer:not([hidden]) progress[value]'),
+        title:document.querySelector('#transferLabel')?.textContent,
+        percent:document.querySelector('#transferMeter')?.value
+      }));
+      assert.ok(snapshot.visible && snapshot.percent<100);
+      if(msg.a[0].driveTicket) {
+        assert.match(snapshot.title,/Saving request/);
+        assert.ok(snapshot.percent>=65);
+      }
+    }
     // Fixed-delay responses make differences in serial network waits observable.
     await new Promise(r=>setTimeout(r,500));
     if(mode==='failed' && msg.fn==='stageDrive')return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{e:'PARTS'}});
@@ -133,6 +145,7 @@ try {
         o.observe(document.body,{subtree:true,childList:true});
       });
     });
+    assert.ok(await page.isHidden('#transfer'));
     assert.equal(calls.filter(k=>k==='createRequest').length,['evicted','recheck'].includes(scenario)?2:1);
     if(scenario==='recheck') assert.ok(!calls.includes('uploadPart'));
     if(pre){

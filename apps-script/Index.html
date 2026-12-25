@@ -72,7 +72,7 @@ canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
 button[data-act=earlyUpload][hidden]{display:none}
-#transfer{position:fixed;z-index:90;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;width:310px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
+#transfer{position:fixed;z-index:90;left:50%;bottom:150px;pointer-events:none;transform:translateX(-50%);max-width:90vw;width:350px;padding:12px 18px;background:#1c1646;color:white;border-radius:14px;box-shadow:0 4px 18px #0002;font-weight:600}
 #transfer progress{display:block;width:100%;accent-color:var(--gold);height:10px;margin-top:6px}
 #busy{position:fixed;top:0;left:0;right:0;height:4px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .6s;z-index:40}#busy.on{transform:scaleX(.85)}
 .big{font-size:clamp(30px,5vw,44px);font-weight:800;color:var(--rani2);line-height:1}
@@ -393,7 +393,7 @@ ol.howto{padding-left:22px;margin:var(--s3) 0}ol.howto li{margin-bottom:var(--s2
 </head>
 <body>
 <div id="busy"></div>
-<div id="transfer" role="status" hidden><span id="transferLabel"></span><progress id="transferMeter"></progress></div>
+<div id="transfer" hidden></div>
 <div id="demobar" hidden style="background:#ffb02e;color:#2a1300;padding:8px max(5vw,16px);font-weight:600;font-size:15px;text-align:center"></div>
 <header id="top"><div class="brand"><picture class="brandlogo"><source media="(prefers-color-scheme:dark)" srcset="https://sugamseva.com/brand/logo-light-compact.webp"><img src="https://sugamseva.com/brand/logo-compact.webp" width="176" height="42" alt="Sugam Seva" decoding="async"></picture><small>eMitra Kendra</small></div></header>
 <main id="app"><div class="band" style="min-height:70vh" aria-busy="true"></div></main>
@@ -1241,19 +1241,75 @@ return null;
 });
 return;
 }
-if(submit)return send(submit);
+if(submit)return withProgress(submit);
+async function withProgress(input){
+const panel=globalThis.document?.getElementById('transfer');
+if(!panel)return send(input);
+const busy=document.getElementById('busy');
+const size=input.payload.docs.reduce((sum,d)=>sum+d.data.length,0);
+const slow=['slow-2g','2g','3g'].includes(globalThis.navigator?.connection?.effectiveType);
+const budget=7+Math.ceil(size/(slow?100000:600000));
+const start=performance.now();
+const elapsed=()=>(performance.now()-start)/1000;
+let end=budget,floor=0,anchor=0;
+panel.innerHTML=`<div id="transferLabel" role="status"></div>
+      <progress id="transferMeter" aria-labelledby="transferTime" max="100" value="0"></progress>
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:14px;font-weight:400">
+        <span id="transferTime"></span><strong id="transferPercent"></strong>
+      </div>`;
+const label=panel.querySelector('#transferLabel'),meter=panel.querySelector('progress');
+const time=panel.querySelector('#transferTime'),percent=panel.querySelector('#transferPercent');
+function tick(){
+const now=elapsed(),left=Math.ceil(end-now);
+const value=Math.min(95,Math.floor(floor+(95-floor)*(now-anchor)/Math.max(1,end-anchor)));
+meter.value=value;
+percent.textContent=L('Est. ','अनुमानित ')+value+'%';
+const seconds=Math.floor(now);
+const text=left>0?L('About '+left+'s left','लगभग '+left+' सेकंड बाकी')
+:L('Still working · '+seconds+'s elapsed','काम जारी है · '+seconds+' सेकंड हुए');
+if(time.textContent!==text)time.textContent=text;
+}
+function progress(message,fraction,remaining){
+label.textContent=message;
+if(fraction!==undefined||remaining){
+anchor=elapsed();
+floor=Math.max(meter.value,Math.round((fraction||0)*65));
+if(remaining)end=anchor+remaining;
+else if(fraction===0)end=anchor+budget;
+else if(fraction>0)end=Math.max(anchor+5,anchor/fraction+5);
+}
+tick();
+}
+progress(L('Checking application…','आवेदन जाँच रहे हैं…'));
+panel.hidden=false;
+busy.hidden=true;
+const timer=setInterval(tick,250);
+try{
+const result=await send(input,progress);
+if(result?.id&&result.key)meter.value=100;
+return result;
+}finally{
+clearInterval(timer);
+panel.hidden=true;
+busy.hidden=false;
+panel.replaceChildren();
+}
+}
 if(receipt){
 const{id,key,openModal}=receipt;
 openModal(L('Request sent','आवेदन भेज दिया गया'),`<p class="muted">${L('Your request ID','आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code','आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.','यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
 return;
 }
-async function send({payload,submissionToken,call,API,validCatalogue,serviceSchema,sendApplication,active}){
+async function send({payload,submissionToken,call,API,validCatalogue,serviceSchema,sendApplication,active},progress){
 const docs=payload.docs;
 const size=docs.reduce((n,d)=>n+d.data.length,0);
 if(size>30000000)throw Error('BIG');
 const{token,retry}=await submissionToken(payload);
 payload.submission=token;
-const lookup=()=>call('createRequest',{...payload,docs:[],receiptOnly:true});
+const lookup=()=>{
+progress?.(L('Checking for your receipt…','रसीद जाँच रहे हैं…'),undefined,5);
+return call('createRequest',{...payload,docs:[],receiptOnly:true});
+};
 const prior=retry&&await lookup();
 if(!prior&&API&&size>1800000){
 const live=await call('getPublic');
@@ -1267,7 +1323,7 @@ throw change;
 }
 if(!prior&&!active())throw Error('INTERRUPTED');
 if(prior)return prior;
-try{return await sendApplication(payload);}
+try{return await sendApplication(payload,progress);}
 catch(e){
 if(e.message==='UNCERTAIN'&&globalThis.navigator?.onLine!==false){
 const recovered=await lookup().catch(()=>null);
@@ -1321,7 +1377,7 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
 }
 if(service)return vService();
 }
-,files:function files({file,payload,$,L,API,call,isOld,stage,prepared,readError,fsz}){
+,files:function files({file,payload,progress,L,API,call,isOld,stage,prepared,readError,fsz}){
 if(readError!==undefined){
 if(readError==='EMPTY')return L('This file is empty. Please choose the file again.','यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।');
 if(readError==='BIG')return L('This PDF is '+(fsz/1048576).toFixed(1)+' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.','यह PDF '+(fsz/1048576).toFixed(1)+' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।');
@@ -1336,27 +1392,23 @@ img.onload=()=>{const m=1400,s=Math.min(1,m/Math.max(img.width,img.height)),c=do
 img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('FILE'));};img.src=u;
 });
 async function sendApplication(payload){
-const panel=$('#transfer'),label=$('#transferLabel'),meter=$('#transferMeter');
 const show=(message,sent,total)=>{
 if(stage)return stage.progress(sent,total+1);
-panel.hidden=false;
-label.textContent=message;
-if(total){meter.max=total;meter.value=sent;}
-else meter.removeAttribute('value');
+progress?.(message,total?sent/total:undefined);
 };
-const saving=()=>show(L('Saving request…','आवेदन सहेज रहे हैं…'));
+const saving=()=>progress?.(L('Saving request…','आवेदन सहेज रहे हैं…'),1);
 const direct=()=>{
 if(stage)throw Error('INTERRUPTED');
-show(L('Sending documents and saving your request…','दस्तावेज़ भेजकर आवेदन सहेज रहे हैं…'));
+progress?.(L('Sending documents and saving…','दस्तावेज़ भेजकर सहेज रहे हैं…'),0);
 return call('createRequest',payload);
 };
-try{
 const size=payload.docs.reduce((sum,d)=>sum+d.data.length,0);
 if(size>30000000)throw new Error('BIG');
 if(prepared){
+show(L('Finishing background upload…','अपलोड पूरा हो रहा है…'));
 const driveTicket=await prepared;
 if(driveTicket){
-saving();
+progress?.(L('Saving request…','आवेदन सहेज रहे हैं…'),1,5);
 try{return await call('createRequest',{...payload,docs:[],driveTicket});}
 catch(e){
 if(e.message!=='PARTS'&&!isOld(e))throw e;
@@ -1418,7 +1470,6 @@ if(e.message==='PARTS'||isOld(e))return await direct();
 if(sent<stagedSize&&['NET','TIMEOUT'].includes(e.message))throw new Error('INTERRUPTED');
 throw e;
 }
-}finally{if(!stage)panel.hidden=true;}
 }
 return payload?sendApplication(payload):readFile(file);
 }
@@ -2449,7 +2500,7 @@ if(/^[6-9]\d{9}$/.test(mob(val('cm'))))checkFee();
 document.addEventListener('change',e=>{
 if(e.target.id==='cok'&&e.target.checked&&$('#earlyStatus'))checkFee();
 });
-const sendApplication=(payload,prepared)=>featureTask('files',{payload,$,L,API,call,isOld,prepared});
+const sendApplication=(payload,prepared,progress)=>featureTask('files',{payload,L,API,call,isOld,prepared,progress});
 let writingRequest=null;
 const reviewSnapshot=r=>({activity:r.activity,keep:!!r.keep,archived:!!r.archived});
 function requestSummary(r){
@@ -2679,11 +2730,11 @@ const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.
 const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...ERR.CONSENT_UP),consentVersion:'upload-1',schema:serviceSchema(s),docs,website:val('cweb')};
 if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
 const job=updateEarly();
-const result=await views.form({submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
+const result=await views.form({L,submit:{payload,submissionToken:p=>submissionToken(p,job?.submission),
 call:(fn,...a)=>fn==='getPublic'?checkFee():call(fn,...a),API,validCatalogue,serviceSchema,
-sendApplication:p=>{
+sendApplication:(p,progress)=>{
 if(job)job.used=true;
-return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(job.blocked)throw Error('PRIVATE');if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null);
+return sendApplication(p,job&&job.submission===p.submission?job.promise.then(docs=>{if(job.blocked)throw Error('PRIVATE');if(current!==draftId)throw Error('INTERRUPTED');return docs;}):null,progress);
 },active:()=>draftId===current}});
 if(!result||!result.id||!result.key)throw new Error('UNCERTAIN');
 const{id,key,request}=result;

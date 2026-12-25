@@ -80,20 +80,78 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     });
     return;
   }
-  if (submit) return send(submit);
+  if (submit) return withProgress(submit);
+  async function withProgress(input) {
+    const panel=globalThis.document?.getElementById('transfer');
+    if (!panel) return send(input);
+    const busy=document.getElementById('busy');
+    const size=input.payload.docs.reduce((sum,d)=>sum+d.data.length,0);
+    // Rough end-to-end budget from live saves, adjusted for payload and network class.
+    // Only acknowledgements from uploadPart are actual byte progress.
+    const slow=['slow-2g','2g','3g'].includes(globalThis.navigator?.connection?.effectiveType);
+    const budget=7+Math.ceil(size/(slow?100000:600000));
+    const start=performance.now();
+    const elapsed=()=>(performance.now()-start)/1000;
+    let end=budget, floor=0, anchor=0;
+    panel.innerHTML=`<div id="transferLabel" role="status"></div>
+      <progress id="transferMeter" aria-labelledby="transferTime" max="100" value="0"></progress>
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:14px;font-weight:400">
+        <span id="transferTime"></span><strong id="transferPercent"></strong>
+      </div>`;
+    const label=panel.querySelector('#transferLabel'), meter=panel.querySelector('progress');
+    const time=panel.querySelector('#transferTime'), percent=panel.querySelector('#transferPercent');
+    function tick() {
+      const now=elapsed(), left=Math.ceil(end-now);
+      const value=Math.min(95,Math.floor(floor+(95-floor)*(now-anchor)/Math.max(1,end-anchor)));
+      meter.value=value;
+      percent.textContent=L('Est. ','अनुमानित ')+value+'%';
+      const seconds=Math.floor(now);
+      const text=left>0 ? L('About '+left+'s left','लगभग '+left+' सेकंड बाकी')
+        : L('Still working · '+seconds+'s elapsed','काम जारी है · '+seconds+' सेकंड हुए');
+      if (time.textContent!==text) time.textContent=text;
+    }
+    function progress(message,fraction,remaining) {
+      label.textContent=message;
+      if (fraction!==undefined || remaining) {
+        anchor=elapsed();
+        floor=Math.max(meter.value,Math.round((fraction||0)*65));
+        if (remaining) end=anchor+remaining;
+        else if (fraction===0) end=anchor+budget;
+        else if (fraction>0) end=Math.max(anchor+5,anchor/fraction+5);
+      }
+      tick();
+    }
+    progress(L('Checking application…','आवेदन जाँच रहे हैं…'));
+    panel.hidden=false;
+    busy.hidden=true;
+    const timer=setInterval(tick,250);
+    try {
+      const result=await send(input,progress);
+      if (result?.id && result.key) meter.value=100;
+      return result;
+    } finally {
+      clearInterval(timer);
+      panel.hidden=true;
+      busy.hidden=false;
+      panel.replaceChildren();
+    }
+  }
   if (receipt) {
     const {id,key,openModal} = receipt;
     openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>`);
     return;
   }
-  async function send({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active}) {
+  async function send({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active},progress) {
     const docs = payload.docs;
     const size = docs.reduce((n,d)=>n+d.data.length,0);
     if (size > 30000000) throw Error('BIG');
     const { token, retry } = await submissionToken(payload);
     payload.submission = token;
     // Resolve a lost acknowledgement before uploading the same documents again.
-    const lookup = () => call('createRequest', { ...payload, docs: [], receiptOnly: true });
+    const lookup = () => {
+      progress?.(L('Checking for your receipt…','रसीद जाँच रहे हैं…'),undefined,5);
+      return call('createRequest', { ...payload, docs: [], receiptOnly: true });
+    };
     const prior = retry && await lookup();
     // Recheck before spending mobile data on medium and large uploads.
     if (!prior && API && size > 1800000) {
@@ -108,7 +166,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     }
     if (!prior && !active()) throw Error('INTERRUPTED');
     if (prior) return prior;
-    try { return await sendApplication(payload); }
+    try { return await sendApplication(payload,progress); }
     catch (e) {
       // A dropped redirect can hide an already committed receipt. Never replay the upload here.
       if (e.message==='UNCERTAIN' && globalThis.navigator?.onLine!==false) {
