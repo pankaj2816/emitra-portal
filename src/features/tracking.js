@@ -1,9 +1,9 @@
 export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, docRows: legacyRows, draw, view, CONSENT_SIGN, ic,
   payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, service, pinnedService, pending, icOf, ui, toast,
-  vHome, CONSENT_UP, canvas, submit, receipt, early, earlyTask }) {
+  vHome, saveChoice, CONSENT_UP, canvas, validate, submit, receipt, early, earlyTask }) {
   if (draw) {
     const {a, openModal, $} = draw;
-    openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:200px;width:min(560px,80vw)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`);
+    openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:clamp(120px,35dvh,200px)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`);
     return pad($('#dsig'));
   }
   if (view) {
@@ -19,6 +19,40 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   // @tracking-end
   if (canvas) return pad(canvas);
   // @form-begin
+  if (validate) {
+    const {n,m,docs,$} = validate;
+    const missing = docs.findIndex((d,i) => !d.opt && !pending[i]);
+    const error = !/^[6-9]\d{9}$/.test(m) ? [$('#cm'), L('Enter a valid 10-digit mobile number.', 'सही 10 अंकों का मोबाइल नंबर डालें।')]
+      : !n ? [$('#cn'), L('Enter your full name.', 'अपना पूरा नाम लिखें।')]
+      : missing >= 0 ? [$(`[data-slot="${missing}"]`), L('Select this required document.', 'यह ज़रूरी दस्तावेज़ चुनें।')]
+      : !$('#cok').checked ? [$('#cok'), L('Tick the consent box before sending.', 'भेजने से पहले सहमति पर टिक करें।')]
+      : null;
+    if (!error) return true;
+    const [target,message] = error;
+    const warning = document.createElement('p');
+    warning.id = 'formError';
+    warning.className = 'note bad small';
+    warning.setAttribute('role','alert');
+    warning.textContent = message;
+    const clear = () => {
+      target.removeAttribute('aria-invalid');
+      target.removeAttribute('aria-describedby');
+      warning.remove();
+    };
+    // Repeated sends must not leave a field pointing at another field's error.
+    $('#formError')?.clearError();
+    warning.clearError = () => {
+      target.removeEventListener('input',clear);
+      clear();
+    };
+    (target.closest('.chk') || target).after(warning);
+    target.setAttribute('aria-invalid','true');
+    target.setAttribute('aria-describedby',warning.id);
+    target.addEventListener('input',clear,{once:true});
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center',behavior:'instant'});
+    return false;
+  }
   if (earlyTask) {
     const {mob,val,$,checkFee,hexBytes,validCatalogue,serviceSchema,featureTask,API,call,isOld,get,set,updateEarly}=earlyTask;
     const mobile=mob(val('cm')), service=pinnedService;
@@ -226,9 +260,9 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   const docRows = legacyRows || ((s, again) => s.docs.map((d, i) => {
     const pdf = d.kind === 'pdf', image = ['image','signature'].includes(d.kind);
     const f = selectedDoc(i), img = f && /^data:image\//.test(f.data);
-    return `<div class="docrow ${f ? 'done' : ''}"><span class="dstate">${documentIcon(d)}${f ? ic('check') : ''}</span>
-    <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('if you have', 'अगर हो')})</span>` : ''}</b><small>${f ? esc(f.name) : pdf ? L('PDF only','केवल PDF') : d.kind === 'image' ? L('Photo only','केवल फोटो') : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
-    <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}${pdf ? '' : `<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label>`}<label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="${pdf ? 'application/pdf' : image ? 'image/*' : 'image/*,application/pdf'}" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
+    return `<div tabindex="-1" data-slot="${i}" class="docrow ${f ? 'done' : ''}"><span class="dstate">${documentIcon(d)}${f ? ic('check') : ''}</span>
+    <div class="n"><b>${esc(nm(d))}${d.opt ? ` <span class="opt">(${L('Optional, if available', 'वैकल्पिक, अगर हो')})</span>` : again ? '' : ` <span class="small required">(${L('Required','ज़रूरी')})</span>`}</b><small>${f ? esc(f.name) : pdf ? L('PDF only','केवल PDF') : d.kind === 'image' ? L('Photo only','केवल फोटो') : isSig(d) ? L('Sign on screen, or upload a photo', 'स्क्रीन पर साइन करें या फोटो डालें') : L('Clear photo or PDF', 'साफ़ फोटो या PDF')}</small></div>
+    <div class="dbtns">${f ? `<button class="sm" data-act="viewDoc" data-arg="${i}">${ic('eye')}${L('View', 'देखें')}</button><button class="sm bad" data-act="discardFile" data-arg="${i}" aria-label="${L('Remove','हटाएँ')} ${esc(nm(d))}">${L('Remove','हटाएँ')}</button>` : ''}${isSig(d) ? `<button class="sm pri" data-act="drawDoc" data-arg="${i}">${ic('pen')}${L('Sign', 'साइन')}</button>` : ''}${pdf ? '' : `<label class="btn sm ${isSig(d) ? '' : 'pri'}">${ic('cam')}${f || again ? L('Retake', 'फिर से') : L('Photo', 'फोटो')}<input type="file" accept="image/*" capture="environment" data-doc="${i}" hidden></label>`}<label class="btn sm">${ic('upload')}${L('File', 'फ़ाइल')}<input type="file" accept="${pdf ? 'application/pdf' : image ? 'image/*' : 'image/*,application/pdf'}" data-doc="${i}" hidden></label></div>${f ? `<div class="dprev">${img ? `<button class="dprevb" data-act="viewDoc" data-arg="${i}" aria-label="${L('Open large', 'बड़ा देखें')}"><img src="${esc(f.data)}" alt="${esc(nm(d))}"></button>` : `<button class="dprevb dpdf" data-act="viewDoc" data-arg="${i}">${ic('file')}<span>PDF · ${esc(f.name)}</span></button>`}</div>` : ''}</div>`;
   }).join(''));
   // @form-begin
   function vService() {
@@ -239,7 +273,9 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}</p></div></div></div></section>
     <section class="band"><div class="wrap narrow">
     ${withdrawn ? `<p class="note bad" id="withdrawn" role="alert">${L('This service has closed. You cannot send this application.', 'यह सेवा बंद हो गई है। आवेदन नहीं भेज सकते।')}</p>` : ''}
-    <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('ready', 'तैयार')}</span></div>${docRows(s)}</div>
+    <div class="card"><div class="sechead"><span class="num">1</span><h3>${L('Upload documents', 'दस्तावेज़ अपलोड करें')}</h3><span class="pill">${ready}/${need} ${L('required', 'ज़रूरी')}</span></div>
+    <p class="small" id="retention">${L('Selecting files does not upload them. The shop uses them only for your application. Documents are scheduled for deletion 30 days after completion. Unfinished requests stay until the shop deletes them. You can ask the shop to delete yours.', 'सिर्फ़ फ़ाइल चुनने से वह अपलोड नहीं होती। दुकान आपके दस्तावेज़ केवल इसी आवेदन के लिए इस्तेमाल करती है। काम पूरा होने के 30 दिन बाद दस्तावेज़ हटाने की व्यवस्था है। अधूरे आवेदन दुकान के हटाने तक रहते हैं। हटवाने के लिए दुकान से संपर्क करें।')}</p>
+    ${docRows(s)}</div>
     <div class="card"><div class="sechead"><span class="num">2</span><h3>${L('Your details', 'आपकी जानकारी')}</h3></div>
     <label for="cm">${L('Mobile number', 'मोबाइल नंबर')}</label><input id="cm" inputmode="tel" maxlength="16" autocomplete="tel">
     ${early && !withdrawn && ready===need && Object.values(pending).reduce((n,d)=>n+d.data.length,0)>1800000 ? `<div class="note">
@@ -249,9 +285,10 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
     <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
+    ${saveChoice("csave")}
     <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
     <p></p><button ${withdrawn ? 'disabled' : ''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
-    <div class="actionbar"><span><b>${ready}/${need}</b> ${L('documents ready', 'दस्तावेज़ तैयार')}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
+    <div class="actionbar"><span><b>${ready}/${need}</b> ${L('required documents ready', 'ज़रूरी दस्तावेज़ तैयार')}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
   }
   if (service) return vService();
   // @form-end
@@ -280,7 +317,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   } else if (r.status === 'submitted' || r.status === 'done') {
     main = (r.status === 'done' && P.shop.review ? `<div class="card reviewcard">${ic('star')}<div><b>${L('Happy with our service?', 'हमारी सेवा पसंद आई?')}</b><p class="muted small" style="margin:2px 0 8px">${L('Please rate us on Google. It takes one minute and helps other people find us.', 'कृपया Google पर हमें रेटिंग दें। एक मिनट लगेगा और दूसरों को हमें ढूँढने में मदद मिलेगी।')}</p><a class="btn pri sm" href="${esc(P.shop.review)}" target="_blank" rel="noopener">${ic('star')}${L('Rate us on Google', 'Google पर रेटिंग दें')}</a></div></div>` : '') + `<div class="card">${r.appNo ? `<p class="muted" style="margin:0">${L('Application number', 'आवेदन क्रमांक')}</p><div class="big">${esc(r.appNo)}</div>` : ''}${r.msg ? `<div class="note">${esc(r.msg)}</div>` : ''}${r.receipt && !r.purged ? `<p><b>${L('Receipt / certificate', 'रसीद / प्रमाण पत्र')}</b></p><div class="thumbs">${fileTile(r.receipt, 'custFile', 'receipt')}</div>` : ''}</div>`;
   }
-  return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
+  return `<section class="band"><div class="wrap narrow"><div class="row sp"><button class="sm" data-act="home">← ${L('Back', 'वापस')}</button><button class="sm" data-act="forget" data-arg="${esc(r.id)}">${L("Forget on device","डिवाइस से हटाएँ")}</button><button class="sm" data-act="refresh">${ic('refresh')}${L('Refresh', 'रीफ़्रेश')}</button></div>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div><p class="muted small" style="margin:0">${L('Request ID', 'आवेदन संख्या')}</p><div class="big">${esc(r.id)}</div></div>${chip(r)}</div>
   <h2 style="margin:10px 0 2px">${esc(nm(r.svcName))}</h2><p class="muted" style="margin:0">${esc(r.name)} · ${esc(r.mobile)}${RK ? ` · ${L('Code', 'कोड')} <b>${esc(RK)}</b>` : ''}</p></div>
   <div class="nextbox ${nextTone(r.status)}">${esc(L(...(r.status === 'paid' && r.pay && r.pay.ok ? ['Payment confirmed. Portal submission is pending.', 'भुगतान की पुष्टि हो गई। पोर्टल पर आवेदन जमा करना बाकी है।'] : r.status === 'paid' && (r.pay?.adjustment || r.pay?.unknown) ? ['Contact the shop about your payment.', 'भुगतान के बारे में दुकान से संपर्क करें।'] : NEXT_C[r.status])))}</div>

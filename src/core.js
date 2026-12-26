@@ -917,6 +917,9 @@ function makeCore(db) {
               break;
             case 'preview':
               can(...editing); grab();
+              // Validate the merged draft, including a previously uploaded attachment.
+              if (!draft.preview?.id && !Object.entries(draft.form || {}).some(([label,value]) =>
+                label.trim() && /[\p{L}\p{N}]/u.test(value))) E('PREVIEW');
               if (r.preview && r.preview.id !== (draft.preview && draft.preview.id)) replaced.push(r.preview);
               Object.assign(r, draft); delete r.draft; mark(r, 'preview', 'owner'); break;
             case 'fix':

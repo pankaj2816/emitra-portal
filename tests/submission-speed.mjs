@@ -69,7 +69,7 @@ try {
     const v=msg.fn==='stageDrive'?{ticket:'prepared',validFor:1795000}:msg.fn==='uploadPart'?msg.a[3].length:msg.a[0].receiptOnly?null:{id:'TEST',key:'local'};
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v}});
   });
-  for(const scenario of early?['ready','sending','instant','replace','mobile','evicted','expired','late','failed','recheck']:['standard']){
+  for(const scenario of early?['ready','sending','instant','remove','replace','mobile','evicted','expired','late','failed','recheck']:['standard']){
   for(const bytes of (scenario==='standard'||scenario==='ready'?[25000,850000,1600000]:[850000])){
     mode=scenario; drive=final=null;parts.clear();calls.length=0;
     if(local && scenario==='ready' && bytes===850000) await page.evaluate(()=>localStorage.removeItem('ss-pub-at'));
@@ -120,13 +120,19 @@ try {
         assert.equal(final,null);
         assert.match(await page.innerText('#earlyStatus'),/Tap Send/);
       }
-      if(['replace','mobile'].includes(scenario)) await page.check('#cok');
-      if(scenario==='replace'){
+      if(['remove','replace','mobile'].includes(scenario)) await page.check('#cok');
+      if(scenario==='remove'){
+        await page.click('[data-act=discardFile][data-arg="0"]');
+        assert.equal(await page.isChecked('#cok'),false);
+        assert.equal(await page.locator('.docrow.done').count(),1);
+        assert.equal(final,null);
+      }
+      if(['remove','replace'].includes(scenario)){
         await page.setInputFiles('input[data-doc="0"]:not([capture])',{name:'replacement.pdf',mimeType:'application/pdf',buffer:Buffer.concat([Buffer.from('%PDF-1.4 changed'),Buffer.alloc(bytes)])});
         await page.waitForSelector('.dpdf:has-text("replacement.pdf"),.docrow:has-text("replacement.pdf")');
       }
       if(scenario==='mobile') await page.fill('#cm','9000000002');
-      if(['replace','mobile'].includes(scenario)){
+      if(['remove','replace','mobile'].includes(scenario)){
         assert.ok(await page.isVisible('[data-act=earlyUpload]'));
         assert.equal(await page.isChecked('#cok'),false);
       }
@@ -149,9 +155,9 @@ try {
     assert.equal(calls.filter(k=>k==='createRequest').length,['evicted','recheck'].includes(scenario)?2:1);
     if(scenario==='recheck') assert.ok(!calls.includes('uploadPart'));
     if(pre){
-      if(['replace','mobile','evicted','expired','failed','instant'].includes(scenario)){
+      if(['remove','replace','mobile','evicted','expired','failed','instant'].includes(scenario)){
         assert.ok(!final.driveTicket);
-        if(scenario==='replace') assert.equal(final.docs[0].name,'replacement.pdf');
+        if(['remove','replace'].includes(scenario)) assert.equal(final.docs[0].name,'replacement.pdf');
         if(scenario==='mobile') assert.equal(final.mobile,'9000000002');
       } else {
         assert.equal(final.driveTicket,'prepared');

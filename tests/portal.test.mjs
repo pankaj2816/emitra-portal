@@ -646,6 +646,26 @@ function workflow() {
   return { ...env, id, key, mobile, token, read, owner, act, sign };
 }
 
+test('review needs a file or actual form details, including saved drafts', () => {
+  const {act,read,owner} = workflow();
+  const before = read();
+  for (const form of [{}, {Name:'   '}, {Name:'---'}, {' ':'test'}]) {
+    assert.throws(() => act('preview',{fee:100,msg:'Please sign',form}), /PREVIEW/);
+    assert.equal(read().status,before.status);
+    assert.equal(read().rev,before.rev);
+    assert.equal(owner().draftSaved,false);
+  }
+  act('draft',{form:{}});
+  assert.throws(() => act('preview'), /PREVIEW/);
+  act('draft',{form:{नाम:'सीमा'}});
+  assert.equal(act('preview').form.नाम,'सीमा');
+  assert.throws(() => act('preview',{form:{नाम:''}}), /PREVIEW/);
+  assert.equal(read().form.नाम,'सीमा');
+  const other=workflow();
+  other.act('previewFile',{file:file('screenshot')});
+  assert.ok(other.act('preview',{form:{}}).preview.id);
+});
+
 test('private draft withdraws preview, old approval cannot cover a replacement of the same name', () => {
   const { act, read, sign, files, owner, api, id, key, mobile } = workflow();
   act('previewFile', { file: file('first') });
@@ -678,7 +698,7 @@ test('revision checked after file upload and on every owner transition, includin
   assert.equal(files().length, 2);
   for (const a of ['draft','preview','fix','delete','archive']) assert.throws(() => act(a, { rev: 0 }), /STATE/);
   db.saveFile = save;
-  const p = act('preview');
+  const p = act('preview', {form:{Name:'Test'}});
   assert.equal(p.fee, 777);
   db.saveFile = (...args) => { act('preview', { fee: 555 }); return save(...args); };
   assert.throws(() => sign(p.rev), /STATE/);
@@ -690,7 +710,7 @@ test('revision checked after file upload and on every owner transition, includin
 
 for (const fee of [100,200,300]) test('reopened cash payment of 200, revised fee ' + fee, () => {
   const { act, sign, api, token } = workflow();
-  act('preview', { fee: 200 }); sign(); act('cash');
+  act('preview', { form:{Name:'Test'}, fee: 200 }); sign(); act('cash');
   act('reopen', { why: 'change' });
   act('preview', { fee });
   assert.equal(sign().pay.ok, fee === 200);
@@ -709,7 +729,7 @@ for (const fee of [100,200,300]) test('reopened cash payment of 200, revised fee
 
 test('UPI reported before a fee change confirms only the originally reported amount', () => {
   const { act, sign, api, id, mobile, key } = workflow();
-  act('preview', { fee: 100 });
+  act('preview', { form:{Name:'Test'}, fee: 100 });
   api.custPaid(id, mobile, key, '123456789012', null, sign().rev);
   act('reopen', { why: 'change' }); act('preview', { fee: 150 }); sign();
   const r = act('confirmPay');
@@ -756,7 +776,7 @@ test('missing poll list is unchanged, confirmed remote deletion closes details a
 
 for (const fail of ['trash','dropFile','del']) test('manual cleanup retry retains row after failure of ' + fail, () => {
   const { act, db, files, api, sign, id } = workflow();
-  act('preview'); sign(); act('reopen', { why: 'change' });
+  act('preview', {form:{Name:'Test'}}); sign(); act('reopen', { why: 'change' });
   act('preview'); sign();
   assert.equal(files().length, 4);
   const orig = db[fail];
@@ -775,7 +795,7 @@ for (const fail of ['trash','dropFile','del']) test('manual cleanup retry retain
 
 test('completed cleanup retries safely and removes all approval versions after 30 days', () => {
   const { act, db, id, api, sign, files, owner } = workflow();
-  act('preview'); sign(); act('reopen', { why: 'change' });
+  act('preview', {form:{Name:'Test'}}); sign(); act('reopen', { why: 'change' });
   act('preview'); sign(); act('cash'); act('submitted'); act('done');
   api.purgeOld();
   assert.equal(files().length, 4);
@@ -793,7 +813,7 @@ test('completed cleanup retries safely and removes all approval versions after 3
 
 test('legacy reopened payments require the owner to verify the missing original amount', () => {
   const { act, db, id, sign, owner } = workflow();
-  act('preview', { fee: 200 }); sign(); act('cash');
+  act('preview', { form:{Name:'Test'}, fee: 200 }); sign(); act('cash');
   act('reopen', { why: 'changed' }); act('preview', { fee: 300 }); sign();
   const old = db.get(id); delete old.pay.amount; db.put(old);
   assert.ok(owner().pay.unknown);
@@ -936,13 +956,13 @@ test('config reader crossing a flush cannot republish old settings', () => {
   assert.equal(make().cfg().shop.upi,'next');
   const {db,act,sign,read:customer} = workflow();
   db.paymentUpi = () => 'authoritative';
-  act('preview'); sign();
+  act('preview', {form:{Name:'Test'}}); sign();
   assert.equal(customer().paymentUpi,'authoritative');
 });
 
 test('failed temporary signature removal is retried on manual deletion', () => {
   const {db,act,sign,files,id} = workflow();
-  act('preview');
+  act('preview', {form:{Name:'Test'}});
   const save = db.saveFile, drop = db.dropFile;
   db.saveFile = (...a) => { const result = save(...a); act('draft',{fee: 42}); return result; };
   db.dropFile = () => { throw Error('Drive'); };
@@ -958,7 +978,7 @@ test('failed temporary signature removal is retried on manual deletion', () => {
 
 test('lost signature acknowledgement never trashes a committed approval', () => {
   const {db,act,sign,files,id,api} = workflow();
-  act('preview');
+  act('preview', {form:{Name:'Test'}});
   const put = db.put;
   db.put = r => { put(r); throw Error('lost'); };
   assert.throws(()=>sign(), /lost/);
@@ -1089,7 +1109,7 @@ const absent = () => { throw Error('No item with the given ID could be found. Po
 
 test('permanently missing signature requires exact owner confirmation and clears its cache', () => {
   const {db,sign,act,id,api,owner}=workflow();
-  act('preview'); sign();
+  act('preview', {form:{Name:'Test'}}); sign();
   const file=db.get(id).sign.img, removed=[];
   db.dropFile(file);
   db.dropFile=driveCleanup(absent, removed);
@@ -1109,7 +1129,7 @@ test('permanently missing signature requires exact owner confirmation and clears
 
 test('each missing signature is confirmed independently, including voided versions',()=>{
   const {db,sign,act,id,owner}=workflow();
-  act('preview');sign();act('reopen',{why:'updated'});act('preview');sign();
+  act('preview', {form:{Name:'Test'}});sign();act('reopen',{why:'updated'});act('preview');sign();
   const r=db.get(id);
   db.dropFile=driveCleanup(absent);
   assert.throws(()=>act('delete'),/CLEANUP/);
@@ -1122,7 +1142,7 @@ test('each missing signature is confirmed independently, including voided versio
 
 test('Drive permission and service failures stay pending, restored files are trashed even after confirmation',()=>{
   const {db,sign,act,id,owner}=workflow();
-  act('preview');sign();
+  act('preview', {form:{Name:'Test'}});sign();
   db.dropFile=driveCleanup(absent);
   assert.throws(()=>act('delete'),/CLEANUP/);
   const file=owner().cleanupFile;
@@ -1167,7 +1187,7 @@ test('booking rejection clears only the matching attempt, even with concurrent c
 test('completed cleanup records the missing signature and resumes without losing the receipt', () => {
   const {api,act,sign,id,db,owner,read}=workflow();
   assert.throws(()=>act('retryPurge'),/STATE/);
-  act('preview',{fee:'1,500.50'}); sign(); act('cash'); act('submitted'); act('done');
+  act('preview',{form:{Name:'Test'},fee:'1,500.50'}); sign(); act('cash'); act('submitted'); act('done');
   const row=db.get(id), file=row.sign.img;
   assert.throws(()=>act('retryPurge'),/STATE/);
   row.doneAt-=31*864e5; db.put(row);
@@ -1190,7 +1210,7 @@ test('completed cleanup records the missing signature and resumes without losing
 
 test('permission loss never bypasses 30-day cleanup confirmation',()=>{
   const {api,act,sign,id,db,owner}=workflow();
-  act('preview'); sign(); act('cash'); act('submitted'); act('done');
+  act('preview', {form:{Name:'Test'}}); sign(); act('cash'); act('submitted'); act('done');
   const row=db.get(id); row.doneAt-=31*864e5; db.put(row);
   db.dropFile=driveCleanup(absent); api.purgeOld();
   db.dropFile=driveCleanup(()=>{throw Error('403 access denied')});
@@ -1213,7 +1233,7 @@ test('fee validation agrees across catalogue, preview and owner form',()=>{
   }
   for(const fee of ['1,23,456.50','0','1,500','123,456.78']){
     assert.ok(valid(fee));
-    act('preview',{fee});
+    act('preview',{form:{Name:'Test'},fee});
     assert.equal(owner().fee,Number(fee.replaceAll(',','')));
   }
 });
@@ -1310,6 +1330,28 @@ test('Apps Script slot cache stores only occupancy and invalidates on write, del
   assert.notEqual(cache.get('visitv'),rev);
 });
 
+test('opening is read-only and each direct owner action records exactly one receipt',()=>{
+  for (const [action,params,status] of [
+    ['receive',{},'review'],
+    ['preview',{form:{Name:'Test'}},'preview'],
+    ['fix',{msg:'Replace photo'},'correction']
+  ]) {
+    const {act,owner,read,db,id}=workflow();
+    const before=read();
+    owner();
+    owner();
+    assert.deepEqual(read(),before);
+    assert.equal(before.status,'new');
+    assert.equal(before.progress.received,undefined);
+    act(action,params);
+    const result=read();
+    assert.equal(result.status,status);
+    assert.ok(result.progress.received);
+    assert.throws(()=>act(action,{...params,rev:before.rev}),/STATE/);
+    assert.equal(db.get(id).log.filter(event=>event.receipt).length,1);
+  }
+});
+
 test('document receipt is an owner action and correction uploads need fresh acknowledgement',()=>{
   const {api,act,owner,read,id,key,mobile,token,db}=workflow();
   const original=read();
@@ -1333,7 +1375,7 @@ test('document receipt is an owner action and correction uploads need fresh ackn
   api.custResend(id,mobile,key,[file('Aadhaar card')],read().rev);
   assert.equal(read().status,'new');
   assert.equal(read().progress.received,undefined);
-  act('preview');
+  act('preview', {form:{Name:'Test'}});
   assert.ok(read().progress.received && read().progress.preview);
   assert.equal(db.get(id).log.filter(l=>l.receipt).length,2);
   assert.throws(()=>act('receive'),/STATE/);
@@ -1341,7 +1383,7 @@ test('document receipt is an owner action and correction uploads need fresh ackn
 
 test('progress records actual confirmations and ignores auto-cleanup dates',()=>{
   const {api,db,id,key,mobile,act,sign,read}=workflow();
-  act('receive');act('preview');sign();
+  act('receive');act('preview', {form:{Name:'Test'}});sign();
   api.custPaid(id,mobile,key,'123456789012',null,read().rev);
   assert.equal(read().progress.paid,undefined);
   assert.equal(read().pay.ok,false);
@@ -1380,14 +1422,14 @@ test('old private drafts still require owner acknowledgement and retain their co
   assert.ok(read().progress.received);
   assert.equal(owner().msg,'Still private');
   assert.equal(read().msg,'');
-  act('preview');
+  act('preview', {form:{Name:'Test'}});
   act('draft',{fee:525});
   assert.equal(read().status,'review');
 });
 
 test('a rejected payment does not change the signature timestamp',()=>{
   const {db,id,key,mobile,api,act,sign,read}=workflow();
-  act('preview'); sign();
+  act('preview', {form:{Name:'Test'}}); sign();
   const signed=read().progress.signed;
   api.custPaid(id,mobile,key,'123456789012',null,read().rev);
   const now=db.now();db.now=()=>now+5000;
@@ -1634,7 +1676,7 @@ test('filing and private drafts preserve content revision until the preview is p
   assert.equal(update(open,{...open,rev:open.rev+1,paymentUpi:'changed'}),false);
   api.ownerAct(token,id,'draft',{rev:open.rev,fee:20});
   assert.equal(update(open,read()),true);
-  api.ownerAct(token,id,'preview',{rev:open.rev,fee:20});
+  api.ownerAct(token,id,'preview',{form:{Name:'Test'},rev:open.rev,fee:20});
   assert.equal(update(open,read()),false);
 });
 
@@ -1674,7 +1716,7 @@ test('private corrections advance only the write revision, including draft previ
     assert.ok(next.rev>before.rev);
     assert.deepEqual({...next,rev:before.rev},{...before});
   }
-  w.act('preview',{fee:30});
+  w.act('preview',{form:{Name:'Test'},fee:30});
   assert.notEqual(w.read().contentRev,before.contentRev);
 });
 

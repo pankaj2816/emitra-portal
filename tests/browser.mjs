@@ -59,7 +59,7 @@ try {
     await route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: result });
   });
   const submit = page.locator('[data-act="submitReq"]:visible').first();
-  async function fill(large = false) {
+  async function fill(large = false, save = false) {
     await page.goto('https://portal.test/#svc=aadhaar');
     await page.waitForSelector('#cn');
     await page.focus('#cn');
@@ -71,6 +71,8 @@ try {
     }
     await page.fill('#cn', 'Synthetic Test');
     await page.fill('#cm', '9000000001');
+    assert.equal(await page.isChecked('#csave'),false);
+    if(save) await page.check('#csave');
     await page.check('#cok');
     await submit.click();
   }
@@ -93,14 +95,18 @@ try {
   assert.equal(db.all().length, 1);
   assert.equal(calls.includes('getRequest'), false);
   assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[0].id);
+  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')||'{}').mine||[]);
+  assert.equal((await saved()).length,0);
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ss-cur')).id),db.all()[0].id);
   console.log('PASS lost response and language change, original receipt recovered without re-upload');
   await page.goto('about:blank');
   mode = 'legacy';
-  await fill();
+  await fill(false,true);
   await page.waitForSelector('#modal.on .big');
   assert.equal(db.all().length, 2);
   assert.notEqual(submissions[3], submissions[2]);
   assert.equal(await page.locator('#modal.on .big').first().textContent(), db.all()[1].id);
+  assert.equal((await saved())[0].id,db.all()[1].id);
   console.log('PASS intentional new submission and legacy receipt');
   await page.goto('about:blank');
   mode='delayed';
@@ -121,7 +127,7 @@ try {
   assert.match(await page.innerText('#transferTime'),/elapsed|सेकंड हुए/);
   assert.equal(await page.locator('#modal.on').count(),0);
   console.log('PASS estimated progress, narrow layout, slow save and no false completion');
-  for (const field of ['#cn','#cm','#cnote','#cok','input[data-doc]','.docrow button','[data-act=submitReq]'])
+  for (const field of ['#cn','#cm','#cnote','#csave','#cok','input[data-doc]','.docrow button','[data-act=submitReq]'])
     assert.ok(await page.locator(field).first().isDisabled(),field);
   await page.evaluate(()=>document.querySelector('header [data-act=lang]').click());
   await page.waitForFunction(()=>{
@@ -140,14 +146,14 @@ try {
   console.log('PASS pending progress follows language and leaves the next draft clear');
   release();
   release=undefined;
-  await page.waitForFunction(()=>document.querySelector('#toast').textContent.match(/Earlier application saved|पिछला आवेदन सहेजा/));
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.match(/Earlier request sent|पिछला आवेदन भेज/));
   assert.ok(await page.isHidden('#transfer'));
   assert.equal(await page.locator('#transferMeter').count(),0);
   assert.equal(await page.locator('#busy').evaluate(el=>el.hidden),false);
   assert.equal(await page.inputValue('#cn'),'Second draft');
   assert.equal(await page.locator('#modal.on').count(),0);
-  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')).mine[0].id),db.all()[2].id);
-  console.log('PASS earlier reply saves its receipt without overwriting the next draft');
+  assert.deepEqual((await saved()).map(r=>r.id),[db.all()[1].id]);
+  console.log('PASS late reply honors opt-out and preserves the next draft');
   await page.goto('about:blank');
   await page.goto('https://portal.test/');
   await page.locator('[data-act="visit"]:visible').first().click();
@@ -176,11 +182,13 @@ try {
   assert.equal(publicCount(), count);
   await page.evaluate(() => localStorage.setItem('ss-pub-at', String(Date.now() - 301000)));
   mode = 'reorder';
-  const config = db.cfg();
-  const docs = config.services.find(s => s.id === 'aadhaar').docs;
-  [docs[0], docs[1]] = [docs[1], docs[0]];
-  db.setCfg(config);
+  release=null;
   await page.goto('https://portal.test/?test=reorder#svc=aadhaar');
+  await page.waitForSelector('#sgrid [role=status]');
+  assert.equal(await page.locator('#cn,[data-act=svc]').count(),0);
+  for(let i=0;!release && i<50;i++) await page.waitForTimeout(50);
+  mode='changed';
+  release();
   await page.waitForSelector('#cn');
   for (const i of [0, 1]) {
     await page.locator('input[data-doc="' + i + '"]:not([capture])').setInputFiles({
@@ -193,8 +201,10 @@ try {
   await page.fill('#cm', '9000000002');
   await page.check('#cok');
   assert.equal(publicCount(), count + 1);
-  mode = 'changed';
-  release();
+  const config = db.cfg();
+  const docs = config.services.find(s => s.id === 'aadhaar').docs;
+  [docs[0], docs[1]] = [docs[1], docs[0]];
+  db.setCfg(config);
   await page.waitForFunction(() => Date.now() - Number(localStorage.getItem('ss-pub-at')) < 60000);
   assert.match(await page.locator('.docrow').first().innerText(), /(?:Aadhaar card|आधार कार्ड)[\s\S]*0\.pdf/);
   await submit.click();
@@ -220,18 +230,20 @@ try {
     release=null;mode='reorder';
     const second=await context.newPage();
     await page.goto('https://portal.test/?one');
-    await page.waitForSelector('#sgrid button');
+    await page.waitForSelector('#sgrid [role=status]');
     await second.goto('https://portal.test/?two');
-    await second.waitForSelector('#sgrid button');
+    await second.waitForSelector('#sgrid [role=status]');
     await second.waitForFunction(async()=> (await navigator.locks.query()).pending.some(x=>x.name==='ss-public-refresh'));
+    assert.equal(await second.locator('[data-act=svc]').count(),0);
     mode='changed';release();
+    await Promise.all([page,second].map(tab=>tab.waitForSelector('#sgrid [data-act=svc]')));
     await second.waitForFunction(async()=>!(await navigator.locks.query()).held.some(x=>x.name==='ss-public-refresh'));
     assert.equal(publicCount(),baseline+1);
     await second.close();
   }
   console.log('PASS two simultaneous tabs share one catalogue request');
   mode='delayed'; release=null;
-  await fill();
+  await fill(false,true);
   for(let i=0;!release && i<50;i++) await page.waitForTimeout(100);
   assert.ok(release);
   page.once('dialog',d=>d.accept());
@@ -322,6 +334,9 @@ try {
   await page.waitForSelector('[data-arg=receive]');
   assert.equal(await page.locator('.tl li.done').count(),1);
   await page.fill('#fmsg','Unsaved note before receipt');
+  await page.click('[data-arg=preview]');
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Attach a screenshot'));
+  assert.equal(await page.locator('[data-arg=receive]').count(),1);
   await page.click('[data-arg=receive]');
   await page.waitForSelector('[data-arg=receive]',{state:'detached'});
   assert.equal(await page.inputValue('#fmsg'),'Unsaved note before receipt');

@@ -18,7 +18,8 @@ FEATURE_ERRORS = {
 # These handlers can only be invoked from controls rendered by their module.
 # Package their bilingual messages with that same versioned download.
 ACTION_RANGES = {
-    'form': [('  submitReq: async', '  resend: async')],
+    'form': [('function canLeaveApplication()', 'if (HIST) window.addEventListener'),
+             ('  submitReq: async', '  resend: async')],
     'tracking': [('  resend: async', '  custFile: async'),
                  ('async function checkChange(scope)', 'const A = {')],
     'booking': [('  visitBook: async', '  },\n',)],
@@ -127,6 +128,9 @@ const heroText = {en:$('.hero .initial-en'), hi:$('.hero .initial-hi')};""",resu
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result
+    # This entry redirects owner links to the dedicated dashboard.
+    result = result.replace("const cust = ui.role === 'customer';", "const cust = true;")
+    result = result.replace("const owner = ui.role === 'owner' && ui.pin && O;", "const owner = false;")
     # Only this variant is always a public HTTP client.
     result = result.replace('const DEMO = !!window.MOCK;', 'const DEMO = false;')
     result = result.replace('window.OWNER_PAGE', 'false').replace('const ROOT = window.ROOT ||', 'const ROOT =')

@@ -29,6 +29,7 @@ try {
   await page.fill('#pin','123456');
   await act('login');
   await page.locator('[data-act=ov][data-arg=services]:visible').first().click();
+  if(!live) assert.match(await page.innerText('tr[data-act=editSvc][data-arg=exam]'),/5 total\s*3 required · 2 optional/);
   await page.click('button[data-act=editSvc]');
   await page.fill('#sen','Builder test');
   await page.fill('#shi','परीक्षण');

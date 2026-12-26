@@ -147,7 +147,7 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .sico .ic{width:26px;height:26px}
 .sico.lg{width:64px;height:64px;border-radius:16px}.sico.lg .ic{width:34px;height:34px}
 .sbody{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
-.sbody b{font-size:17px}
+.sbody b{font-size:17px;overflow-wrap:anywhere}.svchead h1{overflow-wrap:anywhere}
 .go{font-size:28px;color:var(--mut);line-height:1}
 .trackcard{max-width:760px}
 .row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px}
@@ -178,7 +178,7 @@ button.svc,.svc{flex-direction:row;align-items:center;gap:14px;padding:14px}
 .dbtns{display:flex;gap:8px;flex-wrap:wrap}
 .dbtns .btn,.dbtns button{min-height:42px;height:42px;align-self:center}
 .actionbar{display:none}
-@media(max-width:760px){.actionbar{display:flex;position:fixed;left:0;right:0;bottom:62px;z-index:14;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 -4px 18px rgba(0,0,0,.06)}body.hasbar{padding-bottom:132px}}
+@media(max-width:760px){.actionbar{display:flex;position:fixed;left:0;right:0;bottom:calc(62px + env(safe-area-inset-bottom,0px));z-index:14;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 -4px 18px rgba(0,0,0,.06)}body.hasbar{padding-bottom:calc(148px + env(safe-area-inset-bottom,0px))}}
 .nextbox{background:var(--rani);color:#fff;border-radius:16px;padding:16px 18px;font-size:18px;font-weight:600;margin-bottom:16px;line-height:1.35}
 .nextbox.warn{background:var(--bad)}
 .nextbox.gold{background:var(--gold);color:#2a1300}
@@ -217,6 +217,13 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .kpi.money{background:var(--rani);color:#fff;border-color:var(--rani);cursor:default}.kpi.money b{color:var(--gold)}
 /* phones: the six counters take less room so the request list starts higher on the screen */
 @media(max-width:700px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px}.kpi{padding:10px 10px 9px;border-radius:12px;font-size:13px;line-height:1.25}.kpi b{font-size:24px}}
+.ownerFeedback{display:contents}
+.ownerFeedback p:empty{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;padding:0;margin:0}
+.ownerFeedback p{margin:0;padding:10px 14px;border-radius:10px;background:var(--soft);font-weight:600}
+.logincard .ownerFeedback p:not(:empty){margin-top:12px}
+.ownerFeedback [role=alert]{color:var(--bad)}
+.rcard[aria-busy=true],.logincard button[aria-busy=true]{cursor:progress}
+.rcard[aria-busy=true]{border-color:var(--rani2)}
 .rlist{display:flex;flex-direction:column;gap:10px}
 .rcard{display:flex;gap:14px;align-items:center;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:14px;text-align:start;color:var(--ink);font:inherit;min-height:0;flex-wrap:wrap;justify-content:flex-start}
 .rcard:hover{border-color:var(--rani2)}
@@ -234,7 +241,12 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 /* chat */
 #chatfab{position:fixed;right:18px;bottom:18px;z-index:16;background:var(--rani);border-color:var(--rani);color:#fff;border-radius:99px;min-height:52px;padding:0 20px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
 #chatfab .badge{margin-left:2px}
-@media(max-width:760px){#chatfab{bottom:76px;right:12px}body.hasbar #chatfab{bottom:140px}}
+@media(max-width:760px){
+ #bnav:has(+ #chat #chatfab){padding-right:54px}
+ #chatfab{bottom:calc(7px + env(safe-area-inset-bottom,0px));right:5px;min-height:48px;width:48px;padding:0;box-shadow:none}
+ #chatfab span:not(.badge){display:none}
+ #chatfab .badge{position:absolute;top:-3px;right:0;padding:0 5px}
+}
 #chatbox{position:fixed;right:18px;bottom:18px;z-index:25;width:min(380px,calc(100vw - 24px));height:min(580px,calc(100vh - 40px));background:var(--card);border:1.5px solid var(--line);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
 @media(max-width:760px){#chatbox{inset:0;width:auto;height:auto;border-radius:0;border:0}}
 .chead{background:var(--rani);color:#fff;padding:12px 14px;display:flex;gap:10px;align-items:center}

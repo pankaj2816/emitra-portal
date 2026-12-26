@@ -174,6 +174,9 @@ try {
   assert.match(await page.getAttribute('a[href^="upi:"]','href'),/example%40upi.*am=50/);
   assert.ok(requests.includes('/src/features/payment.js'));
   assert.ok(!requests.includes('/src/features/booking.js'));
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('mcc-emitra-ui2')||'{}').mine?.length||0),0);
+  await page.click('#trackingPanel [data-act=forget]');
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('ss-cur')),null);
   await page.goto(host+'/?direct#visit');
   await page.waitForSelector('[data-act="vtime"]');
   assert.ok(requests.includes('/src/features/booking.js'));
@@ -189,7 +192,7 @@ try {
     window.fetch = () => new Promise(()=>{});
   });
   await blocked.goto(host);
-  await blocked.waitForSelector('#sgrid button');
+  await blocked.waitForSelector('#sgrid [role=status]');
   assert.match(await blocked.innerText('.hero h1'),/Government forms/);
   await blocked.locator('[data-act=lang]:visible').first().click();
   assert.match(await blocked.innerText('.hero h1'),/सरकारी/);
@@ -197,9 +200,10 @@ try {
   assert.ok(await blocked.evaluate(()=>document.fonts.check('400 16px MuktaHindi','सरकारी')));
   assert.equal(requests.some(p=>p.includes('mukta-devanagari-600')),false);
   assert.equal(await blocked.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await blocked.locator('#sgrid button').first().click();
-  await blocked.waitForSelector('#cn');
-  console.log('PASS Hindi services and forms work with blocked storage and no Google response');
+  assert.match(await blocked.innerText('#sgrid'),/शुल्क/);
+  assert.equal(await blocked.locator('[data-act=svc]').count(),0);
+  await blocked.close();
+  console.log('PASS Hindi loading state with blocked storage and no response');
   const changed = await tab();
   let releaseChanged;
   const changedGate = new Promise(r=>releaseChanged=r);
@@ -209,7 +213,8 @@ try {
     return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{v:{...catalogue,services:catalogue.services.filter(s=>s.id==='aadhaar')}}});
   });
   await changed.goto(host);
-  await changed.click('#chips [data-arg=bill]');
+  await changed.waitForSelector('#sgrid [role=status]');
+  assert.equal(await changed.locator('#chips button').count(),0);
   releaseChanged();
   await changed.waitForSelector('#chips [data-arg=all].on');
   await changed.click('#sgrid [data-arg=aadhaar]');
@@ -218,7 +223,7 @@ try {
   await changed.waitForSelector('#sgrid button');
   assert.equal(new URL(changed.url()).hash,'');
   await changed.close();
-  console.log('PASS removed category resets to All and preserved logo returns home');
+  console.log('PASS only verified categories appear and preserved logo returns home');
   const draft = await tab();
   await draft.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
     window.originalHero=document.querySelector('.hero');
@@ -286,11 +291,12 @@ try {
   for(let i=0;!liveStarted && i<40;i++)await slowCopy.waitForTimeout(50);
   assert.equal(liveStarted,1);
   await slowCopy.waitForTimeout(650);
-  releaseCopy();await slowCopy.waitForSelector('#sgrid button');
+  releaseCopy();await slowCopy.waitForSelector('#sgrid [role=status]');
+  assert.equal(await slowCopy.locator('[data-act=svc]').count(),0);
   assert.equal(await slowCopy.evaluate(()=>localStorage.getItem('ss-pub-at')),null);
   releaseLive();await slowCopy.waitForFunction(()=>localStorage.getItem('ss-pub-at'));
   assert.equal(liveStarted,1);await slowCopy.close();
-  console.log('PASS catalogue renders before a single live refresh completes');
+  console.log('PASS services wait for a single catalogue refresh');
   const fallback=await tab();
   let resume;
   const wait=new Promise(resolve=>resume=resolve);
@@ -316,12 +322,18 @@ try {
   await offline.route('**/catalogue-*.json',route=>route.abort());
   await offline.route('https://script.google.com/**',route=>route.abort());
   await offline.goto(host);
-  await offline.waitForSelector('#sgrid [data-arg=aadhaar]');
+  await offline.waitForSelector('#sgrid [role=alert]');
+  assert.match(await offline.innerText('#sgrid'),/Could not verify/);
+  assert.equal(await offline.locator('[data-act=svc]').count(),0);
   assert.equal(await offline.evaluate(()=>localStorage.getItem('ss-pub-at')),null);
   assert.equal(await offline.locator('#footlogo[src]').count(),0);
   await offline.evaluate(()=>{window.brand=document.querySelector('#top picture')});
   await offline.locator('header [data-act=lang]').click();
   assert.ok(await offline.evaluate(()=>window.brand===document.querySelector('#top picture')));
+  assert.match(await offline.innerText('#sgrid'),/पुष्टि नहीं हुई/);
+  await offline.unroute('https://script.google.com/**');
+  await offline.click('[data-act=retryCatalogue]');
+  await offline.waitForSelector('#sgrid [data-arg=aadhaar]');
   await offline.close();
   console.log('PASS embedded catalogue, retained language and navigation, stable header and deferred footer');
   failFaq=true;
@@ -479,6 +491,8 @@ try {
   console.log('PASS invalid links, nested cache damage, catalogue metrics retained across repeat visits');
 
   const track = async id=>{
+    assert.equal(await test.isChecked('#tsave'),false);
+    if(['1001','1003'].includes(id)) await test.check('#tsave');
     await test.fill('#tid',id);
     await test.fill('#tmob','9000000001');
     await test.fill('#tkey','123456');
@@ -654,6 +668,9 @@ try {
       else original.call(this,f);
     };
   });
+  await slot.setInputFiles(pdf('remove-me.pdf'));
+  await test.click('[data-act=discardFile]');
+  assert.equal(await test.locator('.docrow.done').count(),0);
   await slot.setInputFiles(pdf('slow.pdf'));
   await test.waitForFunction(()=>!!window.late);
   const before=writes.length;
@@ -681,12 +698,13 @@ try {
   sameSnapshot=false;
   withdrawal=new Promise(resolve=>{release=resolve});
   const removed=await tab();await removed.goto(host+'/#svc=aadhaar',{waitUntil:'domcontentloaded'});
-  await removed.fill('#cn','Retain this draft');release();
-  await removed.waitForSelector('#withdrawn');
-  assert.equal(await removed.locator('[data-act=submitReq]:disabled').count(),2);
-  assert.equal(await removed.inputValue('#cn'),'Retain this draft');
+  await removed.waitForSelector('#sgrid [role=status]');
+  assert.equal(await removed.locator('#cn').count(),0);
+  release();
+  await removed.waitForSelector('#sgrid [data-act=svc]');
+  assert.equal(await removed.locator('#cn,#sgrid [data-arg=aadhaar]').count(),0);
   withdrawal=null;
-  console.log('PASS matching public snapshot, delayed service withdrawal and preserved inputs');
+  console.log('PASS matching public snapshot, withdrawn deep link never opens a stale form');
 
   catalogue.services.push({...catalogue.services[0],id:'just-added',en:'New service'});
   await test.goto(host+'/?direct#svc=just-added');
