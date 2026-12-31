@@ -1,6 +1,6 @@
 export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig, formTable, docRows: legacyRows, draw, view, CONSENT_SIGN, ic,
   payCard, rupee, chip, nm, timeline, fmt, voidNote, trDoc, service, pinnedService, pending, icOf, ui, toast,
-  vHome, saveChoice, CONSENT_UP, canvas, printAdd, printSet, printOrder, validate, submit, receipt, early, earlyTask }) {
+  vHome, saveChoice, CONSENT_UP, canvas, printAdd, printSet, printOrder, validate, submit, receipt, early, earlyTask, payProof }) {
   if (draw) {
     const {a, openModal, $} = draw;
     openModal(L('Sign on screen', 'स्क्रीन पर साइन करें'), `<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.', 'जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:clamp(120px,35dvh,200px)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear', 'मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature', 'यह साइन लगाएँ')}</button></div>`);
@@ -21,10 +21,20 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   // @form-begin
   // Print service: any number of files up to 20, each with pages, copies and a print type.
   const PRINT_TYPES = [['bw', 'Black and white', 'ब्लैक एंड व्हाइट'], ['colour', 'Colour', 'रंगीन'], ['photo', 'Photo print', 'फोटो प्रिंट']];
+  const totalOf = s => s.print ? Math.round(Object.values(pending || {}).reduce((n, d) => n + (s.print[d.print] || 0) * (d.pages || 0) * (d.copies || 0), 0) * 100) / 100 : s.fee;
+  const advanceFor = (s, total) => Math.min(total, s.adv ?? Math.ceil(Math.round(total * (P.shop.adv || 0)) / 100));
+  // The advance step of this form, or null when there is nothing to pay online now.
+  // Once the customer has attached a payment, keep asking for the amount they paid even if the total changes.
+  const payStep = s => {
+    const upi = (P.shop.upi || '').trim(), total = totalOf(s), sent = payProof || /^\d{12}$/.test(document.getElementById('utr')?.value.trim() || '');
+    if (!upi || !(s.adv ?? P.shop.adv)) return null;
+    s.paid = sent ? s.paid || s.need : 0;
+    s.need = s.paid || advanceFor(s, total);
+    return {inForm:true, status:'new', id:s.en.slice(0,40), fee:total, print:s.print, adv:{need:s.need}, paymentUpi:upi};
+  };
   const printSum = s => {
-    const files = Object.values(pending || {}), total = Math.round(files.reduce((n, d) => n + (s.print[d.print] || 0) * (d.pages || 0) * (d.copies || 0), 0) * 100) / 100;
-    const advance = Math.min(total, s.adv ?? Math.ceil(Math.round(total * (P.shop.adv || 0)) / 100));
-    return !total ? L('Add files to see the total.', 'कुल राशि देखने के लिए फ़ाइलें जोड़ें।') : `<b>${L('Total', 'कुल')} ${rupee(total)}</b>` + (advance > 0 ? ` · ${L('advance after sending', 'भेजने के बाद अग्रिम')} <b>${rupee(advance)}</b>` : '') +
+    const total = totalOf(s), advance = s.paid || advanceFor(s, total), online = (P.shop.upi || '').trim();
+    return !total ? L('Add files to see the total.', 'कुल राशि देखने के लिए फ़ाइलें जोड़ें।') : `<b>${L('Total', 'कुल')} ${rupee(total)}</b>` + (advance > 0 ? ` · ${(online ? L('advance', 'अग्रिम') : L('advance after sending', 'भेजने के बाद अग्रिम'))} <b>${rupee(advance)}</b>` : '') +
       (advance < total ? ` · ${L('balance when you collect', 'प्रिंट लेते समय बाकी')} ${rupee(Math.round((total - advance) * 100) / 100)}` : '') +
       `<br><span class="small">${L('The shop checks the page count and tells you if the total changes. Collect the prints from the shop.', 'दुकान पेज की गिनती जाँचेगी और राशि बदलने पर बताएगी। प्रिंट दुकान से लेने होंगे।')}</span>`;
   };
@@ -37,6 +47,15 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     const {el,$} = printSet, [i, key] = el.dataset.popt.split('|'), d = pending[i];
     if (!d) return;
     d[key] = key === 'print' ? el.value : /^\d{1,3}$/.test(el.value.trim()) ? Number(el.value) : 0;
+    const step = payStep(pinnedService), panel = $('#paymentPanel');
+    if (step && panel) {
+      const next = document.createElement('template');
+      next.innerHTML = payCard(step);
+      // Keep a typed UTR number and the attached screenshot. Only the amount and its QR change.
+      if (panel.querySelector('#payScan') && next.content.querySelector('#payScan'))
+        for (const part of ['#payHead','#payScan']) panel.querySelector(part).replaceWith(next.content.querySelector(part));
+      else panel.replaceChildren(next.content);
+    }
     $('#printTotal').innerHTML = printSum(pinnedService);
     return;
   }
@@ -78,14 +97,17 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     const {n,m,docs,$,print} = validate;
     const files = Object.keys(pending), unclear = print && files.find(i => !(pending[i].pages >= 1 && pending[i].pages <= 500 && pending[i].copies >= 1 && pending[i].copies <= 100));
     const missing = docs.findIndex((d,i) => !d.opt && !pending[i]);
+    const step = payStep(pinnedService), utr = $('#utr')?.value.replace(/\s/g,'') || '', online = step?.adv.need > 0;
     const error = !/^[6-9]\d{9}$/.test(m) ? [$('#cm'), L('Enter a valid 10-digit mobile number.', 'सही 10 अंकों का मोबाइल नंबर डालें।')]
       : !n ? [$('#cn'), L('Enter your full name.', 'अपना पूरा नाम लिखें।')]
       : print && !files.length ? [$('#printAdd'), L('Add at least one file or photo.', 'कम से कम एक फ़ाइल या फोटो जोड़ें।')]
       : unclear ? [$(`[data-popt="${unclear}|${pending[unclear].pages >= 1 && pending[unclear].pages <= 500 ? 'copies' : 'pages'}"]`), L('Write the number of pages (up to 500) and copies (up to 100).', 'पेज (500 तक) और कॉपी (100 तक) की संख्या लिखें।')]
       : missing >= 0 ? [$(`[data-slot="${missing}"]`), L('Select this required document.', 'यह ज़रूरी दस्तावेज़ चुनें।')]
+      : online && utr && !/^\d{12}$/.test(utr) ? [$('#utr'), L('The UTR number has 12 digits.', 'UTR नंबर 12 अंकों का होता है।')]
+      : online && !utr && !payProof ? [$('#payProofs') || $('#paymentPanel'), L('Pay the advance, then attach the payment screenshot or enter the 12-digit UTR number.', 'अग्रिम भुगतान करें, फिर स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।')]
       : !$('#cok').checked ? [$('#cok'), L('Tick the consent box before sending.', 'भेजने से पहले सहमति पर टिक करें।')]
       : null;
-    if (!error) return true;
+    if (!error) return {payment: online ? {utr, amount:step.adv.need, ...(payProof ? {proof:{name:payProof.name, data:payProof.data}} : {})} : undefined};
     const [target,message] = error;
     const warning = document.createElement('p');
     warning.id = 'formError';
@@ -258,11 +280,20 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     }
   }
   if (receipt) {
-    const {id,key,openModal,advance} = receipt;
-    openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>${advance ? `<p class="note"><b>${L('Next step', 'अगला कदम')}:</b> ${L('close this and pay the advance so we can start your work.', 'इसे बंद करके अग्रिम भुगतान करें, ताकि हम आपका काम शुरू कर सकें।')}</p>` : ''}`);
+    const {id,key,openModal,advance,paid} = receipt;
+    openModal(L('Request sent', 'आवेदन भेज दिया गया'), `<p class="muted">${L('Your request ID', 'आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code', 'आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.', 'यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>${advance?.state === 'claimed' ? `<p class="note">✓ ${L('Your advance payment details were sent with the form. The shop will check them and start your work.', 'अग्रिम भुगतान की जानकारी फॉर्म के साथ भेज दी गई। दुकान जाँचकर आपका काम शुरू करेगी।')}</p>` : advance && paid ? `<p class="note bad">${L('Your form is saved but the payment details did not reach the shop. Do not pay again. Close this and send the same screenshot or UTR number.', 'फॉर्म सहेजा गया, लेकिन भुगतान की जानकारी दुकान तक नहीं पहुँची। दोबारा भुगतान न करें। इसे बंद करके वही स्क्रीनशॉट या UTR नंबर भेजें।')}</p>` : advance ? `<p class="note"><b>${L('Next step', 'अगला कदम')}:</b> ${L('close this and pay the advance so we can start your work.', 'इसे बंद करके अग्रिम भुगतान करें, ताकि हम आपका काम शुरू कर सकें।')}</p>` : ''}`);
     return;
   }
-  async function send({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active},progress) {
+  async function send(input,progress) {
+    const result = await deliver(input,progress), {payment,mobile} = input.payload;
+    // An earlier attempt can have saved the form without this payment. Add it instead of asking to pay again.
+    if (payment && result?.id && result.key && result.request?.adv?.state === 'due') try {
+      const request = await input.call('custPaid', result.id, mobile, result.key, payment.utr, payment.proof || null, result.request.rev);
+      if (request?.id === result.id) result.request = request;
+    } catch (e) {}
+    return result;
+  }
+  async function deliver({payload, submissionToken, call, API, validCatalogue, serviceSchema, sendApplication, active},progress) {
     const docs = payload.docs;
     const size = docs.reduce((n,d)=>n+d.data.length,0);
     if (size > 30000000) throw Error('BIG');
@@ -271,7 +302,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     // Resolve a lost acknowledgement before uploading the same documents again.
     const lookup = () => {
       progress?.('receipt');
-      return call('createRequest', { ...payload, docs: [], receiptOnly: true });
+      return call('createRequest', { ...payload, docs: [], payment: undefined, receiptOnly: true });
     };
     const prior = retry && await lookup();
     // Recheck before spending mobile data on medium and large uploads.
@@ -334,7 +365,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
   function vService() {
     const s = pinnedService; if (!s) { ui.view = 'home'; setTimeout(() => toast(L('This service is not available right now.', 'यह सेवा अभी उपलब्ध नहीं है।')), 0); return vHome(); }
     const withdrawn = !P.services.some(x => x.id === s.id);
-    const advance = Math.min(s.fee, s.adv ?? Math.ceil(Math.round(s.fee * (P.shop.adv || 0)) / 100));
+    const step = withdrawn ? null : payStep(s), advance = step ? 0 : advanceFor(s, s.fee), pays = step && (s.print || step.adv.need > 0);
     const files = Object.keys(pending).length, need = s.docs.filter(d => !d.opt).length, ready = s.docs.filter((d, i) => !d.opt && pending[i]).length;
     return `<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back', 'वापस')}</button>
     <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${s.print ? PRINT_TYPES.filter(x => s.print[x[0]] > 0).map(([k, en, hi]) => `${L(en, hi)} <b>${rupee(s.print[k])}</b>`).join(' · ') + ' ' + L('per page', 'प्रति पेज') : `${L('Service fee', 'सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.', 'सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}`}</p></div></div></div></section>
@@ -351,11 +382,12 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     <span role="status" id="earlyStatus" class="small"></span></div>` : ''}
     <label for="cn">${L('Full name', 'पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${s.print ? L('Paper size, both sides, photo size or anything else (optional)', 'पेपर साइज़, दोनों तरफ़, फोटो साइज़ या कुछ और (वैकल्पिक)') : L('Anything we should know? (optional)', 'कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
-    <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
+    ${pays ? `<div id="paymentPanel" tabindex="-1">${payCard(step)}</div>` : ''}
+    <div class="card"><div class="sechead"><span class="num">${pays ? 4 : 3}</span><h3>${L('Agree and send', 'सहमति दें और भेजें')}</h3></div>
     ${saveChoice("csave")}
     ${s.print ? `<p class="note" id="printTotal" aria-live="polite">${printSum(s)}</p>` : advance > 0 ? `<p class="note" id="advanceInfo">${advance < s.fee ? L('After sending, pay an advance of ', 'भेजने के बाद अग्रिम भुगतान करें: ') + `<b>${rupee(advance)}</b>. ` + L('We fill your form once it is received. You pay the balance after you check and sign the form.', 'यह मिलने पर हम आपका फॉर्म भरेंगे। बाकी राशि फॉर्म जाँचकर साइन करने के बाद देनी है।') : L('After sending, pay the service fee of ', 'भेजने के बाद सेवा शुल्क का भुगतान करें: ') + `<b>${rupee(advance)}</b>. ` + L('We fill your form once it is received.', 'यह मिलने पर हम आपका फॉर्म भरेंगे।')}</p>` : ''}
     <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
-    <p></p><button ${withdrawn ? 'disabled' : ''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
+    <p></p><button ${withdrawn ? 'disabled' : ''} class="pri big" data-act="submitReq" style="width:100%">${pays ? L('Send form and payment', 'फॉर्म और भुगतान भेजें') : L('Send documents', 'दस्तावेज़ भेजें')}</button></div></div></section>
     <div class="actionbar"><span>${s.print ? `<b>${files}</b> ${L('files added', 'फ़ाइलें जोड़ीं')}` : `<b>${ready}/${need}</b> ${L('required documents ready', 'ज़रूरी दस्तावेज़ तैयार')}`}</span><button ${withdrawn ? 'disabled' : ''} class="pri" data-act="submitReq">${L('Send', 'भेजें')}</button></div>`;
   }
   if (service) return vService();

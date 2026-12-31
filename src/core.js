@@ -417,10 +417,11 @@ function makeCore(db) {
   };
   const submissionHash = (p,mobile) => db.hash('submission:' + p.submission + ':' + mobile + ':' + T(p.svc,40));
   const announceRequest = r => {
-      const { name, mobile } = r;
-      pushOwner('📝 New request from ' + one(name).slice(0, 40), r.id + ' · ' + one(r.svcN.en).slice(0,50) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
+      const { name, mobile } = r, pay = r.adv && r.adv.pay;
+      const advance = pay ? 'Advance to check: Rs ' + pay.amount + (pay.utr ? ' · UTR ' + pay.utr : '') + (pay.proof ? ' · screenshot sent' : '') : '';
+      pushOwner('📝 New request from ' + one(name).slice(0, 40), (advance ? advance + ' · ' : '') + r.id + ' · ' + one(r.svcN.en).slice(0,50) + ' · ' + r.docs.length + (r.docs.length === 1 ? ' document' : ' documents'), 'req-' + r.id);
       mailOwner('New request ' + r.id + ': ' + one(r.svcN.en).slice(0, 60) + ' - ' + one(name).slice(0, 40),
-        'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(r.svcN.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + '\n\nOpen your owner page to check the documents.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।');
+        'New request on your website.\n\nRequest: ' + r.id + '\nService: ' + one(r.svcN.en) + '\nName: ' + one(name) + '\nMobile: ' + mobile + '\nDocuments: ' + r.docs.length + (advance ? '\n' + advance : '') + '\n\nOpen your owner page to check the documents' + (advance ? ' and the payment' : '') + '.\n\nनया आवेदन आया है। दस्तावेज़ देखने के लिए संचालक पेज खोलें।', pay && pay.proof ? pay.proof.id : '');
   };
   const api = {
     // Internal worker only. Excluded from the HTTP allowlist.
@@ -614,6 +615,11 @@ function makeCore(db) {
       const list = staged ? [] : applicationFiles(p,s);
       const print = s.print ? printItems(p.print, s.print) : null, total = print ? printTotal(print) : feeValue(s.fee);
       if (print && !staged && !printMatches(print, list)) E('PRINT');
+      // The customer can pay the advance inside the form. It is only a claim until the owner confirms it.
+      const advance = advanceOf({ fee: total, adv: s.adv }, cfg().shop), paid = advance > 0 && p.payment || null;
+      const utr = paid ? T(paid.utr, 12) : '', hasProof = !!(paid && paid.proof && paid.proof.data);
+      if (paid && ((utr && !/^\d{12}$/.test(utr)) || (!utr && !hasProof))) E('UTR');
+      const proof = hasProof ? checkFiles([{ label: 'Payment proof', name: T(paid.proof.name, 120) || 'payment.jpg', data: paid.proof.data }]) : [];
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
       const km = 'reqmob:' + mobile;
       const count = () => {
@@ -627,10 +633,19 @@ function makeCore(db) {
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: print ? print.map(x => ({ en: x.label, hi: x.label.replace('File', 'फ़ाइल'), opt: false })) : s.docs, ...(print ? { print } : {}), consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: total, form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
-      const advance = advanceOf({ fee: total, adv: s.adv }, cfg().shop);
       if (advance > 0) r.adv = { need: advance, pay: null };
-      if (!staged) r.docs = saveFiles(r.id, list, true);
+      const folder = staged && proof.length ? (db.readStage(p.driveTicket) || {}).id || E('PARTS') : r.id;
+      const saved = saveFiles(folder, [...list, ...proof], true), pf = proof.length ? saved.pop() : null;
+      if (!staged) r.docs = saved;
+      const written = [...(staged ? [] : r.docs), ...(pf ? [pf] : [])];
       mark(r, 'new', 'customer');
+      if (paid) {
+        // Settings can change while the customer is paying, so keep the amount the form asked for.
+        let asked = advance;
+        try { asked = feeValue(paid.amount) || advance; } catch (e) {}
+        r.adv.pay = { amount: asked, utr, at: db.now(), mode: 'upi', ok: false, proof: pf };
+        r.log.push({ t: db.now(), s: 'advance', by: 'customer' });
+      }
       if (submission) r.submission = submission;
       let existing;
       try {
@@ -656,8 +671,8 @@ function makeCore(db) {
           }
           return found;
         });
-      } catch (e) { if (!staged) discardUncommitted(id, r.docs); throw e; }
-      if (existing) { if (!staged) drop(r.docs); return receipt(existing); }
+      } catch (e) { if (written.length) discardUncommitted(folder, written); throw e; }
+      if (existing) { drop(written); return receipt(existing); }
       if (staged) try { db.clearStage(p.driveTicket); } catch (e) { console.warn('Pending upload marker retained'); }
       // The successful commit is the only place that can enqueue an alert.
       let ticket;

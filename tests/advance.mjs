@@ -13,6 +13,7 @@ try {
   const { api, db } = vm.runInNewContext(read('src/core.js') + '\n' + read('src/mock.js') +
     '\nconst {db}=mockDb(), c=db.cfg(); c.shop.upi="shop@bank"; db.setCfg(c); ({api:makeCore(db),db})', { crypto, localStorage: { getItem: () => null, setItem() {} } });
   const errors = [];
+  let drop = '';   // 'before' loses the request on its way, 'after' loses only the reply
   async function open(path, viewport) {
     const page = await browser.newPage({ viewport, serviceWorkers: 'block', deviceScaleFactor: shots ? 2 : 1 });
     page.setDefaultTimeout(6000);
@@ -29,7 +30,9 @@ try {
       if (url.hostname !== 'script.google.com' || req.method() !== 'POST') return route.abort();
       const { fn, a } = req.postDataJSON();
       let json;
+      if (fn === 'createRequest' && drop === 'before') return route.abort();
       try { json = { v: api[fn](...a) }; } catch (e) { json = { e: e.message }; }
+      if (fn === 'createRequest' && drop === 'after' && !a[0].receiptOnly) { drop = ''; return route.abort(); }
       return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json });
     });
     await page.goto('https://portal.test' + path);
@@ -38,29 +41,41 @@ try {
   const shot = async (page, sel, name) => shots && page.locator(sel).first().screenshot({ path: shots + '/' + name + '.png' });
   const image = { name: 'shot.png', mimeType: 'image/png', buffer: readFileSync('icon-192.png') };
 
-  // Customer sends documents and sees the advance before and after sending
+  // Customer pays inside the form and sends the payment together with the documents
   const c = await open('/#svc=aadhaar', { width: 390, height: 844 });
-  await c.waitForSelector('#advanceInfo');
-  await c.waitForFunction(() => /₹50/.test(document.querySelector('#advanceInfo').textContent));
-  await shot(c, '.card:has(#advanceInfo)', '1-customer-before-sending');
+  await c.waitForSelector('#paymentQR svg');
+  assert.match(await c.getAttribute('#payScan a.btn', 'href'), /pa=shop%40bank.*am=50&.*advance/);
+  assert.match(await c.innerText('#paymentPanel'), /₹50[\s\S]*Service fee ₹100[\s\S]*₹50/);
   for (const i of [0, 1]) {
     await c.setInputFiles(`input[data-doc="${i}"]:not([capture])`, image);
     await c.locator('.dprev img').nth(i).waitFor();
   }
   await c.fill('#cn', 'Test Customer'); await c.fill('#cm', '9000000001'); await c.check('#cok');
-  await c.locator('[data-act=submitReq]:visible').first().click();
-  await c.waitForSelector('#modal.on');
-  assert.match(await c.innerText('#modal'), /pay the advance/);
-  await c.locator('#modal [data-act=closeModal]').first().click();
-  await c.waitForSelector('#paymentQR svg');
-  assert.match(await c.getAttribute('#paymentPanel a.btn', 'href'), /pa=shop%40bank.*am=50&.*advance/);
-  assert.match(await c.innerText('#paymentPanel'), /₹50[\s\S]*Service fee ₹100[\s\S]*₹50/);
-  assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await shot(c, '#app', '2-customer-pays-advance');
+  const send = page => page.locator('[data-act=submitReq]:visible').first().click();
+  await send(c);
+  await c.waitForFunction(() => /Pay the advance/.test(document.querySelector('#formError')?.textContent));
+  await c.fill('#utr', '123'); await send(c);
+  await c.waitForFunction(() => /12 digits/.test(document.querySelector('#formError')?.textContent));
+  await c.fill('#utr', '');
   await c.setInputFiles('#payf', image);
   await c.waitForSelector('.payproof img');
-  await c.click('[data-act=paid]');
+  assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot(c, '#app', '1-customer-pays-in-form');
+  // Internet drops while sending: nothing is lost, and sending again saves one request with the payment
+  drop = 'before'; await send(c);
+  await c.waitForFunction(() => !document.querySelector('[data-act=submitReq]').disabled && document.querySelector('#toast').classList.contains('on'));
+  assert.equal(db.all().length, 0);
+  assert.equal(await c.locator('.payproof img').count(), 1);
+  assert.equal(await c.locator('.dprev img').count(), 2);
+  assert.equal(await c.inputValue('#cn'), 'Test Customer');
+  if (!await c.isChecked('#cok')) await c.check('#cok');
+  drop = 'after'; await send(c);
+  await c.waitForSelector('#modal.on');
+  assert.match(await c.innerText('#modal'), /payment details were sent/);
+  await shot(c, '#modal', '2-customer-sent');
+  await c.locator('#modal [data-act=closeModal]').first().click();
   await c.waitForSelector('#advanceSent');
+  assert.deepEqual(Array.from(db.all(), r => [r.adv.need, r.adv.pay.amount, r.adv.pay.ok, !!r.adv.pay.proof.id]), [[50, 50, false, true]]);
   const id = db.all()[0].id;
 
   // Owner sees it under payments to confirm, and cannot send the form before confirming
@@ -138,13 +153,25 @@ try {
   await o.waitForSelector('[data-act=editSvc][data-arg=pan]');
   await o.locator('[data-act=ov][data-arg=settings]:visible').first().click();
   await o.fill('#gadv', '25'); await shot(o, '.set:has(#gadv)', '8-owner-settings');
+  await o.evaluate(() => { document.querySelector('#toast').textContent = ''; });
   await o.click('[data-act=saveSet]');
   await o.waitForFunction(() => document.querySelector('#toast').textContent === 'Saved');
   assert.deepEqual([db.cfg().shop.adv, db.cfg().services.find(s => s.id === 'pan').adv], [25, 40]);
   const n = await open('/#svc=pan', { width: 390, height: 844 });
-  await n.waitForFunction(() => /₹40/.test(document.querySelector('#advanceInfo')?.textContent));
+  await n.waitForFunction(() => /₹40/.test(document.querySelector('#payHead')?.textContent));
+  await n.fill('#utr', '444444444444');
   await n.locator('header [data-act=lang]').first().evaluate(el => el.click());
-  await n.waitForFunction(() => /अग्रिम/.test(document.querySelector('#advanceInfo')?.textContent));
+  await n.waitForFunction(() => /अग्रिम/.test(document.querySelector('#payHead')?.textContent));
+  assert.equal(await n.inputValue('#utr'), '444444444444');
+  // The advance is always online. Cash is offered only for the balance.
+  await n.fill('#utr', '');
+  const docs = await n.locator('.docrow').count();
+  for (let i = 0; i < docs; i++) { await n.setInputFiles(`input[data-doc="${i}"]:not([capture])`, image); await n.locator('.dprev').nth(i).waitFor(); }
+  await n.fill('#cn', 'No Payment'); await n.fill('#cm', '9000000003'); await n.check('#cok'); await send(n);
+  await n.waitForSelector('#formError');
+  assert.equal(db.all().filter(r => r.name === 'No Payment').length, 0);
+  assert.equal(await n.locator('#paymentPanel input[type=checkbox]').count(), 0);
+  assert.match(await n.innerText('#paymentPanel'), /बाकी राशि ऑनलाइन या दुकान पर नकद/);
   // Print service: hidden until the owner writes prices
   await o.locator('[data-act=ov][data-arg=services]:visible').first().click();
   await o.click('[data-arg="+print"]');
@@ -161,6 +188,7 @@ try {
   const p = await open('/', { width: 390, height: 844 });
   await p.locator('.svc').filter({ hasText: 'Print documents' }).click();
   await p.waitForSelector('#printAdd');
+  await p.waitForFunction(() => /see the amount/.test(document.querySelector('#paymentPanel').textContent));
   await p.locator('[data-act=submitReq]:visible').first().click();
   await p.fill('#cm', '9000000002'); await p.fill('#cn', 'Print Customer'); await p.check('#cok');
   await p.locator('[data-act=submitReq]:visible').first().click();
@@ -185,13 +213,21 @@ try {
   // photo 20 + 4 pages x 2 x 5 + 3 pages x 5 + 5 = 80, advance 25% = 20
   assert.match(await p.innerText('#printTotal'), /₹80[\s\S]*₹20[\s\S]*₹60/);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // The QR follows the total until the customer has paid, then keeps the amount they paid
+  const am = () => p.getAttribute('#payScan a.btn', 'href').then(h => h.match(/am=([\d.]+)/)[1]);
+  assert.equal(await am(), '20');
+  await p.fill('[data-popt="2|copies"]', '4'); assert.equal(await am(), '30');
+  await p.fill('[data-popt="2|copies"]', '2'); assert.equal(await am(), '20');
+  await p.fill('#utr', '333333333333');
+  await p.fill('[data-popt="2|copies"]', '4');
+  assert.deepEqual([await am(), await p.inputValue('#utr')], ['20', '333333333333']);
+  assert.match(await p.innerText('#printTotal'), /₹120[\s\S]*₹20[\s\S]*₹100/);
+  await p.fill('[data-popt="2|copies"]', '2');
   await shot(p, '#app', '11-customer-print-order');
-  await p.locator('[data-act=submitReq]:visible').first().click();
+  await send(p);
   await p.waitForSelector('#modal.on'); await p.locator('#modal [data-act=closeModal]').first().click();
-  await p.waitForSelector('#paymentQR svg');
-  assert.match(await p.getAttribute('#paymentPanel a.btn', 'href'), /am=20&/);
+  await p.waitForSelector('#advanceSent');
   assert.match(await p.innerText('#app'), /Pages 3 · Copies 1 · Black and white/);
-  await p.fill('#utr', '333333333333'); await p.click('[data-act=paid]'); await p.waitForSelector('#advanceSent');
 
   const findPrint = async () => { await o.locator('[data-act=ov][data-arg=reqs]:visible').first().click(); await o.click('[data-act=reload]'); await o.click('[data-act=filter][data-arg=all]'); await o.locator('[data-act=oreq]').filter({ hasText: 'Print Customer' }).click(); };
   await findPrint();
