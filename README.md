@@ -127,3 +127,11 @@ For ordinary Send, on connections reported as 4G with data saving off, up to 3.6
 Phone alerts use a visible fallback when detail lookup fails or exceeds 3.5 seconds. Verify notification sound and repeated delivery on an installed, locked phone. Browser simulations cannot verify device sound or OS permission behavior.
 
 Before leaving a new application with entered details or selected documents, customers can choose to stay or discard the local draft. Browser refresh and tab closing use the native unsaved-work warning where available. This does not delete a submitted application.
+
+## Advance payment and print service
+
+The customer pays an advance after sending documents. The owner confirms it before sending the form preview. The balance is due after signing. Settings has one percentage for the shop (50 until changed, 0 turns it off) and each service can have its own amount in rupees. The owner can change or remove the advance for one request. Requests made before this feature keep the old flow. The advance is stored in `adv` on the request, apart from the balance in `pay`.
+
+The Services page has a Print service box. The service appears to customers after the owner saves at least one price per page (black and white, colour, photo). The server works out the total from pages and copies, and the owner can correct it. Print orders have no form or signature. They are collected at the shop.
+
+Run `node tests/advance.mjs` with Chrome and playwright-core for both flows, with an optional folder argument for screenshots.

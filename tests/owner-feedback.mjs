@@ -11,7 +11,7 @@ try {
     const page = await browser.newPage({serviceWorkers:'block',viewport:hi?{width:390,height:844}:{width:1024,height:576}});
     page.setDefaultTimeout(5000);
     const errors=[], calls=[], gates=new Map();
-    const api=vm.runInNewContext(read('src/core.js')+'\n'+read('src/mock.js')+'\nmakeCore(mockDb().db)',{
+    const api=vm.runInNewContext(read('src/core.js')+'\n'+read('src/mock.js')+'\nconst {db}=mockDb(), c=db.cfg(); c.shop.adv=0; db.setCfg(c); makeCore(db)',{
       crypto,localStorage:{getItem:()=>null,setItem(){}}
     });
     api.createRequest({svc:'aadhaar',name:'Test',mobile:'9000000001',consent:true,

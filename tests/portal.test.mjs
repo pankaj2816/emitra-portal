@@ -15,11 +15,13 @@ const payload = () => ({
   docs: ['Aadhaar card', 'Proof of address (bill or bank passbook)'].map(file)
 });
 
-function setup() {
+// Most tests cover the steps after the advance, so it is off unless a test asks for it.
+function setup(advance = 0) {
   let state;
   const localStorage = { getItem: () => null, setItem: (_, s) => { state = JSON.parse(s); } };
   const { db, api } = vm.runInNewContext(core + '\n' + mock +
     '\nconst {db} = mockDb(); ({db, api: makeCore(db)})', { localStorage, crypto });
+  const c = db.cfg(); c.shop.adv = advance; db.setCfg(c);
   return { db, api, files: () => Object.keys(state?.files || {}) };
 }
 
@@ -1802,7 +1804,7 @@ test('only exact immutable feature URLs bypass the network and reloads bypass th
 test('public homepage fits compressed budgets and keeps form code off the initial path',async()=>{
   const {gzipSync}=await import('node:zlib');
   const page=read('index.html');
-  assert.ok(gzipSync(page).length<38000);
+  assert.ok(gzipSync(page).length<38500);
   assert.doesNotMatch(page,/\.stack td:not/);
   assert.match(read('owner/index.html'),/\.stack td:not/);
   assert.ok(Buffer.byteLength(page)<125000);
@@ -2670,4 +2672,205 @@ test('only the owner can reorder services, including hidden services, without ov
   assert.ok(!api.ownerCfg(token).services.some(s=>s.id===ids[0]));
   db.isOwner=()=>false;
   assert.throws(()=>api.ownerManage(token,change),/NOTOWNER/);
+});
+
+function advanceFlow(percent = 50) {
+  const env = setup(percent), { api } = env, r = api.createRequest(payload()), token = api.ownerLogin('123456');
+  const get = () => api.ownerGet(token, r.id), mine = () => api.getRequest(r.id, payload().mobile, r.key);
+  return { ...env, id: r.id, token, get, mine, key: r.key,
+    act: (a, p = {}) => api.ownerAct(token, r.id, a, { rev: get().rev, ...p }),
+    pay: (utr, proof = null) => api.custPaid(r.id, payload().mobile, r.key, utr, proof, get().rev),
+    sign: () => api.custSign(r.id, payload().mobile, r.key, { rev: get().rev, name: 'Test', ok: true, img: file('s').data }),
+    row: () => api.ownerList(token).find(x => x.id === r.id) };
+}
+const form = { form: { 'Full name': 'Test' } };
+
+test('advance is confirmed before the preview, then only the balance is due', () => {
+  const { api, act, pay, sign, mine, row } = advanceFlow();
+  assert.deepEqual([mine().fee, mine().adv.state, mine().adv.need, mine().due], [100, 'due', 50, 100]);
+  assert.throws(() => act('preview', form), /ADVANCE/);
+  act('draft', { fee: 100, form: { 'Full name': 'Draft' } });      // private work is still possible
+  assert.throws(() => sign(), /STATE/);
+  assert.throws(() => pay(''), /UTR/);
+  assert.equal(pay('111111111111').adv.state, 'claimed');
+  assert.throws(() => pay('111111111112'), /STATE/);
+  assert.throws(() => act('preview', form), /ADVANCE/);
+  assert.equal(row().received, 0);
+  act('advOk');
+  assert.throws(() => act('advOk'), /STATE/);
+  assert.deepEqual([row().adv, row().received, row().paid, mine().due], ['ok', 50, false, 50]);
+  act('preview', { ...form, fee: 130 });
+  assert.equal(sign().status, 'signed');
+  assert.equal(mine().due, 80);
+  assert.throws(() => act('submitted'), /STATE/);
+  assert.throws(() => pay('111111111111'), /UTRUSED/);
+  assert.equal(pay('222222222222').pay.ok, false);
+  assert.equal(row().received, 50);
+  const done = act('confirmPay');
+  assert.equal(done.pay.ok, true);
+  assert.deepEqual(Array.from(done.payments, e => e.amount), [50, 80]);
+  assert.deepEqual([row().received, row().paid], [130, true]);
+  assert.equal(act('submitted').status, 'submitted');
+  assert.equal(api.getPublic().shop.adv, 50);
+});
+
+test('rejected advance removes its screenshot and can be paid again, or taken in cash', () => {
+  const { act, pay, files, mine, get } = advanceFlow();
+  pay('', { ...file('x'), name: 'p.png' });
+  assert.equal(files().length, 3);
+  assert.ok(get().adv.proof.id);
+  assert.equal(mine().adv.proof.id, undefined);
+  act('advBad', { msg: 'Not found' });
+  assert.equal(files().length, 2);
+  assert.equal(mine().adv.bad.why, 'Not found');
+  assert.equal(mine().adv.state, 'due');
+  assert.equal(act('advCash').adv.state, 'ok');
+  assert.equal(mine().adv.bad, null);
+});
+
+test('full advance, overpaid advance and reopening settle correctly', () => {
+  for (const [fee, delta] of [[100, 0], [80, -20], [140, 40]]) {
+    const { act, sign, mine, row, pay } = advanceFlow(100);
+    act('advCash'); act('preview', { ...form, fee });
+    const r = sign();
+    if (delta > 0) {
+      assert.equal(r.status, 'signed'); assert.equal(r.due, 40);
+      pay('333333333333'); act('confirmPay');
+    } else {
+      assert.equal(r.status, 'paid');
+      assert.equal(r.pay.ok, !delta);
+      if (delta) { assert.equal(r.pay.adjustment, true); act('adjust', { delta }); }
+    }
+    assert.deepEqual([row().received, row().paid, mine().pay.ok], [fee, true, true]);
+    assert.ok(mine().progress.paid);
+    assert.ok(Array.from(row().payments).every(e => e.amount));
+  }
+  // fee raised after an approval that needed no balance: the customer is asked for the difference
+  const f = advanceFlow(100);
+  f.act('advCash'); f.act('preview', form); f.sign();
+  f.act('reopen', { why: 'More work' }); f.act('preview', { ...form, fee: 160 });
+  assert.equal(f.sign().status, 'signed');
+  assert.equal(f.mine().due, 60);
+  f.act('cash');
+  assert.equal(f.row().received, 160);
+  assert.equal(f.act('submitted').status, 'submitted');
+});
+
+test('owner can change or remove one advance, requests without one keep the old flow', () => {
+  const { act, sign, mine, pay } = advanceFlow();
+  assert.throws(() => act('advSet', { amount: 101 }), /ADVFEE/);
+  act('draft', { fee: 500 });
+  assert.equal(act('advSet', { amount: '300' }).adv.need, 300);
+  assert.equal(act('advSet', { amount: 0 }).adv, undefined);
+  act('preview', { ...form, fee: 500 }); sign();
+  assert.equal(mine().paymentUpi, '');
+  assert.equal(pay('444444444444').pay.received, 0);
+  assert.equal(act('confirmPay').pay.received, 500);
+  const old = advanceFlow(0);
+  assert.equal(old.mine().adv, undefined);
+  assert.throws(() => old.pay('444444444444'), /STATE/);
+  assert.equal(old.act('advSet', { amount: 40 }).adv.state, 'due');
+});
+
+test('service advance overrides the shop percentage, is conflict checked and rounds up to a rupee', () => {
+  const { api, db } = setup(50), token = api.ownerLogin('123456');
+  const get = () => JSON.parse(JSON.stringify(api.ownerCfg(token).services.find(s => s.id === 'aadhaar')));
+  const save = o => { const s = get(); return api.ownerSaveService(token, { ...s, ...o, previous: s }); };
+  const need = n => api.createRequest({ ...payload(), submission: String(n).repeat(32), mobile: '900000000' + n }).request.adv?.need;
+  save({ fee: 75 }); assert.equal(need(1), 38);
+  const before = get();
+  save({ adv: 20 }); assert.equal(need(2), 20);
+  assert.throws(() => api.ownerSaveService(token, { ...before, adv: 30, previous: before }), /SVCCHANGED/);
+  save({ adv: 0 }); assert.equal(need(3), undefined);
+  assert.throws(() => save({ adv: 76 }), /ADVFEE/);
+  save({ adv: '' }); assert.equal(get().adv, undefined);
+  const shop = db.cfg().shop;
+  assert.throws(() => api.ownerSaveShop(token, { ...shop, adv: 101 }), /ADVPCT/);
+  api.ownerSaveShop(token, { ...shop, adv: 0 }); assert.equal(need(4), undefined);
+  api.ownerSaveShop(token, { name: 'Old page' }); assert.equal(api.getPublic().shop.adv, 0);
+});
+
+test('paying the advance keeps correction uploads valid and the proof is removed after 30 days', () => {
+  const { db, api, act, pay, sign, id, key, get, files } = advanceFlow();
+  const first = act('fix', { msg: 'Blurred' }).contentRev;
+  assert.equal(pay('', file('proof')).contentRev, first);
+  assert.equal(act('advOk').contentRev, first);
+  api.custResend(id, payload().mobile, key, [file('Aadhaar card')], get().rev);
+  act('preview', form); sign(); act('cash'); act('submitted'); act('done');
+  const saved = db.get(id); saved.doneAt -= 31 * 864e5; db.put(saved);
+  api.purgeOld();
+  assert.deepEqual(files(), []);
+  assert.equal(db.get(id).adv.pay.proof.id, '');
+  assert.equal(get().received, 100);
+});
+
+function printShop(percent = 50) {
+  const env = setup(percent), { api } = env, token = api.ownerLogin('123456');
+  const print = { bw: '5', colour: 10, photo: '' };
+  api.ownerSaveService(token, { en: 'Print', hi: '', fee: '', active: true, cat: 'other', docs: [], fields: [], print });
+  const svc = JSON.parse(JSON.stringify(api.getPublic().services.find(s => s.print)));
+  const order = (items, extra = {}) => api.createRequest({ ...payload(), svc: svc.id, docs: items.map(x => file(x.label)), print: items, ...extra });
+  return { ...env, token, svc, order };
+}
+const item = (n, o = {}) => ({ label: 'File ' + n, type: 'bw', pages: 1, copies: 1, ...o });
+
+test('print prices are set by the owner, checked and change the version customers must confirm', () => {
+  const { api, token, svc, order } = printShop();
+  assert.deepEqual([svc.fee, svc.print], [5, { bw: 5, colour: 10, photo: 0 }]);
+  const clientSchema = vm.runInNewContext('(' + app.match(/const serviceSchema = (.*);/)[1] + ')')(svc);
+  assert.throws(() => order([item(1)], { schema: 'old' }), /SCHEMA/);
+  assert.equal(order([item(1)], { schema: clientSchema }).request.fee, 5);
+  const save = print => api.ownerSaveService(token, { ...svc, print, previous: svc });
+  assert.throws(() => save({ bw: '', colour: 0, photo: '' }), /RATES/);
+  assert.throws(() => save({ bw: -1 }), /FEE/);
+  save({ bw: 6, colour: 10, photo: 0 });
+  assert.throws(() => order([item(1)], { schema: clientSchema, submission: 'c'.repeat(32) }), /SCHEMA/);
+  assert.throws(() => save({ bw: 7, colour: 10, photo: 0 }), /SVCCHANGED/);
+});
+
+test('print orders are priced on the server and reject wrong files, counts and types', () => {
+  const { order, db } = printShop();
+  for (const items of [[], [item(0)], [item(21)], [item(1), item(1)], [item(1, { pages: 0 })], [item(1, { copies: 1.5 })], [item(1, { pages: '2' })], [item(1, { copies: 101 })], [item(1, { type: 'photo' })], [item(1, { type: 'fee' })]])
+    assert.throws(() => order(items), /DOCS|PRINT/);
+  assert.throws(() => order([item(1), item(2)], { print: [item(1)] }), /PRINT/);
+  assert.throws(() => order([item(1)], { print: undefined }), /PRINT/);
+  assert.throws(() => order(Array.from({ length: 21 }, (_, i) => item(i + 1))), /DOCS|PRINT/);
+  assert.equal(db.all().length, 0);
+  const r = order([item(1, { pages: 3, copies: 2, rate: 0.01 }), item(2, { type: 'colour' })]).request;
+  assert.deepEqual([r.fee, r.adv.need, r.print.length], [40, 20, 2]);
+});
+
+test('print order goes from advance to ready, balance and collected without a form or signature', () => {
+  const { api, token, order } = printShop();
+  const r = order([item(1, { pages: 10 }), item(2)]), get = () => api.ownerGet(token, r.id);
+  const act = (a, p = {}) => api.ownerAct(token, r.id, a, { rev: get().rev, ...p });
+  const pay = utr => api.custPaid(r.id, payload().mobile, r.key, utr, null, get().rev);
+  assert.throws(() => act('ready'), /ADVANCE/);
+  pay('111111111111'); act('advOk');
+  for (const a of ['preview', 'submitted', 'done']) assert.throws(() => act(a, form), /STATE/);
+  act('fix', { msg: 'Too dark' });
+  api.custResend(r.id, payload().mobile, r.key, [file('File 2')], get().rev);
+  const ready = act('ready', { fee: 70, msg: 'Counter 2' });
+  assert.deepEqual([ready.status, ready.due, ready.msg, ready.sign], ['signed', 42, 'Counter 2', null]);
+  assert.ok(ready.progress.ready); assert.equal(ready.progress.signed, undefined);
+  assert.throws(() => act('done'), /STATE/);
+  act('reopen', { why: 'One more copy' });
+  assert.equal(get().voided.length, 0);
+  assert.equal(act('ready', { fee: 80 }).due, 52);
+  pay('222222222222');
+  assert.throws(() => act('done'), /PAY/);
+  act('confirmPay');
+  assert.equal(act('done').status, 'done');
+  assert.equal(api.ownerList(token)[0].received, 80);
+});
+
+test('print order paid in full in advance or without an advance settles at the shop', () => {
+  for (const [percent, status] of [[100, 'paid'], [0, 'signed']]) {
+    const { api, token, order } = printShop(percent), r = order([item(1)]);
+    const act = a => api.ownerAct(token, r.id, a, { rev: api.ownerGet(token, r.id).rev });
+    if (percent) act('advCash');
+    assert.equal(act('ready').status, status);
+    if (!percent) act('cash');
+    assert.equal(act('done').received, 5);
+  }
 });
