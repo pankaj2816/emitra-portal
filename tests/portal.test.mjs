@@ -15,11 +15,13 @@ const payload = () => ({
   docs: ['Aadhaar card', 'Proof of address (bill or bank passbook)'].map(file)
 });
 
-function setup() {
+// Most tests cover the steps after the advance, so it is off unless a test asks for it.
+function setup(advance = 0) {
   let state;
   const localStorage = { getItem: () => null, setItem: (_, s) => { state = JSON.parse(s); } };
   const { db, api } = vm.runInNewContext(core + '\n' + mock +
     '\nconst {db} = mockDb(); ({db, api: makeCore(db)})', { localStorage, crypto });
+  const c = db.cfg(); c.shop.adv = advance; db.setCfg(c);
   return { db, api, files: () => Object.keys(state?.files || {}) };
 }
 
@@ -2670,4 +2672,134 @@ test('only the owner can reorder services, including hidden services, without ov
   assert.ok(!api.ownerCfg(token).services.some(s=>s.id===ids[0]));
   db.isOwner=()=>false;
   assert.throws(()=>api.ownerManage(token,change),/NOTOWNER/);
+});
+
+function advanceFlow(percent = 50) {
+  const env = setup(percent), { api } = env, r = api.createRequest(payload()), token = api.ownerLogin('123456');
+  const get = () => api.ownerGet(token, r.id), mine = () => api.getRequest(r.id, payload().mobile, r.key);
+  return { ...env, id: r.id, token, get, mine, key: r.key,
+    act: (a, p = {}) => api.ownerAct(token, r.id, a, { rev: get().rev, ...p }),
+    pay: (utr, proof = null) => api.custPaid(r.id, payload().mobile, r.key, utr, proof, get().rev),
+    sign: () => api.custSign(r.id, payload().mobile, r.key, { rev: get().rev, name: 'Test', ok: true, img: file('s').data }),
+    row: () => api.ownerList(token).find(x => x.id === r.id) };
+}
+const form = { form: { 'Full name': 'Test' } };
+
+test('advance is confirmed before the preview, then only the balance is due', () => {
+  const { api, act, pay, sign, mine, row } = advanceFlow();
+  assert.deepEqual([mine().fee, mine().adv.state, mine().adv.need, mine().due], [100, 'due', 50, 100]);
+  assert.throws(() => act('preview', form), /ADVANCE/);
+  act('draft', { fee: 100, form: { 'Full name': 'Draft' } });      // private work is still possible
+  assert.throws(() => sign(), /STATE/);
+  assert.throws(() => pay(''), /UTR/);
+  assert.equal(pay('111111111111').adv.state, 'claimed');
+  assert.throws(() => pay('111111111112'), /STATE/);
+  assert.throws(() => act('preview', form), /ADVANCE/);
+  assert.equal(row().received, 0);
+  act('advOk');
+  assert.throws(() => act('advOk'), /STATE/);
+  assert.deepEqual([row().adv, row().received, row().paid, mine().due], ['ok', 50, false, 50]);
+  act('preview', { ...form, fee: 130 });
+  assert.equal(sign().status, 'signed');
+  assert.equal(mine().due, 80);
+  assert.throws(() => act('submitted'), /STATE/);
+  assert.throws(() => pay('111111111111'), /UTRUSED/);
+  assert.equal(pay('222222222222').pay.ok, false);
+  assert.equal(row().received, 50);
+  const done = act('confirmPay');
+  assert.equal(done.pay.ok, true);
+  assert.deepEqual(Array.from(done.payments, e => e.amount), [50, 80]);
+  assert.deepEqual([row().received, row().paid], [130, true]);
+  assert.equal(act('submitted').status, 'submitted');
+  assert.equal(api.getPublic().shop.adv, 50);
+});
+
+test('rejected advance removes its screenshot and can be paid again, or taken in cash', () => {
+  const { act, pay, files, mine, get } = advanceFlow();
+  pay('', { ...file('x'), name: 'p.png' });
+  assert.equal(files().length, 3);
+  assert.ok(get().adv.proof.id);
+  assert.equal(mine().adv.proof.id, undefined);
+  act('advBad', { msg: 'Not found' });
+  assert.equal(files().length, 2);
+  assert.equal(mine().adv.bad.why, 'Not found');
+  assert.equal(mine().adv.state, 'due');
+  assert.equal(act('advCash').adv.state, 'ok');
+  assert.equal(mine().adv.bad, null);
+});
+
+test('full advance, overpaid advance and reopening settle correctly', () => {
+  for (const [fee, delta] of [[100, 0], [80, -20], [140, 40]]) {
+    const { act, sign, mine, row, pay } = advanceFlow(100);
+    act('advCash'); act('preview', { ...form, fee });
+    const r = sign();
+    if (delta > 0) {
+      assert.equal(r.status, 'signed'); assert.equal(r.due, 40);
+      pay('333333333333'); act('confirmPay');
+    } else {
+      assert.equal(r.status, 'paid');
+      assert.equal(r.pay.ok, !delta);
+      if (delta) { assert.equal(r.pay.adjustment, true); act('adjust', { delta }); }
+    }
+    assert.deepEqual([row().received, row().paid, mine().pay.ok], [fee, true, true]);
+    assert.ok(mine().progress.paid);
+    assert.ok(Array.from(row().payments).every(e => e.amount));
+  }
+  // fee raised after an approval that needed no balance: the customer is asked for the difference
+  const f = advanceFlow(100);
+  f.act('advCash'); f.act('preview', form); f.sign();
+  f.act('reopen', { why: 'More work' }); f.act('preview', { ...form, fee: 160 });
+  assert.equal(f.sign().status, 'signed');
+  assert.equal(f.mine().due, 60);
+  f.act('cash');
+  assert.equal(f.row().received, 160);
+  assert.equal(f.act('submitted').status, 'submitted');
+});
+
+test('owner can change or remove one advance, requests without one keep the old flow', () => {
+  const { act, sign, mine, pay } = advanceFlow();
+  assert.throws(() => act('advSet', { amount: 101 }), /ADVFEE/);
+  act('draft', { fee: 500 });
+  assert.equal(act('advSet', { amount: '300' }).adv.need, 300);
+  assert.equal(act('advSet', { amount: 0 }).adv, undefined);
+  act('preview', { ...form, fee: 500 }); sign();
+  assert.equal(mine().paymentUpi, '');
+  assert.equal(pay('444444444444').pay.received, 0);
+  assert.equal(act('confirmPay').pay.received, 500);
+  const old = advanceFlow(0);
+  assert.equal(old.mine().adv, undefined);
+  assert.throws(() => old.pay('444444444444'), /STATE/);
+  assert.equal(old.act('advSet', { amount: 40 }).adv.state, 'due');
+});
+
+test('service advance overrides the shop percentage, is conflict checked and rounds up to a rupee', () => {
+  const { api, db } = setup(50), token = api.ownerLogin('123456');
+  const get = () => JSON.parse(JSON.stringify(api.ownerCfg(token).services.find(s => s.id === 'aadhaar')));
+  const save = o => { const s = get(); return api.ownerSaveService(token, { ...s, ...o, previous: s }); };
+  const need = n => api.createRequest({ ...payload(), submission: String(n).repeat(32), mobile: '900000000' + n }).request.adv?.need;
+  save({ fee: 75 }); assert.equal(need(1), 38);
+  const before = get();
+  save({ adv: 20 }); assert.equal(need(2), 20);
+  assert.throws(() => api.ownerSaveService(token, { ...before, adv: 30, previous: before }), /SVCCHANGED/);
+  save({ adv: 0 }); assert.equal(need(3), undefined);
+  assert.throws(() => save({ adv: 76 }), /ADVFEE/);
+  save({ adv: '' }); assert.equal(get().adv, undefined);
+  const shop = db.cfg().shop;
+  assert.throws(() => api.ownerSaveShop(token, { ...shop, adv: 101 }), /ADVPCT/);
+  api.ownerSaveShop(token, { ...shop, adv: 0 }); assert.equal(need(4), undefined);
+  api.ownerSaveShop(token, { name: 'Old page' }); assert.equal(api.getPublic().shop.adv, 0);
+});
+
+test('paying the advance keeps correction uploads valid and the proof is removed after 30 days', () => {
+  const { db, api, act, pay, sign, id, key, get, files } = advanceFlow();
+  const first = act('fix', { msg: 'Blurred' }).contentRev;
+  assert.equal(pay('', file('proof')).contentRev, first);
+  assert.equal(act('advOk').contentRev, first);
+  api.custResend(id, payload().mobile, key, [file('Aadhaar card')], get().rev);
+  act('preview', form); sign(); act('cash'); act('submitted'); act('done');
+  const saved = db.get(id); saved.doneAt -= 31 * 864e5; db.put(saved);
+  api.purgeOld();
+  assert.deepEqual(files(), []);
+  assert.equal(db.get(id).adv.pay.proof.id, '');
+  assert.equal(get().received, 100);
 });

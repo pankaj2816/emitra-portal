@@ -334,13 +334,18 @@ try {
   await page.waitForSelector('[data-arg=receive]');
   assert.equal(await page.locator('.tl li.done').count(),1);
   await page.fill('#fmsg','Unsaved note before receipt');
+  // The form stays on hold until the advance is confirmed, without losing what was typed.
+  assert.ok(await page.isDisabled('[data-arg=preview]'));
+  await page.click('[data-arg=advCash]');
+  await page.waitForSelector('[data-arg=preview]:enabled');
+  assert.equal(await page.inputValue('#fmsg'),'Unsaved note before receipt');
   await page.click('[data-arg=preview]');
   await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Attach a screenshot'));
   assert.equal(await page.locator('[data-arg=receive]').count(),1);
   await page.click('[data-arg=receive]');
   await page.waitForSelector('[data-arg=receive]',{state:'detached'});
   assert.equal(await page.inputValue('#fmsg'),'Unsaved note before receipt');
-  assert.equal(await page.locator('.tl li.done').count(),2);
+  assert.equal(await page.locator('.tl li.done').count(),3);
   console.log('PASS owner receipt updates progress without losing unsaved edits');
   // Simulate another owner session updating the demo between displaying and writing.
   // No live request endpoint is involved in this exercise.

@@ -74,6 +74,10 @@ const ERR = {
   SIGN: ['Please sign, type your name and tick the box.', 'कृपया साइन करें, नाम लिखें और बॉक्स पर टिक करें।'],
   UTR: ['Enter the 12-digit UTR number.', '12 अंकों का UTR नंबर लिखें।'], MSG: ['Please write a message first.', 'पहले संदेश लिखें।'],
   PAY: ['Confirm the payment first.', 'पहले भुगतान की पुष्टि करें।'], SERVICE: ['This service is not available right now. Please contact the shop.', 'यह सेवा अभी उपलब्ध नहीं है। दुकान से संपर्क करें।'],
+  UTRUSED: ['This UTR number was already used for the advance. Enter the UTR of the new payment.', 'यह UTR नंबर अग्रिम भुगतान में लग चुका है। नए भुगतान का UTR लिखें।'],
+  ADVANCE: ['Confirm the advance first, or remove it for this customer.', 'पहले अग्रिम की पुष्टि करें, या इस ग्राहक के लिए अग्रिम हटाएँ।'],
+  ADVFEE: ['The advance cannot be more than the total. Change the total and save the draft first.', 'अग्रिम कुल राशि से ज़्यादा नहीं हो सकता। पहले कुल राशि बदलकर ड्राफ़्ट सेव करें।'],
+  ADVPCT: ['The advance must be between 0 and 100 percent.', 'अग्रिम 0 से 100 प्रतिशत के बीच होना चाहिए।'],
   CHAT: ['This chat was ended or removed. You can start a new chat.', 'यह चैट बंद हो गई या हटा दी गई। आप नई चैट शुरू कर सकते हैं।'],
   CHATDETAILS: ['Please write your name. The mobile number is optional, but must be 10 digits.', 'कृपया अपना नाम लिखें। मोबाइल नंबर ज़रूरी नहीं, पर हो तो 10 अंकों का हो।'],
   SLOW: ['You are sending messages too fast. Please wait a minute.', 'आप बहुत जल्दी संदेश भेज रहे हैं। एक मिनट रुकें।'],
@@ -305,7 +309,11 @@ let pending = {}, pendFor = '', skipPop = false;
 
 const ST = { new: ['Sent to shop', 'दुकान को भेजा गया'], review: ['Received by shop', 'दुकान को मिला'], correction: ['Needs correction', 'सुधार चाहिए'], preview: ['Ready for your review', 'आपकी जाँच के लिए तैयार'], signed: ['Signed, payment due', 'साइन हो गया, भुगतान बाकी'], paid: ['Payment sent', 'भुगतान भेजा गया'], submitted: ['Submitted on portal', 'पोर्टल पर जमा'], done: ['Completed', 'पूरा हुआ'] };
 const stl = s => L(...(ST[s] || [s]));
+// Advance before the form is filled: '', due, claimed (customer says paid) or ok. Lists carry just the word.
+const advOf = r => ['new', 'review', 'correction'].includes(r.status) ? r.adv?.state || r.adv || '' : '';
 const statusText = r => {
+  if (advOf(r) === 'due' && r.status !== 'correction') return L('Advance payment due', 'अग्रिम भुगतान बाकी');
+  if (advOf(r) === 'claimed') return L('Advance sent', 'अग्रिम भेजा गया');
   if (r.status !== 'paid') return stl(r.status);
   if (r.pay?.ok || r.paid) return L('Payment confirmed', 'भुगतान की पुष्टि हो गई');
   if (r.pay?.adjustment || r.pay?.unknown) return L('Payment review needed', 'भुगतान की जाँच बाकी है');
@@ -606,7 +614,8 @@ function timeline(r) {
   return '<ol class="tl">' + STEPS.map((label, i) => {
     const at = r.progress?.[STEP_S[i]] || (i === 0 && r.created);
     const reached = i <= k;
-    return `<li class="${reached ? 'done' : ''}"${i === k ? ' aria-current="step"' : ''}><span class="dot">${reached ? ic('check') : ''}</span><div><b>${esc(L(...label))}</b>${at && reached ? `<small>${esc(fmt(at))}</small>` : ''}</div></li>`;
+    const got = r.progress?.advance;
+    return (i === 2 && r.adv ? `<li class="${got ? 'done' : ''}"><span class="dot">${got ? ic('check') : ''}</span><div><b>${L('Advance paid', 'अग्रिम भुगतान')}</b>${got ? `<small>${esc(fmt(got))}</small>` : ''}</div></li>` : '') + `<li class="${reached ? 'done' : ''}"${i === k ? ' aria-current="step"' : ''}><span class="dot">${reached ? ic('check') : ''}</span><div><b>${esc(i === 4 && r.adv ? L('Balance paid', 'बाकी भुगतान') : L(...label))}</b>${at && reached ? `<small>${esc(fmt(at))}</small>` : ''}</div></li>`;
   }).join('') + '</ol>';
 }
 function vTrack() {
@@ -713,7 +722,7 @@ const needQR = () => {
 };
 function updatePayment(selector) {
   const panel = $('#paymentPanel');
-  if (!panel || ui.view !== 'track' || R?.status !== 'signed') return;
+  if (!panel || ui.view !== 'track' || (R?.status !== 'signed' && R?.adv?.state !== 'due')) return;
   if (!selector) { panel.innerHTML = payCard(R); return; }
   const old = panel.querySelector(selector);
   if (!old) return;
@@ -867,11 +876,24 @@ function gsi() {
 }
 const onav = () => '';
 // which bucket a request is in, from the owner's point of view
-const grp = r => r.status === 'paid' && !r.paid ? 'pay' : r.status === 'paid' && r.paid ? 'work' : ({ new: 'work', review: 'work', correction: 'wait', preview: 'wait', signed: 'wait', submitted: 'sub', done: 'done' })[r.status];
+const grp = r => advOf(r) === 'due' ? 'wait' : advOf(r) === 'claimed' ? 'pay' : r.status === 'paid' && !r.paid ? 'pay' : r.status === 'paid' && r.paid ? 'work' : ({ new: 'work', review: 'work', correction: 'wait', preview: 'wait', signed: 'wait', submitted: 'sub', done: 'done' })[r.status];
 const GROUPS = { open: ['work', 'pay'], work: ['work'], pay: ['pay'], wait: ['wait'], sub: ['sub'], done: ['done'] };
-const NEXT_O = r => ({ new: ['Confirm document receipt', 'दस्तावेज़ मिलने की पुष्टि करें'], review: ['Finish the form and send preview', 'फॉर्म पूरा करें और प्रीव्यू भेजें'], correction: ['Waiting for customer to fix documents', 'ग्राहक के सुधार की प्रतीक्षा'], preview: ['Waiting for customer to sign', 'ग्राहक के साइन की प्रतीक्षा'], signed: ['Waiting for payment', 'भुगतान की प्रतीक्षा'], paid: r.paid ? ['Submit on the portal', 'पोर्टल पर जमा करें'] : ['Confirm payment ' + rupee(r.fee), 'भुगतान की पुष्टि करें ' + rupee(r.fee)], submitted: ['Mark completed when done', 'पूरा होने पर मार्क करें'], done: ['Done', 'पूरा'] })[r.status] || ['', ''];
+const NEXT_O = r => advOf(r) === 'due' ? (r.status === 'correction' ? ['Waiting for customer: documents and advance', 'ग्राहक की प्रतीक्षा: दस्तावेज़ और अग्रिम'] : ['Waiting for the advance', 'अग्रिम भुगतान की प्रतीक्षा']) : advOf(r) === 'claimed' ? ['Check the advance payment', 'अग्रिम भुगतान जाँचें'] : ({ new: ['Confirm document receipt', 'दस्तावेज़ मिलने की पुष्टि करें'], review: ['Finish the form and send preview', 'फॉर्म पूरा करें और प्रीव्यू भेजें'], correction: ['Waiting for customer to fix documents', 'ग्राहक के सुधार की प्रतीक्षा'], preview: ['Waiting for customer to sign', 'ग्राहक के साइन की प्रतीक्षा'], signed: ['Waiting for payment', 'भुगतान की प्रतीक्षा'], paid: r.paid ? ['Submit on the portal', 'पोर्टल पर जमा करें'] : ['Confirm payment ' + rupee(r.due ?? r.fee), 'भुगतान की पुष्टि करें ' + rupee(r.due ?? r.fee)], submitted: ['Mark completed when done', 'पूरा होने पर मार्क करें'], done: ['Done', 'पूरा'] })[r.status] || ['', ''];
 const ledger = r => r.payments || (r.paid ? [{ at: r.payAt, amount: r.fee }] : []);
 const received = r => r.received ?? (r.paid ? r.fee : 0);
+// Payment proof and bank reminder, shared by the advance and the balance
+const proofRow = p => p.proof && p.proof.id ? `<div class="row"><button class="sm pri" data-act="ofile" data-arg="${esc(p.proof.id)}">${ic('eye')}${L('View payment screenshot', 'भुगतान का स्क्रीनशॉट देखें')}</button><button class="sm" data-act="odlProof" data-arg="${esc(p.proof.id)}">${ic('download')}${L('Download', 'डाउनलोड')}</button></div>` : '';
+const checkBank = () => `<p class="muted small">${L('Check this payment in your bank or UPI app before confirming.', 'पुष्टि से पहले यह भुगतान अपने बैंक या UPI ऐप में देखें।')}</p>`;
+function advanceCard(r) {
+  const adv = r.adv, st = advOf(r);
+  if (r.status === 'preview' || r.pay) return '';
+  const ask = (title, value) => `<details class="ofields" id="advAsk"><summary>${title}</summary><label for="advamt">${L('Advance to ask (₹). 0 = no advance', 'कितना अग्रिम माँगना है (₹)। 0 = अग्रिम नहीं')}</label><input id="advamt" inputmode="decimal" value="${esc(value)}"><p></p><button class="sm" data-act="oact" data-arg="advSet">${L('Save advance', 'अग्रिम सेव करें')}</button></details>`;
+  if (!st) return `<div id="advanceBox">${ask(L('Ask for an advance', 'अग्रिम माँगें'), '')}<hr></div>`;
+  const got = st === 'ok', head = `<h3>${got ? '✓ ' + L('Advance received', 'अग्रिम मिल गया') : L('Advance', 'अग्रिम')} <span class="fee">${rupee(adv.amount ?? adv.need)}</span></h3>`;
+  const paid = st === 'due' ? '' : `<p>${adv.utr === 'CASH' ? L('Cash', 'नकद') + ' · ' : adv.utr ? `UTR: <b>${esc(adv.utr)}</b> · ` : ''}${esc(fmt(adv.at))}</p>${proofRow(adv)}`;
+  return `<div id="advanceBox">${head}${paid}${got ? '' : st === 'due' ? `<p class="muted">${L('Waiting for the customer to pay. Fill the form after the advance is received.', 'ग्राहक के भुगतान की प्रतीक्षा। अग्रिम मिलने के बाद ही फॉर्म भरें।')}</p>${adv.bad ? `<p class="small muted">${L('Last advance was sent back', 'पिछला अग्रिम वापस भेजा')}: ${esc(adv.bad.utr || L('screenshot', 'स्क्रीनशॉट'))}</p>` : ''}<button data-act="oact" data-arg="advCash">${L('Advance paid in cash', 'अग्रिम नकद मिला')}</button>${ask(L('Change or remove the advance', 'अग्रिम बदलें या हटाएँ'), adv.need)}`
+    : `${checkBank()}<div class="row"><button class="pri big" data-act="oact" data-arg="advOk">${ic('check')}${L('Advance received', 'अग्रिम मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button></div><div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="advBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>`}<hr></div>`;
+}
 let rowLimit = 50;
 function vReqs() {
   const cnt = g => O.list.filter(r => GROUPS[g].includes(grp(r))).length;
@@ -926,17 +948,18 @@ function vOReq() {
   const fields = [...new Set([...s.fields, ...Object.keys(r.form || {})])];
   let act = '';
   if (editable) {
-    act = `<div class="card actcard">${r.status === 'new' ? `<p>${L('Confirm receipt now, or send a preview or correction request below to confirm in the same step. Saving a draft does not confirm receipt.', 'अभी दस्तावेज़ मिलने की पुष्टि करें या नीचे प्रीव्यू या सुधार का अनुरोध भेजकर साथ ही पुष्टि करें। ड्राफ़्ट सेव करने से पुष्टि नहीं होती।')}</p><button class="pri wide" data-act="oact" data-arg="receive">${L('Mark documents received', 'दस्तावेज़ मिलने की पुष्टि करें')}</button><hr>` : ''}<h3>${r.status === 'preview' ? L('Preview sent. Edit if needed', 'प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें') : L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${fields.length ? L('Complete the government form, then attach a screenshot or PDF or enter the form details for the customer to check and sign.', 'सरकारी पोर्टल पर फॉर्म भरें। ग्राहक की जाँच और हस्ताक्षर के लिए स्क्रीनशॉट या PDF लगाएँ या फॉर्म की जानकारी भरें।') : L('Attach a screenshot or PDF of the completed form for review.', 'जाँच के लिए भरे हुए फॉर्म का स्क्रीनशॉट या PDF लगाएँ।')}</p>
+    const held = ['due', 'claimed'].includes(advOf(r));
+    act = `<div class="card actcard">${advanceCard(r)}${r.status === 'new' ? `<p>${L('Confirm receipt now, or send a preview or correction request below to confirm in the same step. Saving a draft does not confirm receipt.', 'अभी दस्तावेज़ मिलने की पुष्टि करें या नीचे प्रीव्यू या सुधार का अनुरोध भेजकर साथ ही पुष्टि करें। ड्राफ़्ट सेव करने से पुष्टि नहीं होती।')}</p><button class="pri wide" data-act="oact" data-arg="receive">${L('Mark documents received', 'दस्तावेज़ मिलने की पुष्टि करें')}</button><hr>` : ''}<h3>${r.status === 'preview' ? L('Preview sent. Edit if needed', 'प्रीव्यू भेजा गया। ज़रूरत हो तो बदलें') : L('Fill the form and send preview', 'फॉर्म भरें और प्रीव्यू भेजें')}</h3><p class="muted small">${fields.length ? L('Complete the government form, then attach a screenshot or PDF or enter the form details for the customer to check and sign.', 'सरकारी पोर्टल पर फॉर्म भरें। ग्राहक की जाँच और हस्ताक्षर के लिए स्क्रीनशॉट या PDF लगाएँ या फॉर्म की जानकारी भरें।') : L('Attach a screenshot or PDF of the completed form for review.', 'जाँच के लिए भरे हुए फॉर्म का स्क्रीनशॉट या PDF लगाएँ।')}</p>
     ${fields.length ? `<details class="ofields"${Object.values(r.form || {}).some(v => String(v || '').trim()) ? ' open' : ''}><summary>${L('Enter form details for review', 'जाँच के लिए फॉर्म की जानकारी भरें')}</summary>${fields.map((f, i) => `<label for="ff${i}">${esc(f)}</label><input id="ff${i}" data-field="${esc(f)}" value="${esc((r.form || {})[f] || '')}">`).join('')}</details>` : ''}
     ${r.status === 'preview' ? `<p class="note">${L('Saving a draft or changing the file pauses signing until you send the preview again.', 'ड्राफ्ट सहेजने या फ़ाइल बदलने पर फिर से प्रीव्यू भेजना होगा।')}</p>` : ''}
     <label for="ffee">${L('Total to collect (₹)', 'कुल राशि (₹)')}</label><input id="ffee" inputmode="decimal" value="${esc(r.fee)}">
     <label>${L('Form screenshot or PDF', 'फॉर्म का स्क्रीनशॉट या PDF')}</label><div class="row"><label class="btn sm">${ic('upload')}${r.preview ? L('Change file', 'फ़ाइल बदलें') : L('Choose file', 'फ़ाइल चुनें')}<input type="file" accept="image/*,application/pdf" id="pvf" hidden></label>${r.preview ? `<button class="sm" data-act="ofile" data-arg="${esc(r.preview.id)}">✓ ${esc(r.preview.name)}</button>` : ''}</div>
     <label for="fmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><textarea id="fmsg" rows="2">${esc(r.status === 'correction' && !r.draftSaved ? '' : r.msg)}</textarea>
-    <p></p><button class="pri big" data-act="oact" data-arg="preview" style="width:100%">${r.status === 'new' ? L('Confirm receipt and send preview', 'प्राप्ति की पुष्टि करें और प्रीव्यू भेजें') : r.status === 'preview' ? L('Update preview', 'प्रीव्यू अपडेट करें') : L('Send preview to customer', 'ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft', 'ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${r.status === 'new' ? L('Confirm receipt and ask for correction', 'प्राप्ति की पुष्टि करें और सुधार माँगें') : L('Ask for correction', 'सुधार माँगें')}</button></div></div>`;
+    <p></p>${held ? `<p class="note small">${L(...ERR.ADVANCE)}</p>` : ''}<button class="pri big" data-act="oact" data-arg="preview" ${held ? 'disabled' : ''} style="width:100%">${r.status === 'new' ? L('Confirm receipt and send preview', 'प्राप्ति की पुष्टि करें और प्रीव्यू भेजें') : r.status === 'preview' ? L('Update preview', 'प्रीव्यू अपडेट करें') : L('Send preview to customer', 'ग्राहक को प्रीव्यू भेजें')}</button><div class="row" style="margin-top:8px"><button class="sm" data-act="oact" data-arg="draft">${L('Save draft', 'ड्राफ़्ट सेव करें')}</button><button class="sm bad" data-act="oact" data-arg="fix">${r.status === 'new' ? L('Confirm receipt and ask for correction', 'प्राप्ति की पुष्टि करें और सुधार माँगें') : L('Ask for correction', 'सुधार माँगें')}</button></div></div>`;
   }
   if (r.status === 'signed' || r.status === 'paid') {
     const ok = r.pay && r.pay.ok, delta = r.fee - (r.pay?.received || 0);
-    act = `<div class="card actcard"><h3>${L('Payment', 'भुगतान')} <span class="fee">${rupee(r.fee)}</span></h3>${r.pay ? `<p>${!ok && !r.pay.adjustment && r.pay.amount != null ? esc(rupee(r.pay.amount)) + ' · ' : ''}${r.pay.utr ? `UTR: <b>${esc(r.pay.utr)}</b> · ` : ''}${esc(fmt(r.pay.at))}</p>${r.pay.proof && r.pay.proof.id ? `<div class="row"><button class="sm pri" data-act="ofile" data-arg="${esc(r.pay.proof.id)}">${ic('eye')}${L('View payment screenshot', 'भुगतान का स्क्रीनशॉट देखें')}</button><button class="sm" data-act="odlProof">${ic('download')}${L('Download', 'डाउनलोड')}</button></div>` : ''}${ok ? '' : `<p class="muted small">${L('Check this payment in your bank or UPI app before confirming.', 'पुष्टि से पहले यह भुगतान अपने बैंक या UPI ऐप में देखें।')}</p>`}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
+    act = `<div class="card actcard"><h3>${r.adv ? L('Balance', 'बाकी राशि') : L('Payment', 'भुगतान')} <span class="fee">${rupee(r.due ?? r.fee)}</span></h3>${r.adv ? `<p class="small">${L('Total', 'कुल')} ${rupee(r.fee)} · ${L('advance received', 'अग्रिम मिला')} ${rupee(r.adv.amount)} (${esc(r.adv.utr === 'CASH' ? L('cash', 'नकद') : r.adv.utr || 'UPI')})</p>` : ''}${r.pay?.mode === 'advance' ? `<p>${L('The advance covers the full fee.', 'अग्रिम में पूरी फीस आ गई।')}</p>` : r.pay ? `<p>${!ok && !r.pay.adjustment && r.pay.amount != null ? esc(rupee(r.pay.amount)) + ' · ' : ''}${r.pay.utr ? `UTR: <b>${esc(r.pay.utr)}</b> · ` : ''}${esc(fmt(r.pay.at))}</p>${proofRow(r.pay)}${ok ? '' : checkBank()}` : `<p class="muted">${L('Customer has signed. Waiting for payment.', 'ग्राहक ने साइन कर दिया। भुगतान की प्रतीक्षा।')}</p>`}
     <div class="row">${r.pay?.unknown ? `<label for="verifiedAmount">${L('Previous amount unknown. Check the original payment and enter the amount actually received.', 'पिछली राशि उपलब्ध नहीं है। जाँच कर मिली हुई राशि दर्ज करें।')}</label><input id="verifiedAmount" type="number" min="0" step="0.01"><button data-act="oact" data-arg="verifyAmount">${L('Confirm amount received', 'मिली राशि की पुष्टि करें')}</button>` : r.pay?.adjustment ? `<p>${L('Already received', 'पहले मिला')} ${rupee(r.pay.received)}</p><button class="pri big" data-act="oact" data-arg="adjust">${delta > 0 ? L('Confirm additional payment received', 'अतिरिक्त भुगतान की पुष्टि करें') : L('Confirm refund issued', 'वापसी की पुष्टि करें')} ${rupee(Math.abs(delta))}</button>` : r.pay && !ok ? `<button class="pri big" data-act="oact" data-arg="confirmPay">${ic('check')}${L('Payment received', 'भुगतान मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button>` : ''}${!r.pay ? `<button data-act="oact" data-arg="cash">${L('Paid in cash', 'नकद मिला')}</button>` : ''}${ok ? `<span class="ok">✓ ${L('Payment confirmed', 'भुगतान की पुष्टि')}</span>` : ''}</div>
     ${r.pay && !ok && !r.pay.adjustment && !(r.pay.unknown && r.pay.utr === 'CASH') ? `<div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="payBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>` : ''}${r.payBad && !r.pay ? `<p class="small muted">${L('Last UTR was rejected', 'पिछला UTR अस्वीकार किया')}: ${esc(r.payBad.utr)}</p>` : ''}
     <hr><h3>${L('Submit on portal', 'पोर्टल पर जमा करें')}</h3><label for="appno">${L('Application number from portal', 'पोर्टल से मिला आवेदन क्रमांक')}</label><input id="appno" value="${esc(r.appNo)}"><p></p><button class="pri" data-act="oact" data-arg="submitted" ${ok ? '' : 'disabled'} style="width:100%">${L('Mark as submitted', 'जमा हुआ मार्क करें')}</button>${ok ? '' : `<p class="muted small" style="margin-top:8px">${L('Confirm payment first.', 'पहले भुगतान की पुष्टि करें।')}</p>`}</div>`;
@@ -948,7 +971,7 @@ function vOReq() {
   const waBtn = `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">${ic('wa')}WhatsApp ${L('customer', 'ग्राहक')}</a>`;
   return `<section class="band"><div class="wrap"><button class="sm" data-act="ov" data-arg="reqs">← ${L('All requests', 'सभी आवेदन')}</button>
   <div class="card" style="margin-top:14px"><div class="row sp" style="align-items:flex-start"><div class="row" style="flex-wrap:nowrap"><span class="sico lg">${ic(icOf({ id: r.svc }))}</span><div><div class="big" style="font-size:30px">${esc(r.id)}</div><b>${esc(nm(r.svcName))}</b></div></div>${chip(r)}</div>
-  <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee })))}</div></div>
+  <div class="nextbox ${grp(r) === 'work' || grp(r) === 'pay' ? 'gold' : ''}" style="margin:14px 0 0;font-size:16px">${esc(L('Next', 'अगला काम'))}: ${esc(L(...NEXT_O({ status: r.status, paid: r.pay && r.pay.ok, fee: r.fee, adv: r.adv, due: r.due })))}</div></div>
   <div class="odet"><div class="omainc">
   <div class="card"><h3>${L('Customer', 'ग्राहक')}</h3><table class="kv"><tbody><tr><td>${L('Name', 'नाम')}</td><td><b>${esc(r.name)}</b></td></tr><tr><td>${L('Mobile', 'मोबाइल')}</td><td>${esc(r.mobile)}</td></tr>${r.key ? `<tr><td>${L('Customer code', 'ग्राहक कोड')}</td><td>${esc(r.key)}</td></tr>` : ''}${r.note ? `<tr><td>${L('Customer note', 'ग्राहक का संदेश')}</td><td style="white-space:pre-line">${esc(r.note)}</td></tr>` : ''}${r.status === 'correction' ? `<tr><td>${L('Asked to fix', 'सुधार माँगा')}</td><td>${esc(r.msg)}</td></tr>` : ''}${r.consent ? `<tr><td>${L('Upload consent', 'अपलोड सहमति')}</td><td class="small">✓ ${esc(fmt(r.consent.at))}</td></tr>` : ''}</tbody></table><p></p>${waBtn}</div>
   <div class="card"><h3>${L('Documents', 'दस्तावेज़')} (${r.docs.length})</h3>${r.purged ? `<p class="muted">${L('Deleted automatically 30 days after completion.', 'काम पूरा होने के 30 दिन बाद अपने आप हटा दिए गए।')}</p>` : `${r.docs.length > 1 ? `<button class="sm pri odlall" data-act="odlAll">${ic('download')}${L('Download all', 'सभी डाउनलोड करें')} (.zip)</button>` : ''}<div class="odocs">${r.docs.map(d => `<div class="odoc"><button class="odocn" data-act="ofile" data-arg="${esc(d.id)}"><span class="odext">${esc((d.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4))}</span><span><b>${esc(trDoc(d.label) || d.name)}</b><small>${esc(d.name)}</small></span></button><div class="row"><button class="sm" data-act="ofile" data-arg="${esc(d.id)}">${ic('eye')}${L('View', 'देखें')}</button><button class="sm" data-act="odl" data-arg="${esc(d.id)}">${ic('download')}${L('Download', 'डाउनलोड')}</button></div></div>`).join('')}</div>`}</div>
@@ -961,7 +984,7 @@ function vOReq() {
     <p class="muted small">${L('Keeping or archiving removes this request from inactive review only. It stays in its normal work list. New activity resets this choice.', 'रखा या संग्रहित आवेदन केवल निष्क्रिय सूची से हटेगा। काम की सूची नहीं बदलेगी। नई गतिविधि पर यह विकल्प हट जाएगा।')}</p>
     <div class="row">${r.keep || r.archived ? `<button data-act="reviewChoice" data-arg="restore">${L('Restore to review', 'समीक्षा में लौटाएँ')}</button>` : `<button data-act="reviewChoice" data-arg="keep">${L('Keep', 'रखें')}</button><button data-act="reviewChoice" data-arg="archive">${L('Archive', 'संग्रहित करें')}</button>`}</div>
   </div>` : ''}
-  <div class="card"><h3>${L('History', 'इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log', 'पूरा लॉग')}</summary><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : l.receipt ? L('Documents received', 'दस्तावेज़ मिले') : l.s === 'review' ? L('Under review', 'जाँच जारी है') : l.s === 'paid' && l.by === 'owner' ? L('Payment verified', 'भुगतान की जाँच हुई') : esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
+  <div class="card"><h3>${L('History', 'इतिहास')}</h3>${timeline(r)}<details><summary class="small muted">${L('Full log', 'पूरा लॉग')}</summary><ul class="log">${(r.log || []).map(l => `<li>${esc(fmt(l.t))}: ${l.by === 'auto-delete' ? L('Documents auto-deleted', 'दस्तावेज़ अपने आप हटे') : l.receipt ? L('Documents received', 'दस्तावेज़ मिले') : l.s === 'advance' ? (l.by === 'customer' ? L('Advance sent by customer', 'ग्राहक ने अग्रिम भेजा') : l.ok ? L('Advance received', 'अग्रिम मिला') : l.bad ? L('Advance sent back', 'अग्रिम वापस भेजा') : l.asked ? L('Advance asked', 'अग्रिम माँगा') + ' ' + rupee(l.asked) : L('Advance removed', 'अग्रिम हटाया')) : l.s === 'review' ? L('Under review', 'जाँच जारी है') : l.s === 'paid' && l.by === 'owner' ? L('Payment verified', 'भुगतान की जाँच हुई') : esc(stl(l.s))}</li>`).join('')}</ul></details><p></p><button class="sm bad" data-act="delReq">${L('Delete request and documents', 'आवेदन और दस्तावेज़ हटाएँ')}</button></div>
   </div><div class="oaside">${act || `<div class="card actcard"><h3>${L('Waiting for customer', 'ग्राहक की प्रतीक्षा')}</h3><p class="muted">${L('Send them a WhatsApp reminder.', 'उन्हें WhatsApp पर याद दिलाएँ।')}</p>${waBtn}</div>`}</div></div>
   </div></section>`;
 }
@@ -1015,7 +1038,7 @@ document.addEventListener('input',updateAutoIcon);
 document.addEventListener('change',updateAutoIcon);
 function captureService() {
   if (!$('#serviceEditor') || !serviceDraft) return;
-  Object.assign(serviceDraft,{en:$('#sen').value,hi:$('#shi').value,cat:val('scat'),fee:$('#sfee').value,active:$('#sact').checked,
+  Object.assign(serviceDraft,{en:$('#sen').value,hi:$('#shi').value,cat:val('scat'),fee:$('#sfee').value,adv:$('#sadv').value,active:$('#sact').checked,
     fields:$('#sfields').value.split('\n'),docs:serviceDraft.docs.map((d,i)=>({
       en:$('#den'+i).value,hi:$('#dhi'+i).value,opt:!$('#dreq'+i).checked,kind:val('dtype'+i),icon:$('#dicon'+i).dataset.value
     }))});
@@ -1087,9 +1110,13 @@ function readService() {
     }
     names.add(d.en.toLowerCase());
   }
+  const fee=Number(val('sfee').replace(/,/g,'')), own=val('sadv');
+  if (own && !validFee(own)) { $('#sadv').focus(); toast(L(...ERR.FEE)); return; }
+  const adv=own ? Number(own.replace(/,/g,'')) : undefined;
+  if (adv>fee) { $('#sadv').focus(); toast(L('The advance cannot be more than the fee.','अग्रिम सेवा शुल्क से ज़्यादा नहीं हो सकता।')); return; }
   const fields=serviceDraft.fields.map(v=>v.trim()).filter(Boolean);
   if (fields.length>30 || fields.some(v=>v.length>80)) {toast(L('Use up to 30 fields of 80 characters each.','अधिकतम 30 फ़ील्ड लिखें, हर एक 80 अक्षर तक।'));return;}
-  return {...serviceDraft,en:val('sen'),hi:val('shi'),fee:Number(val('sfee').replace(/,/g,'')),docs,fields};
+  return {...serviceDraft,en:val('sen'),hi:val('shi'),fee,adv,docs,fields};
 }
 let categoryEdit, contentEdit, movingVisit, visitLimit=30;
 async function changeNotice(list,id,value,b) {
@@ -1269,6 +1296,7 @@ function vOSvc() {
   return `<section class="band"><div class="wrap">${onav()}<button class="sm" data-act="ov" data-arg="services">← ${L('All services', 'सभी सेवाएँ')}</button><div class="card" id="serviceEditor" ${savingServices.has(s)?'inert aria-busy="true"':''} data-id="${esc(s.id)}" style="margin-top:14px"><div class="row sp"><h3>${s.id ? L('Edit service', 'सेवा बदलें') : L('New service', 'नई सेवा')}</h3>${s.id ? `<button class="sm" data-act="duplicateSvc">${L('Duplicate service','सेवा की कॉपी बनाएँ')}</button>` : ''}</div>
   <div class="two"><div><label for="sen">${L('Name in English', 'अंग्रेज़ी में नाम')}</label><input id="sen" maxlength="120" value="${esc(s.en)}"></div><div><label for="shi">${L('Name in Hindi', 'हिंदी में नाम')}</label><input id="shi" maxlength="120" value="${esc(s.hi)}"></div></div>
   <div class="two"><div><label for="sfee">${L('Service fee (₹)', 'सेवा शुल्क (₹)')}</label><input id="sfee" inputmode="decimal" value="${esc(s.fee)}"></div><div><label class="chk" style="margin-top:44px"><input type="checkbox" id="sact" ${s.active ? 'checked' : ''}><span>${L('Show to customers', 'ग्राहकों को दिखाएँ')}</span></label></div></div>
+  <label for="sadv">${L('Advance before filling the form (₹)', 'फॉर्म भरने से पहले अग्रिम (₹)')}</label><input id="sadv" inputmode="decimal" value="${esc(s.adv ?? '')}" placeholder="${L('Empty = ', 'खाली = ')}${esc(O.cfg.shop.adv ?? 0)}% ${L('of the fee', 'सेवा शुल्क का')}"><p class="muted small">${L('Leave empty to use the percentage from Settings. Write 0 for no advance on this service.', 'खाली छोड़ें तो सेटिंग्स वाला प्रतिशत लगेगा। इस सेवा पर अग्रिम न लेना हो तो 0 लिखें।')}</p>
   <div class="row sp"><label for="scat">${L('Category', 'श्रेणी')}</label>${categoryButton()}</div>
   <select id="scat">${categoryOptions(s.cat)}</select>
   <h3 style="margin-top:24px">${L('Documents needed','ज़रूरी दस्तावेज़')}</h3>
@@ -1292,6 +1320,7 @@ function vSettings() {
   <div class="two">
   ${sec('home', L('Shop', 'दुकान'), '', f('gname', 'name', L('Shop name', 'दुकान का नाम')) + f('gsub', 'sub', L('Second line', 'दूसरी लाइन')) + f('gaddr', 'addr', L('Address', 'पता')) + f('gphone', 'phone', L('Phone / WhatsApp number', 'फ़ोन / WhatsApp नंबर'), 'inputmode="tel"'))}
   ${sec('lock', L('Payments and login', 'भुगतान और लॉगिन'), '', f('gupi', 'upi', L('Your UPI ID (for the QR code)', 'आपकी UPI ID (QR कोड के लिए)'), 'placeholder="name@bank" autocomplete="off"') + `<p class="muted small">${L('Customers see a QR for this UPI ID with the exact amount. Double-check it.', 'ग्राहकों को इसी UPI ID का QR सही राशि के साथ दिखेगा। ध्यान से जाँचें।')}</p>
+  <label for="gadv">${L('Advance before filling the form (% of the service fee)', 'फॉर्म भरने से पहले अग्रिम (सेवा शुल्क का %)')}</label><input id="gadv" inputmode="decimal" value="${esc(sh.adv ?? 0)}"><p class="muted small">${L('0 = no advance. You can set a different amount for each service in Services.', '0 = अग्रिम नहीं। हर सेवा के लिए अलग राशि सेवाएँ पेज पर रख सकते हैं।')}</p>
   <label for="gpin">${L('New owner PIN (leave empty to keep)', 'नया संचालक PIN (खाली छोड़ें तो वही रहेगा)')}</label><input id="gpin" type="password" autocomplete="new-password" placeholder="${L('8 to 32 characters', '8 से 32 अक्षर')}"><label for="gcur">${L('Current PIN (needed only to change the PIN)', 'मौजूदा PIN (केवल PIN बदलने के लिए)')}</label><input id="gcur" type="password" autocomplete="current-password"><p class="muted small">${L('Changing the PIN logs out every other device.', 'PIN बदलने पर बाकी सभी डिवाइस से लॉग आउट हो जाएगा।')}</p>`)}
   ${sec('track', L('Shop hours', 'दुकान का समय'), L('Indian time. Used for the "shop closed" message in chat and for visit times.', 'भारतीय समय। चैट में "दुकान बंद" संदेश और विज़िट के समय के लिए।'), `
   <div class="two tight"><div><label for="hopen">${L('Opens at', 'खुलने का समय')}</label><input id="hopen" type="time" value="${esc(hr.open)}"></div><div><label for="hclose">${L('Closes at', 'बंद होने का समय')}</label><input id="hclose" type="time" value="${esc(hr.close)}"></div></div>
@@ -1424,7 +1453,7 @@ const fromHash = async () => {
   if (h.startsWith('#svc=') && P && P.services.some(s => s.id === h.slice(5))) { v = 'service'; pinService(h.slice(5)); extra.svc = h.slice(5); }
   else if (h.startsWith('#req=')) {
     const id = h.slice(5);
-    if (!R || R.id !== id || R.status === 'signed') {
+    if (!R || R.id !== id || R.status === 'signed' || R.adv?.state === 'due') {
       let c = R?.id === id ? { id, m: RM, k: RK } : null;
       if (!c) try { c = JSON.parse(sessionStorage.getItem('ss-cur') || 'null'); } catch (e) {}
       if (c?.id !== id) {
@@ -1674,12 +1703,12 @@ const sendApplication = (payload, prepared, progress) => featureTask('files', { 
 let writingRequest = null;
 const reviewSnapshot = r => ({ activity: r.activity, keep: !!r.keep, archived: !!r.archived });
 function requestSummary(r) {
-  return { rev: r.rev, cleanup: r.cleanup, received: r.pay?.received || 0, status: r.status, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : 0,
+  return { rev: r.rev, cleanup: r.cleanup, received: r.received ?? (r.pay?.received || 0), adv: r.adv?.state || '', due: r.due ?? r.fee, status: r.status, paid: !!(r.pay && r.pay.ok), payAt: r.pay ? r.pay.at : r.adv?.at || 0,
     fee: r.fee, activity: r.activity, keep: !!r.keep, archived: !!r.archived };
 }
 function acceptOwnerRequest(updated) {
   OR = updated;
-  const summary = { ...requestSummary(updated), payments: updated.pay?.entries || [] };
+  const summary = { ...requestSummary(updated), payments: updated.payments || updated.pay?.entries || [] };
   O.list = O.list.map(row => row.id === updated.id ? { ...row, ...summary } : row);
 }
 function requestChanged(open, summary) {
@@ -1700,10 +1729,10 @@ function renderRequestUpdate() {
   const key = i => i.dataset.field ? 'field:' + i.dataset.field : i.id;
   const inputs = () => Array.from(document.querySelectorAll('#app .actcard input[id], #app .actcard textarea[id]')).filter(i => i.type !== 'file');
   const edits = new Map(), y = window.scrollY;
-  const focus = document.activeElement, expanded = $('#app .ofields')?.open;
+  const focus = document.activeElement, expanded = $('#app .ofields:not(#advAsk)')?.open;
   for (const i of inputs()) if (i.value !== i.defaultValue) edits.set(key(i), i.value);
   render(false);
-  if (expanded && $('#app .ofields')) $('#app .ofields').open = true;
+  if (expanded && $('#app .ofields:not(#advAsk)')) $('#app .ofields:not(#advAsk)').open = true;
   for (const i of inputs()) {
     if (edits.has(key(i))) i.value = edits.get(key(i));
     if (focus && focus.id && key(i) === key(focus)) {
@@ -1811,7 +1840,7 @@ async function checkChange(scope) {
     toast(L('Request updated. Check the latest status.', 'आवेदन अपडेट हुआ। नई स्थिति देखें।'));
     return;
   }
-  toast(open.status === 'signed'
+  toast(open.status === 'signed' || open.adv?.state === 'due'
     ? L('Payment details unconfirmed. Refresh the status. Do not pay twice.', 'भुगतान की जानकारी की पुष्टि नहीं मिली। स्थिति जाँचें। दोबारा भुगतान न करें।')
     : L('Save unconfirmed. Refresh the status before sending again.', 'पुष्टि नहीं मिली। दोबारा भेजने से पहले स्थिति जाँचें।'));
 }
@@ -1980,7 +2009,7 @@ const A = {
       pending = {}; pendFor = '';
       if (request) { R = request; keepCur(); go('track', {}, true); }
       else go('home', {}, true);
-      views.form({receipt:{id,key,openModal},L,esc});
+      views.form({receipt:{id,key,openModal,advance:request?.adv},L,esc});
     } catch (e) {
       if (current !== draftId) return toast(L('Earlier submission unconfirmed. Check before resending.', 'पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
       if (fail(e) === 'SCHEMA') {
@@ -2203,8 +2232,8 @@ const A = {
       toast(bad ? L(bad + ' file(s) could not be downloaded.', bad + ' फ़ाइल डाउनलोड नहीं हो सकीं।') : L('All documents downloaded', 'सभी दस्तावेज़ डाउनलोड हो गए'));
     } catch (e) { ownerErr(e); } finally { if (b) b.disabled = false; }
   },
-  odlProof: async () => { const p = OR && OR.pay && OR.pay.proof; if (!p || !p.id) return; try { const f = await getDoc(OR, p.id); saveBlob(dataBlob(f.data), dlName(OR, { label: L('Payment screenshot', 'भुगतान स्क्रीनशॉट'), name: p.name, type: p.type })); } catch (e) { ownerErr(e); } },
-  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt, OR.pay && OR.pay.proof && Object.assign({ label: L('Payment screenshot', 'भुगतान का स्क्रीनशॉट') }, OR.pay.proof)].filter(Boolean).find(x => x.id === fid); try { const f = await getDoc(OR, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
+  odlProof: async fid => { const p = [OR?.pay?.proof, OR?.adv?.proof].find(x => x && x.id === fid); if (!p || !p.id) return; try { const f = await getDoc(OR, p.id); saveBlob(dataBlob(f.data), dlName(OR, { label: L('Payment screenshot', 'भुगतान स्क्रीनशॉट'), name: p.name, type: p.type })); } catch (e) { ownerErr(e); } },
+  ofile: async fid => { const d = [...OR.docs, OR.preview, OR.receipt, OR.pay && OR.pay.proof && Object.assign({ label: L('Payment screenshot', 'भुगतान का स्क्रीनशॉट') }, OR.pay.proof), OR.adv && OR.adv.proof && { label: L('Advance payment screenshot', 'अग्रिम का स्क्रीनशॉट'), ...OR.adv.proof }].filter(Boolean).find(x => x.id === fid); try { const f = await getDoc(OR, fid); showFile(f, d && d.label, d && d.url); } catch (e) { ownerErr(e); } },
   oact: async (a, b) => {
     const p = {};
     if (['draft', 'preview', 'fix'].includes(a)) { p.form = {}; document.querySelectorAll('[data-field]').forEach(i => { p.form[i.dataset.field] = i.value.trim(); }); p.fee = val('ffee'); p.msg = val('fmsg'); }
@@ -2224,7 +2253,8 @@ const A = {
     }
     if (a === 'submitted') p.appNo = val('appno');
     if (a === 'done') p.msg = val('dmsg');
-    if (a === 'payBad') p.msg = val('pbmsg');
+    if (a === 'payBad' || a === 'advBad') p.msg = val('pbmsg');
+    if (a === 'advSet') { p.amount = val('advamt'); if (!validFee(p.amount)) return toast(L(...ERR.FEE)); }
     if (a === 'reopen') { p.why = val('rreason'); if (!p.why) return toast(L('Write a reason', 'कारण लिखें')); }
     const before = draftInputs();
     const updated = await writeRequest(a, p, b);
@@ -2232,6 +2262,10 @@ const A = {
     if (a === 'receive') {
       renderRequestUpdate();
       return toast(L('Receipt confirmed.', 'प्राप्ति की पुष्टि हो गई।'));
+    }
+    if (a.startsWith('adv')) {
+      renderRequestUpdate();   // keeps a form that is being typed
+      return toast(a === 'advSet' ? L('Saved', 'सेव हो गया') : a === 'advBad' ? L('Sent back to the customer.', 'ग्राहक को वापस भेज दिया।') : L('Advance received. You can fill the form now.', 'अग्रिम मिल गया। अब फॉर्म भर सकते हैं।'));
     }
     if (['draft', 'preview', 'fix'].includes(a)) {
       // Retain exactly what changed in flight, including edits back to the old default.
@@ -2382,7 +2416,7 @@ const A = {
     b.disabled=true;
     try {
       const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
-        isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s]},ui,toast,vHome,saveChoice, CONSENT_UP:ERR.CONSENT_UP});
+        isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s],shop:O.cfg.shop},ui,toast,vHome,saveChoice, CONSENT_UP:ERR.CONSENT_UP});
       if (!b.isConnected || serviceDraft!==draft) return;
       openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
       for (const node of document.querySelectorAll('#servicePreview [data-act],#servicePreview input,#servicePreview textarea')) {
@@ -2443,9 +2477,10 @@ const A = {
     const visits = { on: !!($('#von') && $('#von').checked), slot: val('vslot'), per: val('vper'), ahead: val('vahead') };
     if ((hours.on || visits.on) && (!hours.days.length || !hours.open || !hours.close || hours.close <= hours.open)) return toast(L(...ERR.HOURS));
     if (val('grev') && !/^https:\/\/\S+$/.test(val('grev'))) return toast(L(...ERR.LINK));
+    if (!validFee(val('gadv')) || Number(val('gadv').replace(/,/g, '')) > 100) { $('#gadv').focus(); return toast(L(...ERR.ADVPCT)); }
     const token = ui.pin, dashboard = O;
     try {
-      const res = await call('ownerSaveShop', token, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') });
+      const res = await call('ownerSaveShop', token, { name: val('gname'), sub: val('gsub'), addr: val('gaddr'), phone: val('gphone'), upi: val('gupi'), adv: val('gadv'), newPin: np, curPin: cp, chatEmail: !!($('#gmail') && $('#gmail').checked), hours, visits, review: val('grev') });
       if (token !== ui.pin || dashboard !== O) return;
       O.cfg.shop = res.shop;
       if (res.tok) { ui.pin = res.tok; saveOwn(); }
@@ -2731,7 +2766,7 @@ async function pollOwner() {
         if (stale() || ui.view !== 'oreq') return;
         if (requestChanged(open, requestSummary(updated))) {
           OR = updated;
-          Object.assign(row, requestSummary(updated), { payments: updated.pay?.entries || [] });
+          Object.assign(row, requestSummary(updated), { payments: updated.payments || updated.pay?.entries || [] });
           renderRequestUpdate();
           toast(updateMessage(open, updated));
         }
@@ -2741,7 +2776,8 @@ async function pollOwner() {
     O.versions = got.versions;
     if (got && got.list) { const fresh = got.list.filter(r => knownIds && !knownIds.has(r.id));
       const previous = new Map(oldList.map(x => [x.id, x]));
-      got.list.forEach(r => { const o = previous.get(r.id); if (o && r.status === 'paid' && !r.paid && (o.status !== 'paid' || o.payAt !== r.payAt)) { notifyOwner(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id, r.name + ' · ' + rupee(r.fee), 'pay-' + r.id); toast(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id + ' · ' + r.name); } });
+      got.list.forEach(r => { const o = previous.get(r.id); if (o && r.status === 'paid' && !r.paid && (o.status !== 'paid' || o.payAt !== r.payAt)) { notifyOwner(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id, r.name + ' · ' + rupee(r.fee), 'pay-' + r.id); toast(L('Payment to check: ', 'भुगतान जाँचें: ') + r.id + ' · ' + r.name); }
+        if (o && advOf(r) === 'claimed' && (advOf(o) !== 'claimed' || o.payAt !== r.payAt)) { const text = L('Advance to check: ', 'अग्रिम जाँचें: ') + r.id; notifyOwner(text, r.name, 'pay-' + r.id); toast(text + ' · ' + r.name); } });
       fresh.forEach(r => notifyOwner(L('New request ', 'नया आवेदन ') + r.id, r.name + ' · ' + nm(r.svcName), 'req-' + r.id)); O.list = got.list; knownIds = new Set(got.list.map(r => r.id));
       if (fresh.length) toast(fresh.length === 1 ? L('New request: ', 'नया आवेदन: ') + fresh[0].id + ' · ' + fresh[0].name : L(fresh.length + ' new requests', fresh.length + ' नए आवेदन'));
     }
@@ -2824,7 +2860,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 // @owner-end
 });
 let trackAt = Date.now(), trackBusy = false;
-const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.docs, r.sign, r.voided] : null);
+const trackSig = r => JSON.stringify(r ? [r.rev, r.paymentUpi, r.status, r.msg, r.appNo, r.fee, r.form, r.preview, r.receipt, r.pay, r.payBad, r.adv, r.due, r.docs, r.sign, r.voided] : null);
 window.addEventListener('online', () => {
   if (uncertainChange && !savingChange) checkChange(uncertainChange);
 });
@@ -3147,7 +3183,7 @@ Object.assign(A, {
     const row = (k, a, b, c) => `<tr><td>${k}</td><td><b>${a}</b></td><td><b>${b}</b></td><td>${c}</td></tr>`;
     openModal(L('Summary', 'सारांश'), `<table class="kv sumt"><thead><tr><th></th><th>${L('Today', 'आज')}</th><th>${esc(mn(m0))}</th><th>${esc(mn(p0))}</th></tr></thead><tbody>
       ${row(L('New requests', 'नए आवेदन'), T.n, M.n, Pm.n)}${row(L('Completed (of these)', 'पूरे हुए (इनमें से)'), T.done, M.done, Pm.done)}${row(L('Payments received', 'भुगतान मिले'), T.paidN, M.paidN, Pm.paidN)}${row(L('Fees collected', 'फीस मिली'), rupee(T.money), rupee(M.money), rupee(Pm.money))}${row(L('Fees still to come', 'फीस बाकी'), rupee(T.due), rupee(M.due), rupee(Pm.due))}
-      </tbody></table><p class="muted small">${L('Fees count when you press "Payment received".', 'फीस तब गिनी जाती है जब आप "भुगतान मिला" दबाते हैं।')}</p>
+      </tbody></table><p class="muted small">${L('Fees count when you press "Payment received".', 'फीस तब गिनी जाती है जब आप "भुगतान मिला" दबाते हैं।')} ${L('Advances count when you confirm them.', 'अग्रिम पुष्टि करने पर गिना जाता है।')}</p>
       <div class="row"><button class="pri" data-act="sumXls" data-arg="${m0}|${m1}">${ic('download')}${L('Download this month (Excel)', 'इस महीने की सूची (Excel)')}</button><button data-act="sumXls" data-arg="${p0}|${m0}">${ic('download')}${L('Last month', 'पिछला महीना')}</button><button data-act="sumXls" data-arg="0|${m1}">${ic('download')}${L('All', 'सभी')}</button></div>`);
   },
   sumXls: a => {

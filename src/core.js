@@ -100,7 +100,7 @@ function makeCore(db) {
   const discardUncommitted = (id, files) => {
     try {
       const r = db.get(id);
-      const refs = r ? [...r.docs, ...(r.voided || []).map(v => ({ id: v.img })), r.preview, r.draft && r.draft.preview, r.receipt, r.pay && r.pay.proof, { id: r.sign && r.sign.img }] : [];
+      const refs = r ? [...r.docs, ...(r.voided || []).map(v => ({ id: v.img })), r.preview, r.draft && r.draft.preview, r.receipt, r.pay && r.pay.proof, advProof(r), { id: r.sign && r.sign.img }] : [];
       drop(files.filter(f => !refs.some(x => x && x.id === f.id)));
     } catch (e) { console.warn('Could not verify file references'); }
   };
@@ -144,12 +144,27 @@ function makeCore(db) {
   // A confirmed amount belongs to the payment, even when the quote changes later.
   // Older rows can lack the original amount. A reopen makes the current quote unreliable.
   const unknownAmount = r => !!(r.pay && r.pay.amount == null && (r.voided || []).length && !['submitted', 'done'].includes(r.status));
-  const amount = r => r.pay && r.pay.ok && !unknownAmount(r) ? (r.pay.amount == null ? r.fee : r.pay.amount) : 0;
-  const payments = r => r.pay && r.pay.ok && !unknownAmount(r) ? r.pay.entries || [{ at: r.pay.at, amount: amount(r) }] : [];
-  const settled = r => !!(r.pay && r.pay.ok && !unknownAmount(r) && amount(r) === r.fee);
+  // Advance: asked before the form is filled. r.adv = { need, pay, bad } is kept apart from r.pay (the balance),
+  // so requests made before advances existed simply have no r.adv and pay the full fee after signing.
+  const paise = v => Math.round(v * 100) / 100;
+  const ADV_AT = ['new', 'review', 'correction'];
+  const advPercent = shop => shop.adv == null ? 50 : shop.adv;
+  const advanceOf = (s, shop) => Math.min(s.fee, s.adv == null ? Math.ceil(paise(s.fee * advPercent(shop) / 100)) : s.adv);
+  const advState = r => !r.adv ? '' : !r.adv.pay ? 'due' : r.adv.pay.ok ? 'ok' : 'claimed';
+  const advProof = r => r.adv && r.adv.pay && r.adv.pay.proof;
+  const advGot = r => advState(r) === 'ok' ? r.adv.pay.amount : 0;
+  const due = r => paise(r.fee - advGot(r));   // what the customer pays after signing
+  const payOk = r => !!(r.pay && r.pay.ok && !unknownAmount(r));
+  const amount = r => paise(advGot(r) + (payOk(r) ? (r.pay.amount == null ? due(r) : r.pay.amount) : 0));
+  const balanceEntries = r => payOk(r) ? r.pay.entries || [{ at: r.pay.at, amount: r.pay.amount == null ? due(r) : r.pay.amount }] : [];
+  const payments = r => [...(advGot(r) ? [{ at: r.adv.pay.at, amount: advGot(r) }] : []), ...balanceEntries(r).filter(e => e.amount || !advGot(r))];
+  const advView = (r, owner) => r.adv ? { state: advState(r), need: r.adv.need, bad: r.adv.bad || null,
+    ...(r.adv.pay ? { utr: r.adv.pay.utr, at: r.adv.pay.at, mode: r.adv.pay.mode, amount: r.adv.pay.amount,
+      proof: r.adv.pay.proof ? (owner ? Object.assign({ url: db.fileUrl(r.adv.pay.proof.id) }, r.adv.pay.proof) : { name: r.adv.pay.proof.name }) : null } : {}) } : null;
+  const settled = r => payOk(r) && amount(r) === paise(r.fee);
   const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
   // Compare known fields in stable order even if an Apps Script bridge reorders object keys.
-  const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,!!s.active,s.cat||'',
+  const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,s.adv == null ? '' : s.adv,!!s.active,s.cat||'',
     s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'',d.icon||'']),s.fields]) : '';
   const defaults = {all:['All','सभी'],id:['ID & Aadhaar','पहचान व आधार'],cert:['Certificates','प्रमाण पत्र'],edu:['Education & jobs','पढ़ाई व नौकरी'],bill:['Bills','बिल'],other:['Other','अन्य']};
   const serviceCategory = s => s.cat || ({aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'})[s.id] || 'other';
@@ -172,7 +187,7 @@ function makeCore(db) {
   const visitsOf = v => { v = v || {}; const n = (x, ok, d) => ok.includes(Number(x)) ? Number(x) : d;
     return { on: !!v.on, slot: n(v.slot, [15, 20, 30, 60], 30), per: Math.min(10, Math.max(1, Math.round(Number(v.per)) || 2)), ahead: n(v.ahead, [3, 7, 14, 30], 7) }; };
   const okLink = u => /^https:\/\/[^\s<>"'`]{4,300}$/.test(u || '');
-  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, hours: hoursOf(s.hours), review: okLink(s.review) ? s.review : '', visits: visitsOf(s.visits) }; };
+  const pubShop = () => { const s = cfg().shop; return { name: s.name, sub: s.sub, addr: s.addr, phone: s.phone, upi: s.upi, adv: advPercent(s), hours: hoursOf(s.hours), review: okLink(s.review) ? s.review : '', visits: visitsOf(s.visits) }; };
   const ownShop = () => Object.assign(pubShop(), { chatEmail: cfg().shop.chatEmail !== false });
   // Ready-made chat replies for the owner (editable in Chats > Edit quick replies)
   const QUICK0 = ['Namaste! Thank you for your message. I will reply shortly.',
@@ -206,10 +221,12 @@ function makeCore(db) {
       if (event.s === 'paid' && event.by === 'owner') dates.paid = event.t;
     }
     if (r.receivedAt) dates.received = r.receivedAt;
+    if (advState(r) === 'ok') dates.advance = r.adv.pay.at;
+    if (r.pay && r.pay.mode === 'advance') dates.paid = r.pay.at;
     return dates;
   };
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), contentRev: r.contentRev == null ? revision(r) : r.contentRev, id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee,
+    paymentUpi: r.status === 'signed' || (ADV_AT.includes(r.status) && advState(r) === 'due') ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), contentRev: r.contentRev == null ? revision(r) : r.contentRev, id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee, ...(r.adv ? { adv: advView(r), due: due(r) } : {}),
     progress: progressTimes(r), form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
@@ -226,11 +243,11 @@ function makeCore(db) {
   const forOwner = r => Object.assign(forCustomer(r), reviewInfo(r), {
     cleanupFile: r.cleanup ? r.cleanupFile || '' : '',
     ...(r.draft || {}), draftSaved: !!r.draft,
-    note: r.note, log: r.log, consent: r.consent,
+    note: r.note, log: r.log, consent: r.consent, ...(r.adv ? { adv: advView(r, true) } : {}), received: amount(r), payments: payments(r),
     docs: r.docs.map(d => ({ label: d.label, name: d.name, type: d.type, bytes: d.bytes || 0, id: d.id, url: db.fileUrl(d.id) })),
     preview: ownerPreview(r.draft && r.draft.preview || r.preview),
     receipt: r.receipt ? Object.assign({ url: db.fileUrl(r.receipt.id) }, r.receipt) : null,
-    pay: r.pay ? Object.assign({}, r.pay, { ok: settled(r), received: amount(r), entries: payments(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof && r.pay.proof.id ? Object.assign({ url: db.fileUrl(r.pay.proof.id) }, r.pay.proof) : null }) : null
+    pay: r.pay ? Object.assign({}, r.pay, { ok: settled(r), received: amount(r), entries: balanceEntries(r), unknown: unknownAmount(r), adjustment: !!r.pay.ok && !unknownAmount(r) && !settled(r), proof: r.pay.proof && r.pay.proof.id ? Object.assign({ url: db.fileUrl(r.pay.proof.id) }, r.pay.proof) : null }) : null
   });
   /* Chat: any visitor can start a private chat with the owner. The visitor's browser keeps the chat ID and a long secret key;
      only that browser and the owner can read the chat. Chats are deleted 30 days after the last message. */
@@ -334,7 +351,7 @@ function makeCore(db) {
     if (db.sumPut) db.sumPut(v, out);
     return out;
   };
-  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: visibleStatus(r), created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), paid: settled(r), payAt: r.pay ? r.pay.at : 0 })).sort((a, b) => b.created - a.created);
+  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: visibleStatus(r), created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), adv: advState(r), due: due(r), paid: settled(r), payAt: r.pay ? r.pay.at : r.adv && r.adv.pay ? r.adv.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   // A row marked for cleanup is the durable retry record. Never remove it first.
@@ -347,6 +364,7 @@ function makeCore(db) {
     if (r.sign) r.sign.img = '';
     for (const v of r.voided || []) delete v.img;
     if (r.pay && r.pay.proof) r.pay.proof = { name: r.pay.proof.name, id: '' };
+    if (advProof(r)) r.adv.pay.proof = { name: r.adv.pay.proof.name, id: '' };
     r.docs = r.docs.map(d => ({ label: d.label, name: d.name, id: '' }));
     for (const k of ['preview', 'receipt']) if (r[k]) r[k] = { name: r[k].name, id: '' };
     r.form = {}; if (r.ack) r.ack.form = {}; r.note = ''; r.purged = true;
@@ -584,6 +602,8 @@ function makeCore(db) {
       const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
         docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
+      const advance = advanceOf(s, cfg().shop);
+      if (advance > 0) r.adv = { need: advance, pay: null };
       if (!staged) r.docs = saveFiles(r.id, list, true);
       mark(r, 'new', 'customer');
       if (submission) r.submission = submission;
@@ -675,10 +695,12 @@ function makeCore(db) {
             preview: r.preview ? r.preview.name : '', consent: T(p.consentText, 400), signName: n, at, shop: cfg().shop.name };
           r.ack.code = code(r);
           mark(r, 'signed', 'customer');
+          // The advance already covers the whole fee: nothing more to pay.
+          if (!r.pay && advGot(r) && due(r) <= 0) r.pay = { amount: 0, utr: '', at: db.now(), mode: 'advance', ok: true };
           if (r.pay) mark(r, 'paid', 'customer');   // retain the claim for reconciliation
           return r;
         }));
-        pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: payment', 'req-' + r0.id);
+        pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: ' + (out.status === 'paid' ? 'submit on the portal' : 'payment'), 'req-' + r0.id);
         return out;
       } catch (e) {
         try { tx(() => checkApproval(r0.id, img)); }
@@ -688,28 +710,40 @@ function makeCore(db) {
     },
     // Customer says they paid: UTR number and/or a payment screenshot (at least one). The owner gets an email
     // naming the customer, with the screenshot attached, and a notification in the owner app.
+    // Before the form is filled this is the advance, after signing it is the balance.
     custPaid(id, m, k, utr, proof, rev) {
       const r0 = cust(id, m, k);
       utr = T(utr, 12);
       if (utr && !/^\d{12}$/.test(utr)) E('UTR');
       if (!utr && !(proof && proof.data)) E('UTR');
-      if (r0.status !== 'signed') E('STATE');
+      const forAdvance = r => ADV_AT.includes(r.status) && advState(r) === 'due';
+      const adv = forAdvance(r0);
+      if (!adv && r0.status !== 'signed') E('STATE');
       check(r0, rev);
+      if (!adv && utr && r0.adv && r0.adv.pay && r0.adv.pay.utr === utr) E('UTRUSED');
       // the screenshot is saved before taking the lock
       const pf = proof && proof.data ? saveFiles(r0.id, [{ label: 'Payment proof', name: T(proof.name, 120) || 'payment.jpg', data: proof.data }])[0] : null;
-      let old = null, out;
+      let old = null, out, sum;
       try {
         out = mut(r0.id, rev, r => {
+          sum = adv ? r.adv && r.adv.need : due(r);
+          const pay = { amount: sum, utr, at: db.now(), mode: 'upi', ok: false, proof: pf };
+          if (adv) {
+            if (!forAdvance(r)) E('STATE');
+            r.adv.pay = pay; delete r.adv.bad;
+            r.log.push({ t: db.now(), s: 'advance', by: 'customer' }); return r;
+          }
           if (r.status !== 'signed') E('STATE');
           old = r.pay && r.pay.proof;
-          r.pay = { amount: r.fee, utr, at: db.now(), mode: 'upi', ok: false, proof: pf }; r.payBad = null;
+          r.pay = pay; r.payBad = null;
           mark(r, 'paid', 'customer'); return r;
-        });
+        }, adv);
       } catch (e) { if (pf) discardUncommitted(r0.id, [pf]); throw e; }
       if (old) drop([old]);
-      pushOwner('💰 Payment to check from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · Rs ' + (Number(out.fee) || 0) + (utr ? ' · UTR ' + utr : '') + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
-      mailOwner('Payment to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + (Number(out.fee) || 0) + (pf ? ' (screenshot attached)' : ''),
-        one(r0.name) + ' (' + r0.mobile + ') says they paid for ' + r0.id + '.\nAmount: Rs ' + (Number(out.fee) || 0) + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "Payment received" on your owner page.\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
+      const what = adv ? 'Advance' : r0.adv ? 'Balance' : 'Payment';
+      pushOwner('💰 ' + what + ' to check from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · Rs ' + sum + (utr ? ' · UTR ' + utr : '') + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
+      mailOwner(what + ' to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + sum + (pf ? ' (screenshot attached)' : ''),
+        one(r0.name) + ' (' + r0.mobile + ') says they paid ' + (adv ? 'the advance ' : r0.adv ? 'the balance ' : '') + 'for ' + r0.id + '.\nAmount: Rs ' + sum + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "' + what + ' received" on your owner page.' + (adv ? ' Fill the form after that.' : '') + '\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
       return forCustomer(out);
     },
 
@@ -828,7 +862,7 @@ function makeCore(db) {
     ownerFile(pin, id, fid) {
       owner(pin);
       const r = db.get(id) || E('NOTFOUND');
-      const f = [...r.docs, r.preview, r.draft && r.draft.preview, r.receipt, r.pay && r.pay.proof].filter(Boolean).find(x => x.id && x.id === fid) || E('NOTFOUND');
+      const f = [...r.docs, r.preview, r.draft && r.draft.preview, r.receipt, r.pay && r.pay.proof, advProof(r)].filter(Boolean).find(x => x.id && x.id === fid) || E('NOTFOUND');
       return Object.assign({ name: f.name }, db.readFile(f.id));
     },
     ownerAct(pin, id, a, p) {
@@ -916,7 +950,9 @@ function makeCore(db) {
               if (st === 'preview') mark(r, 'review', 'owner');
               break;
             case 'preview':
-              can(...editing); grab();
+              can(...editing);
+              if (['due', 'claimed'].includes(advState(r))) E('ADVANCE');
+              grab();
               // Validate the merged draft, including a previously uploaded attachment.
               if (!draft.preview?.id && !Object.entries(draft.form || {}).some(([label,value]) =>
                 label.trim() && /[\p{L}\p{N}]/u.test(value))) E('PREVIEW');
@@ -924,6 +960,24 @@ function makeCore(db) {
               Object.assign(r, draft); delete r.draft; mark(r, 'preview', 'owner'); break;
             case 'fix':
               can(...editing); grab(); r.msg = T(p.msg, 500) || E('MSG'); draft.msg = ''; mark(r, 'correction', 'owner'); break;
+            // Advance before the form: ask for another amount (0 = no advance), then confirm, reject or take it in cash.
+            case 'advSet': {
+              can(...ADV_AT); if (r.pay || (r.adv && r.adv.pay)) E('STATE');
+              const need = feeValue(p.amount);
+              if (need > Math.max(r.fee, draft.fee)) E('ADVFEE');
+              if (need) r.adv = { ...r.adv, need, pay: null }; else delete r.adv;
+              r.log.push({ t: db.now(), s: 'advance', by: 'owner', asked: need }); break;
+            }
+            case 'advOk': case 'advCash':
+              can(...ADV_AT); if (advState(r) !== (a === 'advOk' ? 'claimed' : 'due')) E('STATE');
+              if (a === 'advCash') r.adv.pay = { amount: r.adv.need, utr: 'CASH', at: db.now(), mode: 'cash', ok: true };
+              r.adv.pay.ok = true; delete r.adv.bad;
+              r.log.push({ t: db.now(), s: 'advance', by: 'owner', ok: true }); break;
+            case 'advBad':
+              can(...ADV_AT); if (advState(r) !== 'claimed') E('STATE');
+              r.adv.bad = { utr: r.adv.pay.utr, at: db.now(), why: T(p.msg, 300) };
+              if (r.adv.pay.proof) replaced.push(r.adv.pay.proof);
+              r.adv.pay = null; r.log.push({ t: db.now(), s: 'advance', by: 'owner', bad: true }); break;
             case 'verifyAmount':
               can('paid');
               if (!unknownAmount(r) || !Number.isFinite(p.amount) || p.amount < 0) E('PAY');
@@ -931,14 +985,14 @@ function makeCore(db) {
               r.log.push({ t: db.now(), s: 'paid', by: 'owner', verifiedAmount: p.amount }); break;
             case 'confirmPay':
               can('paid'); if (!r.pay || r.pay.ok || unknownAmount(r)) E('PAY');
-              if (r.pay.amount == null) r.pay.amount = r.fee;
+              if (r.pay.amount == null) r.pay.amount = due(r);
               r.pay.ok = true; r.log.push({ t: db.now(), s: 'paid', by: 'owner' }); break;
             case 'adjust': {
               can('paid');
-              const delta = r.fee - amount(r);
-              if (!r.pay || !r.pay.ok || !delta || p.delta !== delta) E('PAY');
-              r.pay.entries = payments(r).concat({ at: db.now(), amount: delta });
-              r.pay.amount = r.fee;
+              const delta = paise(r.fee - amount(r));
+              if (!r.pay || !r.pay.ok || !delta || !(Math.abs(p.delta - delta) < .005)) E('PAY');
+              r.pay.entries = balanceEntries(r).concat({ at: db.now(), amount: delta });
+              r.pay.amount = due(r);
               r.log.push({ t: db.now(), s: 'paid', by: 'owner', delta }); break;
             }
             case 'payBad': {   // UTR not found in the bank: back to "signed" so the customer can pay again
@@ -946,21 +1000,22 @@ function makeCore(db) {
               r.payBad = { utr: r.pay.utr, at: db.now(), why: T(p.msg, 300) };
               if (r.pay.proof) replaced.push(r.pay.proof); r.pay = null; mark(r, 'signed', 'owner'); break;
             }
-            case 'cash': can('signed'); r.pay = { amount: r.fee, utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
+            case 'cash': can('signed'); r.pay = { amount: due(r), utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
             case 'submitted': can('paid'); if (!settled(r)) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
             case 'receipt': can('submitted', 'done'); replaced.push(r.receipt); r.receipt = file; break;
             case 'done': can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
             case 'reopen': {
               can('signed', 'paid');
               const why = T(p.why, 300) || E('MSG');
-              if (r.pay && r.pay.amount == null && !unknownAmount(r)) r.pay.amount = r.fee;
+              if (r.pay && r.pay.amount == null && !unknownAmount(r)) r.pay.amount = due(r);
+              if (r.pay && r.pay.mode === 'advance' && !r.pay.entries) r.pay = null;   // worked out again at the next signature
               (r.voided = r.voided || []).push({ img: r.sign && r.sign.img, code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
               r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
             }
             default: E('ACTION');
           }
           return r;
-        }, a === 'draft' || a === 'previewFile');
+        }, ['draft', 'previewFile', 'advSet', 'advOk', 'advCash', 'advBad'].includes(a));
         drop(replaced);
         au(a + ' ' + r.id); return forOwner(r);
       } catch (e) { if (file) discardUncommitted(id, [file]); throw e; }
@@ -1045,6 +1100,8 @@ function makeCore(db) {
           ...(d.icon ? {icon: ['family','aadhaar','pan','home','bank','photo','sign','school','certificate','bill','ration','id','file'].includes(d.icon) ? d.icon : E('DOCS')} : {}),
           ...(d.kind ? {kind: ['any','image','pdf','signature'].includes(d.kind) ? d.kind : E('FORMAT')} : {}) })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
+      // Own advance for this service in rupees. Left out = the shop's usual percentage.
+      if (s.adv != null && s.adv !== '') { o.adv = feeValue(s.adv); if (o.adv > o.fee) E('ADVFEE'); }
       if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
       const out = tx(() => {
         const c = db.cfg();
@@ -1087,6 +1144,8 @@ function makeCore(db) {
       if (hrs && (hrs.on || (vis && vis.on)) && (!hrs.days.length || hrs.close <= hrs.open)) E('HOURS');
       const review = s.review === undefined ? undefined : T(s.review, 300);
       if (review && !okLink(review)) E('LINK');
+      const adv = s.adv === undefined ? undefined : feeValue(s.adv);
+      if (adv > 100) E('ADVPCT');
       let tok = '';
       if (s.newPin) {   // changing the PIN needs the current PIN, and logs out every other session
         if (!/^\S{8,32}$/.test(String(s.newPin))) E('PINFMT');
@@ -1097,6 +1156,7 @@ function makeCore(db) {
         const c = db.cfg();
         Object.assign(c.shop, { name: T(s.name, 80) || c.shop.name, sub: T(s.sub, 80), addr: T(s.addr, 200), phone: T(s.phone, 20), upi: T(s.upi, 80) });
         if (s.chatEmail !== undefined) c.shop.chatEmail = !!s.chatEmail;
+        if (adv !== undefined) c.shop.adv = adv;
         if (hrs) c.shop.hours = hrs;
         if (vis) c.shop.visits = vis;
         if (review !== undefined) c.shop.review = review;
