@@ -1,4 +1,4 @@
-export default function files({ file, payload, progress, L, API, call, isOld, stage, prepared, readError, fsz }) {
+export default function files({ file, fine, payload, progress, L, API, call, isOld, stage, prepared, readError, fsz }) {
   if (readError!==undefined) {
     if (readError==='EMPTY') return L('This file is empty. Please choose the file again.', 'यह फ़ाइल खाली है। कृपया फ़ाइल फिर से चुनें।');
     if (readError==='BIG') return L('This PDF is ' + (fsz / 1048576).toFixed(1) + ' MB. The limit is 5 MB per file. Please upload a photo of the page instead (photos are made smaller automatically), or a smaller PDF.', 'यह PDF ' + (fsz / 1048576).toFixed(1) + ' MB की है। हर फ़ाइल 5 MB तक हो सकती है। पेज की फोटो डालें (फोटो अपने आप छोटी हो जाती है), या छोटी PDF डालें।');
@@ -9,7 +9,7 @@ export default function files({ file, payload, progress, L, API, call, isOld, st
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return rawRead(f).then(d => /;base64,JVBER/.test(d.data) ? res({ ...d, type: 'application/pdf', data: d.data.replace(/^data:[^;]*;/, 'data:application/pdf;') }) : rej(new Error('FILE')), rej);
     if (!/^image\//.test(f.type)) return rej(new Error('FILE'));
     const u = URL.createObjectURL(f), img = new Image();
-    img.onload = () => { const m = 1400, s = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res({ name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: c.toDataURL('image/jpeg', .72) }); };
+    img.onload = () => { const m = fine ? 2400 : 1400, s = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res({ name: f.name.replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: c.toDataURL('image/jpeg', fine ? .85 : .72) }); };
     img.onerror = () => { URL.revokeObjectURL(u); rej(new Error('FILE')); }; img.src = u;
   });
   async function sendApplication(payload) {

@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const read = p => readFileSync(p, 'utf8'), shots = process.argv[2];
@@ -144,6 +145,71 @@ try {
   await n.waitForFunction(() => /₹40/.test(document.querySelector('#advanceInfo')?.textContent));
   await n.locator('header [data-act=lang]').first().evaluate(el => el.click());
   await n.waitForFunction(() => /अग्रिम/.test(document.querySelector('#advanceInfo')?.textContent));
+  // Print service: hidden until the owner writes prices
+  await o.locator('[data-act=ov][data-arg=services]:visible').first().click();
+  await o.click('[data-arg="+print"]');
+  await o.click('[data-act=saveSvc]');
+  await o.waitForFunction(() => /at least one print price/.test(document.querySelector('#toast').textContent));
+  await o.fill('#prbw', '5'); await o.fill('#prcolour', '10'); await o.fill('#prphoto', '20');
+  await o.click('[data-act=previewSvc]'); await o.waitForSelector('#servicePreview #printAdd');
+  await o.locator('#modal [data-act=closeModal]').first().click();
+  await shot(o, '#serviceEditor', '9-owner-print-prices');
+  await o.click('[data-act=saveSvc]');
+  await o.waitForFunction(() => /₹5.*₹10.*₹20/.test(document.querySelector('#printCard')?.textContent));
+  await shot(o, '#printCard', '10-owner-print-box');
+
+  const p = await open('/', { width: 390, height: 844 });
+  await p.locator('.svc').filter({ hasText: 'Print documents' }).click();
+  await p.waitForSelector('#printAdd');
+  await p.locator('[data-act=submitReq]:visible').first().click();
+  await p.fill('#cm', '9000000002'); await p.fill('#cn', 'Print Customer'); await p.check('#cok');
+  await p.locator('[data-act=submitReq]:visible').first().click();
+  await p.waitForFunction(() => /at least one file/.test(document.querySelector('#formError')?.textContent));
+  const pdf = (name, body) => ({ name, mimeType: 'application/pdf', buffer: Buffer.concat([Buffer.from('%PDF-1.5\n'), ...body.map(x => Buffer.from(x))]) });
+  const packed = deflateSync('<</Type/Pages/Count 4>> <</Type /Page>> <</Type/Page>> <</Type/Page>> <</Type/Page>>');
+  await p.setInputFiles('#printAdd input', [image,
+    pdf('notes.pdf', ['<</Type /Pages>> <</Type /Page>> <</Type /Page>>']),
+    pdf('packed.pdf', ['1 0 obj <</Type/ObjStm/N 5/Filter/FlateDecode>> stream\r\n', packed, '\r\nendstream']),
+    pdf('unknown.pdf', ['nothing readable']), { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await p.waitForSelector('[data-popt="3|pages"]');
+  assert.deepEqual([await p.inputValue('[data-popt="1|pages"]'), await p.inputValue('[data-popt="2|pages"]'), await p.inputValue('[data-popt="3|pages"]')], ['2', '4', '']);
+  assert.equal(await p.inputValue('#cn'), 'Print Customer');
+  await p.locator('[data-act=submitReq]:visible').first().click();
+  await p.waitForFunction(() => /number of pages/.test(document.querySelector('#formError')?.textContent));
+  await p.click('[data-act=discardFile][data-arg="1"]');
+  await p.fill('[data-popt="3|pages"]', '3'); await p.fill('[data-popt="2|copies"]', '2');
+  await p.selectOption('[data-popt="0|print"]', 'photo');
+  await p.setInputFiles('#printAdd input', [image]);           // more files later keep the choices made so far
+  await p.waitForSelector('[data-popt="4|copies"]');
+  assert.deepEqual([await p.inputValue('[data-popt="0|print"]'), await p.inputValue('[data-popt="2|copies"]')], ['photo', '2']);
+  // photo 20 + 4 pages x 2 x 5 + 3 pages x 5 + 5 = 80, advance 25% = 20
+  assert.match(await p.innerText('#printTotal'), /₹80[\s\S]*₹20[\s\S]*₹60/);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await shot(p, '#app', '11-customer-print-order');
+  await p.locator('[data-act=submitReq]:visible').first().click();
+  await p.waitForSelector('#modal.on'); await p.locator('#modal [data-act=closeModal]').first().click();
+  await p.waitForSelector('#paymentQR svg');
+  assert.match(await p.getAttribute('#paymentPanel a.btn', 'href'), /am=20&/);
+  assert.match(await p.innerText('#app'), /Pages 3 · Copies 1 · Black and white/);
+  await p.fill('#utr', '333333333333'); await p.click('[data-act=paid]'); await p.waitForSelector('#advanceSent');
+
+  const findPrint = async () => { await o.locator('[data-act=ov][data-arg=reqs]:visible').first().click(); await o.click('[data-act=reload]'); await o.click('[data-act=filter][data-arg=all]'); await o.locator('[data-act=oreq]').filter({ hasText: 'Print Customer' }).click(); };
+  await findPrint();
+  assert.ok(await o.isDisabled('[data-arg=ready]'));
+  assert.equal(await o.locator('[data-arg=preview]').count(), 0);
+  await o.click('[data-arg=advOk]'); await o.waitForSelector('[data-arg=ready]:enabled');
+  await shot(o, '#app', '12-owner-print-order');
+  await o.fill('#ffee', '85'); await o.click('[data-arg=ready]');
+  await o.waitForSelector('[data-arg=cash]');
+  await p.click('[data-act=refresh]'); await p.waitForFunction(() => /prints are ready/.test(document.querySelector('.nextbox').textContent));
+  assert.match(await p.getAttribute('#paymentPanel a.btn', 'href'), /am=65&/);
+  await shot(p, '#app', '13-customer-prints-ready');
+  await o.click('[data-arg=cash]'); await o.waitForSelector('[data-arg=done]:enabled');
+  await p.click('[data-act=refresh]'); await p.waitForFunction(() => /collect them/.test(document.querySelector('.nextbox').textContent));
+  await o.click('[data-arg=done]');
+  await o.waitForFunction(() => /Completed/.test(document.querySelector('.actcard')?.textContent));
+  await p.click('[data-act=refresh]'); await p.waitForFunction(() => document.querySelectorAll('.tl li.done').length === 6);
+  assert.equal(db.all().find(r => r.print).print.length, 4);
   assert.deepEqual(errors, []);
-  console.log('PASS advance, rejection, confirmation, balance, settings');
+  console.log('PASS advance, rejection, confirmation, balance, settings, print orders');
 } finally { await browser.close(); }

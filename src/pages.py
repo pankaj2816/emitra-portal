@@ -11,7 +11,7 @@ import subprocess
 FEATURE_ERRORS = {
     'booking': ('VISIT','NOVISIT','SLOTFULL','SLOT','VISITMAX'),
     'chat': ('CHATDETAILS','SLOW'),
-    'form': ('PRIVATE','SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT','CONSENT_UP'),
+    'form': ('PRINT','PRIVATE','SCHEMA','INTERRUPTED','UNCERTAIN','CONSENT','CONSENT_UP'),
     'tracking': ('CONSENT_SIGN','UTRUSED'),
 }
 
@@ -124,7 +124,7 @@ const heroText = {en:$('.hero .initial-en'), hi:$('.hero .initial-hi')};""",resu
     hero.insertAdjacentHTML('afterend',h);
   } else $('#app').innerHTML = h;""")
     # Keep customer errors, including FEE for old previews. Remove dashboard-only strings.
-    result = re.sub(r'^  (?:PIN|FULL|CLEANUP|GWRONG|CODE|PINFMT|ADVANCE|ADVFEE|ADVPCT|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
+    result = re.sub(r'^  (?:PIN|FULL|CLEANUP|GWRONG|CODE|PINFMT|ADVANCE|ADVFEE|ADVPCT|RATES|HOURS|MAIL|DATEMAX|DATE|LINK): \[.*$', '', result, flags=re.M)
     result = re.sub(r'^  (?:inbox|gear|out): \'.*$', '', result, flags=re.M)
     result = re.sub(r'const validFee = value => \{.*?\n\};', '', result, count=1, flags=re.S)
     assert '@owner-' not in result and 'function vLogin' not in result

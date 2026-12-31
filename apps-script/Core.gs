@@ -71,6 +71,19 @@ function makeCore(db) {
     if (!Array.isArray(list) || list.length > 20) E('DOCS');
     return list;
   };
+  // Print service: no form and no signature. s.print = rupees per page { bw, colour, photo }, 0 = not offered.
+  // Each file has pages, copies and a print type. The server works out the total.
+  const PRINTS = ['bw', 'colour', 'photo'], FILE_LABEL = /^File ([1-9]|1\d|20)$/;
+  const printItems = (list, rates) => {
+    if (!Array.isArray(list) || !list.length || list.length > 20) E('PRINT');
+    const whole = (v, max) => Number.isInteger(v) && v >= 1 && v <= max ? v : E('PRINT');
+    const items = list.map(x => x && FILE_LABEL.test(x.label) && PRINTS.includes(x.type) && rates[x.type] > 0 ?
+      { label: x.label, type: x.type, rate: rates[x.type], pages: whole(x.pages, 500), copies: whole(x.copies, 100) } : E('PRINT'));
+    if (new Set(items.map(x => x.label)).size !== items.length) E('PRINT');
+    return items;
+  };
+  const printTotal = items => paise(items.reduce((n, x) => n + x.rate * x.pages * x.copies, 0));
+  const printMatches = (items, docs) => items.length === docs.length && docs.every(d => items.some(x => x.label === d.label));
   const checkFiles = list => documentList(list).map(d => {
     if (!d || !OKTYPE.test(d.data || '')) E('FILE');
     if (d.data.length > 7e6) E('BIG');   // about 5 MB per file (photos are made smaller in the browser first)
@@ -158,14 +171,19 @@ function makeCore(db) {
   const amount = r => paise(advGot(r) + (payOk(r) ? (r.pay.amount == null ? due(r) : r.pay.amount) : 0));
   const balanceEntries = r => payOk(r) ? r.pay.entries || [{ at: r.pay.at, amount: r.pay.amount == null ? due(r) : r.pay.amount }] : [];
   const payments = r => [...(advGot(r) ? [{ at: r.adv.pay.at, amount: advGot(r) }] : []), ...balanceEntries(r).filter(e => e.amount || !advGot(r))];
+  // After signing (or when prints are ready): the advance may already cover the whole fee, or an earlier payment exists.
+  const carryPayment = (r, by) => {
+    if (!r.pay && advGot(r) && due(r) <= 0) r.pay = { amount: 0, utr: '', at: db.now(), mode: 'advance', ok: true };
+    if (r.pay) mark(r, 'paid', by);   // retain the claim for reconciliation
+  };
   const advView = (r, owner) => r.adv ? { state: advState(r), need: r.adv.need, bad: r.adv.bad || null,
     ...(r.adv.pay ? { utr: r.adv.pay.utr, at: r.adv.pay.at, mode: r.adv.pay.mode, amount: r.adv.pay.amount,
       proof: r.adv.pay.proof ? (owner ? Object.assign({ url: db.fileUrl(r.adv.pay.proof.id) }, r.adv.pay.proof) : { name: r.adv.pay.proof.name }) : null } : {}) } : null;
   const settled = r => payOk(r) && amount(r) === paise(r.fee);
-  const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])])]);
+  const schema = s => JSON.stringify([s.en, s.fee, s.docs.map(d => [d.en, d.hi || '', !!d.opt, ...(d.kind ? [d.kind] : [])]), ...(s.print ? [PRINTS.map(k => s.print[k])] : [])]);
   // Compare known fields in stable order even if an Apps Script bridge reorders object keys.
   const serviceVersion = s => s ? JSON.stringify([s.id,s.en,s.hi||'',s.fee,s.adv == null ? '' : s.adv,!!s.active,s.cat||'',
-    s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'',d.icon||'']),s.fields]) : '';
+    s.docs.map(d=>[d.en,d.hi||'',!!d.opt,d.kind||'',d.icon||'']),s.fields,s.print ? PRINTS.map(k=>s.print[k]) : '']) : '';
   const defaults = {all:['All','सभी'],id:['ID & Aadhaar','पहचान व आधार'],cert:['Certificates','प्रमाण पत्र'],edu:['Education & jobs','पढ़ाई व नौकरी'],bill:['Bills','बिल'],other:['Other','अन्य']};
   const serviceCategory = s => s.cat || ({aadhaar:'id',pan:'id',janaadhaar:'id',college:'edu',scholarship:'edu',exam:'edu',caste:'cert',income:'cert',domicile:'cert',bill:'bill'})[s.id] || 'other';
   function checkCategory(list,en,hi,id) {
@@ -216,6 +234,7 @@ function makeCore(db) {
       if (event.by === 'auto-delete') continue;
       if (event.s === 'new') dates.sent = event.t;
       // A payment rejection also moves back to signed, without a new signature.
+      if (event.ready) dates.ready = event.t;
       if (event.s === 'signed' && event.by !== 'customer') continue;
       if (['preview','signed','submitted','done'].includes(event.s)) dates[event.s] = event.t;
       if (event.s === 'paid' && event.by === 'owner') dates.paid = event.t;
@@ -226,7 +245,7 @@ function makeCore(db) {
     return dates;
   };
   const forCustomer = r => ({
-    paymentUpi: r.status === 'signed' || (ADV_AT.includes(r.status) && advState(r) === 'due') ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), contentRev: r.contentRev == null ? revision(r) : r.contentRev, id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee, ...(r.adv ? { adv: advView(r), due: due(r) } : {}),
+    paymentUpi: r.status === 'signed' || (ADV_AT.includes(r.status) && advState(r) === 'due') ? (db.paymentUpi ? db.paymentUpi() : pubShop().upi) : '', rev: revision(r), contentRev: r.contentRev == null ? revision(r) : r.contentRev, id: r.id, key: r.key || '', svc: r.svc, svcName: svcName(r), svcDocs: svcDocs(r), name: r.name, mobile: r.mobile, status: visibleStatus(r), created: r.created, fee: r.fee, ...(r.adv ? { adv: advView(r), due: due(r) } : {}), ...(r.print ? { print: r.print } : {}),
     progress: progressTimes(r), form: r.form, msg: r.msg, appNo: r.appNo, purged: !!r.purged,
     docs: r.docs.map(d => ({ label: d.label, name: d.name })),
     preview: r.preview ? { name: r.preview.name } : null, receipt: r.receipt ? { name: r.receipt.name } : null,
@@ -351,7 +370,7 @@ function makeCore(db) {
     if (db.sumPut) db.sumPut(v, out);
     return out;
   };
-  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: visibleStatus(r), created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), adv: advState(r), due: due(r), paid: settled(r), payAt: r.pay ? r.pay.at : r.adv && r.adv.pay ? r.adv.pay.at : 0 })).sort((a, b) => b.created - a.created);
+  const listSum0 = () => db.all().map(r => ({ ...reviewInfo(r), id: r.id, name: r.name, mobile: r.mobile, svc: r.svc, svcName: svcName(r), status: visibleStatus(r), created: r.created, fee: r.draft ? r.draft.fee : r.fee, payments: payments(r), received: amount(r), adv: advState(r), due: due(r), print: !!r.print, paid: settled(r), payAt: r.pay ? r.pay.at : r.adv && r.adv.pay ? r.adv.pay.at : 0 })).sort((a, b) => b.created - a.created);
   const newKey = () => String(parseInt(db.hash(db.rand() + ':' + db.now()).slice(0, 10), 16) % 1e6).padStart(6, '0');
 
   // A row marked for cleanup is the durable retry record. Never remove it first.
@@ -386,10 +405,14 @@ function makeCore(db) {
   const applicationFiles = (p,s) => {
       // check everything before saving any file
       const list = checkFiles(p.docs), have = new Set(list.map(d => T(d.label, 120)));
+      if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
+      if (s.print) {
+        if (!list.length || list.length !== have.size || list.some(f => !FILE_LABEL.test(f.label))) E('DOCS');
+        return list;
+      }
       if (list.length !== have.size || list.some(f=>!s.docs.some(d=>d.en === T(f.label,120)))) E('DOCS');
       checkFormats(list, s.docs);
       if (s.docs.some(d => !d.opt && !have.has(d.en))) E('DOCS');
-      if (list.reduce((n, d) => n + d.data.length, 0) > MAX_REQ_BYTES) E('BIG');
       return list;
   };
   const submissionHash = (p,mobile) => db.hash('submission:' + p.submission + ':' + mobile + ':' + T(p.svc,40));
@@ -589,6 +612,8 @@ function makeCore(db) {
       if (p.schema !== undefined && p.schema !== schema(s)) E('SCHEMA');
       if (staged && (!usable || !db.readStage || p.staged || p.docs?.length)) E('PARTS');
       const list = staged ? [] : applicationFiles(p,s);
+      const print = s.print ? printItems(p.print, s.print) : null, total = print ? printTotal(print) : feeValue(s.fee);
+      if (print && !staged && !printMatches(print, list)) E('PRINT');
       // limits so a robot cannot fill the shop's Google Drive: per mobile number and for the whole site, per hour
       const km = 'reqmob:' + mobile;
       const count = () => {
@@ -599,10 +624,10 @@ function makeCore(db) {
         }
       };
       const id = staged ? null : tx(()=>{count();return db.nextId();});
-      const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: s.docs, consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
-        docs: [], status: 'new', created: db.now(), fee: feeValue(s.fee), form: {}, preview: null, msg: '', sign: null, ack: null,
+      const r = { id, key: newKey(), svc: s.id, svcN: { en: s.en, hi: s.hi }, name, mobile, note: T(p.note, 500), requirements: print ? print.map(x => ({ en: x.label, hi: x.label.replace('File', 'फ़ाइल'), opt: false })) : s.docs, ...(print ? { print } : {}), consent: { version: T(p.consentVersion, 30), text: T(p.consentText, 400), at: db.now() },
+        docs: [], status: 'new', created: db.now(), fee: total, form: {}, preview: null, msg: '', sign: null, ack: null,
         pay: null, appNo: '', receipt: null, voided: [], log: [] };
-      const advance = advanceOf(s, cfg().shop);
+      const advance = advanceOf({ fee: total, adv: s.adv }, cfg().shop);
       if (advance > 0) r.adv = { need: advance, pay: null };
       if (!staged) r.docs = saveFiles(r.id, list, true);
       mark(r, 'new', 'customer');
@@ -621,6 +646,7 @@ function makeCore(db) {
               const temp=db.readStage(p.driveTicket);
               if (!temp || temp.expires<=db.now() || temp.submission!==submission || !temp.docs?.length) E('PARTS');
               if (temp.schema!==db.hash(schema(live))) E('SCHEMA');
+              if (print && !printMatches(print, temp.docs)) E('PRINT');
               count();
               r.id=temp.id;
               r.docs=temp.docs;
@@ -695,9 +721,7 @@ function makeCore(db) {
             preview: r.preview ? r.preview.name : '', consent: T(p.consentText, 400), signName: n, at, shop: cfg().shop.name };
           r.ack.code = code(r);
           mark(r, 'signed', 'customer');
-          // The advance already covers the whole fee: nothing more to pay.
-          if (!r.pay && advGot(r) && due(r) <= 0) r.pay = { amount: 0, utr: '', at: db.now(), mode: 'advance', ok: true };
-          if (r.pay) mark(r, 'paid', 'customer');   // retain the claim for reconciliation
+          carryPayment(r, 'customer');
           return r;
         }));
         pushOwner('✍️ Form signed by ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · checked and approved, next: ' + (out.status === 'paid' ? 'submit on the portal' : 'payment'), 'req-' + r0.id);
@@ -743,7 +767,7 @@ function makeCore(db) {
       const what = adv ? 'Advance' : r0.adv ? 'Balance' : 'Payment';
       pushOwner('💰 ' + what + ' to check from ' + one(r0.name).slice(0, 40), reqLine(r0) + ' · Rs ' + sum + (utr ? ' · UTR ' + utr : '') + (pf ? ' · screenshot sent' : ''), 'pay-' + r0.id);
       mailOwner(what + ' to check: ' + r0.id + ' - ' + one(r0.name).slice(0, 40) + ' - Rs ' + sum + (pf ? ' (screenshot attached)' : ''),
-        one(r0.name) + ' (' + r0.mobile + ') says they paid ' + (adv ? 'the advance ' : r0.adv ? 'the balance ' : '') + 'for ' + r0.id + '.\nAmount: Rs ' + sum + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "' + what + ' received" on your owner page.' + (adv ? ' Fill the form after that.' : '') + '\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
+        one(r0.name) + ' (' + r0.mobile + ') says they paid ' + (adv ? 'the advance ' : r0.adv ? 'the balance ' : '') + 'for ' + r0.id + '.\nAmount: Rs ' + sum + '\nUTR: ' + (utr || '(not given)') + '\nPayment screenshot: ' + (pf ? 'attached' : 'not sent') + '\n\nCheck it in your bank or UPI app, then press "' + what + ' received" on your owner page.' + (adv ? r0.print ? ' Print the files after that.' : ' Fill the form after that.' : '') + '\n\nग्राहक ने भुगतान किया है। अपने बैंक या UPI ऐप में जाँचें और संचालक पेज पर पुष्टि करें।', pf ? pf.id : '');
       return forCustomer(out);
     },
 
@@ -932,13 +956,21 @@ function makeCore(db) {
             r.draft = draft;
           };
           // Sending a preview or requesting corrections also explicitly acknowledges the upload.
-          if (st === 'new' && ['receive', 'preview', 'fix'].includes(a)) {
+          if (st === 'new' && ['receive', 'preview', 'fix', 'ready'].includes(a)) {
             mark(r, 'review', 'owner');
             r.receivedAt = r.log[r.log.length - 1].t;
             r.log[r.log.length - 1].receipt = true;
           }
+          if (r.print && ['previewFile', 'preview', 'submitted'].includes(a)) E('STATE');
           switch (a) {
             case 'receive': can('new'); break;
+            case 'ready':   // prints are ready: the customer pays the rest and collects them at the shop
+              if (!r.print) E('STATE');
+              can(...ADV_AT);
+              if (['due', 'claimed'].includes(advState(r))) E('ADVANCE');
+              grab(); r.fee = draft.fee; r.msg = draft.msg; delete r.draft;
+              mark(r, 'signed', 'owner'); r.log[r.log.length - 1].ready = true;
+              carryPayment(r, 'owner'); break;
             case 'draft':
             case 'previewFile':
               can(...editing); grab();
@@ -1003,13 +1035,13 @@ function makeCore(db) {
             case 'cash': can('signed'); r.pay = { amount: due(r), utr: 'CASH', at: db.now(), mode: 'cash', ok: true }; r.payBad = null; mark(r, 'paid', 'owner'); break;
             case 'submitted': can('paid'); if (!settled(r)) E('PAY'); r.appNo = T(p.appNo, 60); mark(r, 'submitted', 'owner'); break;
             case 'receipt': can('submitted', 'done'); replaced.push(r.receipt); r.receipt = file; break;
-            case 'done': can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
+            case 'done': if (r.print) { can('paid'); if (!settled(r)) E('PAY'); } else can('submitted'); if (p.msg) r.msg = T(p.msg, 500); mark(r, 'done', 'owner'); break;
             case 'reopen': {
               can('signed', 'paid');
               const why = T(p.why, 300) || E('MSG');
               if (r.pay && r.pay.amount == null && !unknownAmount(r)) r.pay.amount = due(r);
               if (r.pay && r.pay.mode === 'advance' && !r.pay.entries) r.pay = null;   // worked out again at the next signature
-              (r.voided = r.voided || []).push({ img: r.sign && r.sign.img, code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
+              if (!r.print) (r.voided = r.voided || []).push({ img: r.sign && r.sign.img, code: r.ack && r.ack.code, name: r.sign && r.sign.name, at: db.now(), why });
               r.sign = null; r.ack = null; r.msg = why; mark(r, 'review', 'owner'); break;
             }
             default: E('ACTION');
@@ -1095,14 +1127,20 @@ function makeCore(db) {
     },
     ownerSaveService(pin, s) {
       owner(pin); s = s || {};
-      const o = { id: T(s.id, 40), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: feeValue(s.fee), active: !!s.active, cat: T(s.cat,40) || 'other',
+      const o = { id: T(s.id, 40), en: T(s.en, 120) || E('NAME'), hi: T(s.hi, 120), fee: s.print ? 0 : feeValue(s.fee), active: !!s.active, cat: T(s.cat,40) || 'other',
         docs: documentList(s.docs).map(d => ({ en: T(d.en, 120), hi: T(d.hi, 120), opt: !!d.opt,
           ...(d.icon ? {icon: ['family','aadhaar','pan','home','bank','photo','sign','school','certificate','bill','ration','id','file'].includes(d.icon) ? d.icon : E('DOCS')} : {}),
           ...(d.kind ? {kind: ['any','image','pdf','signature'].includes(d.kind) ? d.kind : E('FORMAT')} : {}) })).filter(d => d.en),
         fields: (s.fields || []).slice(0, 30).map(f => T(f, 80)).filter(Boolean) };
+      if (s.print) {
+        o.print = {}; for (const k of PRINTS) o.print[k] = s.print[k] == null || s.print[k] === '' ? 0 : feeValue(s.print[k]);
+        const rates = PRINTS.map(k => o.print[k]).filter(v => v > 0);
+        if (!rates.length) E('RATES');
+        o.fee = Math.min(...rates); o.docs = []; o.fields = [];
+      }
       // Own advance for this service in rupees. Left out = the shop's usual percentage.
-      if (s.adv != null && s.adv !== '') { o.adv = feeValue(s.adv); if (o.adv > o.fee) E('ADVFEE'); }
-      if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || o.docs.length !== (s.docs || []).length) E('DOCS');
+      if (s.adv != null && s.adv !== '') { o.adv = feeValue(s.adv); if (!o.print && o.adv > o.fee) E('ADVFEE'); }
+      if (new Set(o.docs.map(d => d.en)).size !== o.docs.length || (!o.print && o.docs.length !== (s.docs || []).length)) E('DOCS');
       const out = tx(() => {
         const c = db.cfg();
         if (c.categories?.some(x=>x.id===o.cat && x.removed)) E('CATEGORY');

@@ -78,6 +78,10 @@ function mockSeed(core) {
   const rc = core.createRequest({ svc: 'aadhaar', name: 'Sunita Sharma', mobile: '9000000001', note: 'Address change after shifting house', consent: true, consentText: ct, docs: [doc('Aadhaar card', 'Aadhaar', '#b5541c'), doc('Proof of address (bill or bank passbook)', 'Bank Passbook', '#2f6f8f')] }), c = rc.id;
   advance(c, '9000000001', rc.key, '634512986002');
   core.ownerAct(PIN, c, 'preview', { rev: core.ownerGet(PIN, c).rev, form: { 'Aadhaar number': 'XXXX XXXX 4821', 'Full name': 'Sunita Sharma', 'Father / husband name': 'Ramesh Sharma', 'Date of birth': '12-08-1988', 'New address': 'House 14, Gandhi Nagar, Ward 7', 'Mobile': '9000000001' }, msg: 'Please check the new address carefully.' });
+  // sample print order (sample prices only)
+  core.ownerSaveService(PIN, { en: 'Print documents and photos', hi: 'दस्तावेज़ और फोटो प्रिंट', fee: 0, active: true, cat: 'other', docs: [], fields: [], print: { bw: 5, colour: 10, photo: 20 } });
+  const pr = core.getPublic().services.find(s => s.print);
+  core.createRequest({ svc: pr.id, name: 'Vikas Jat', mobile: '9000000006', note: 'A4, both sides', consent: true, consentText: ct, docs: [doc('File 1', 'Notes page', '#2f6f8f'), doc('File 2', 'Family photo', '#b5541c')], print: [{ label: 'File 1', type: 'bw', pages: 1, copies: 4 }, { label: 'File 2', type: 'photo', pages: 1, copies: 2 }] });
   const ch = core.chatStart({ name: 'Anil Kumar', mobile: '9000000004', text: 'Namaste, is the shop open on Sunday? I need a caste certificate.' });
   core.ownerChatSend(PIN, ch.id, 'Namaste Anil ji. Yes, open 10 am to 2 pm on Sunday. Please bring your Aadhaar and Jan Aadhaar.');
   core.chatSend(ch.id, ch.key, 'Thank you, I will come.');
