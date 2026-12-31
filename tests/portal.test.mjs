@@ -2874,3 +2874,53 @@ test('print order paid in full in advance or without an advance settles at the s
     assert.equal(act('done').received, 5);
   }
 });
+
+test('advance paid inside the form is saved with the request and waits for the owner', () => {
+  const { api, db, files } = setup(50), mails = [];
+  db.notify = (...a) => mails.push(a);
+  const paid = (extra, more) => ({ ...payload(), payment: { utr: '', amount: 50, ...extra }, ...more });
+  assert.throws(() => api.createRequest(paid({})), /UTR/);
+  assert.throws(() => api.createRequest(paid({ utr: '12' })), /UTR/);
+  assert.throws(() => api.createRequest(paid({ proof: { name: 'x', data: 'data:text/html;base64,AAAA' } })), /FILE/);
+  assert.deepEqual([db.all().length, files().length], [0, 0]);
+  const sent = paid({ utr: '111111111111', proof: { name: 'pay.png', data: file('x').data } });
+  const a = api.createRequest(sent);
+  assert.deepEqual([a.request.adv.state, a.request.adv.need, a.request.adv.amount, a.request.adv.proof.name], ['claimed', 50, 50, 'pay.png']);
+  assert.equal(files().length, 3);
+  assert.equal(a.request.docs.length, 2);
+  assert.match(mails[0][1], /Advance to check: Rs 50 · UTR 111111111111/);
+  assert.equal(mails[0][2], db.get(a.id).adv.pay.proof.id);
+  assert.equal(api.createRequest(sent).id, a.id);           // sending again returns the same request
+  assert.deepEqual([db.all().length, files().length], [1, 3]);
+  const token = api.ownerLogin('123456'), rev = () => ({ rev: api.ownerGet(token, a.id).rev });
+  assert.throws(() => api.ownerAct(token, a.id, 'preview', { ...rev(), ...form }), /ADVANCE/);
+  api.ownerAct(token, a.id, 'advOk', rev());
+  assert.equal(api.ownerGet(token, a.id).received, 50);
+});
+
+test('advance in the form keeps the amount asked, is ignored when off and leaves no files after a failure', () => {
+  const proof = { name: 'pay.png', data: file('x').data };
+  const f = setup(80);
+  const changed = f.api.createRequest({ ...payload(), payment: { utr: '111111111111', amount: 50 } }).request.adv;
+  assert.deepEqual([changed.need, changed.amount], [80, 50]);
+  const wrong = f.api.createRequest({ ...payload(), submission: 'b'.repeat(32), payment: { utr: '111111111112', amount: -5 } }).request.adv;
+  assert.equal(wrong.amount, 80);
+  assert.equal(setup(0).api.createRequest({ ...payload(), payment: { utr: '111111111111', proof } }).request.adv, undefined);
+  const g = setup(50);
+  g.db.put = () => { throw Error('SHEET'); };
+  assert.throws(() => g.api.createRequest({ ...payload(), payment: { utr: '', proof } }), /SHEET/);
+  assert.equal(g.files().length, 0);
+});
+
+test('advance in the form works with documents uploaded in the background', () => {
+  const { p, api, db, files } = privateStage();
+  const c = db.cfg(); c.shop.adv = 50; db.setCfg(c);
+  const { ticket } = api.stageDrive(p), request = { ...p, driveTicket: ticket, docs: [], payment: { utr: '', amount: 50, proof: { name: 'pay.png', data: file('x').data } } };
+  const put = db.put;
+  db.put = () => { throw Error('SHEET'); };
+  assert.throws(() => api.createRequest(request), /SHEET/);
+  assert.equal(files().length, 2);                          // uploaded documents stay for the retry
+  db.put = put;
+  const r = api.createRequest(request);
+  assert.deepEqual([r.request.adv.state, db.get(r.id).docs.length, files().length], ['claimed', 2, 3]);
+});

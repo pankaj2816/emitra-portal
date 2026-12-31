@@ -290,6 +290,7 @@ let trackingEpoch = 0;
 function clearDraft() {
   earlyUpload = null;
   draftId++;
+  payProof = null;
   pending = {};
   pendFor = '';
   pinnedService = null;
@@ -301,7 +302,7 @@ function filesBusy() {
   return true;
 }
 // A print order grows its own list of files. Its schema covers only the prices.
-const forDraft = (s, docs) => s?.print ? {...s, docs} : s;
+const forDraft = (s, docs) => s && {...s, docs:s.print ? docs : s.docs};
 function pinService(id) {
   if (pendFor !== id || !pinnedService) {
     clearDraft();
@@ -613,7 +614,7 @@ function svcCards() {
 }
 function vService() {
   return featureView('form', {service:true, pinnedService, pending, selectedDoc, isSig, icOf, ic, L, esc,
-    nm, rupee, P, ui, toast, vHome, saveChoice, CONSENT_UP:ERR.CONSENT_UP, early:API});
+    nm, rupee, P, ui, toast, vHome, saveChoice, CONSENT_UP:ERR.CONSENT_UP, early:API, payCard, payProof});
 }
 const pad = canvas => views.tracking({canvas});
 const STEP_S = ['sent', 'received', 'preview', 'signed', 'paid', 'submitted', 'done'];
@@ -727,7 +728,7 @@ function featureView(name, props) {
   }
   return `<div class="wrap card">${html}</div>`;
 }
-let qrWait = false, qrFailed = false;
+let qrWait = false, qrFailed = false, paying;
 const needQR = () => {
   if (window.qrcode || qrWait || qrFailed || !document.head) return; qrWait = true;
   const sc = document.createElement('script'); sc.src = ROOT + 'src/vendor/qrcode.min.js';
@@ -736,16 +737,17 @@ const needQR = () => {
 };
 function updatePayment(selector) {
   const panel = $('#paymentPanel');
-  if (!panel || ui.view !== 'track' || (R?.status !== 'signed' && R?.adv?.state !== 'due')) return;
-  if (!selector) { panel.innerHTML = payCard(R); return; }
+  if (!panel) return;
+  if (!selector) { panel.innerHTML = payCard(paying); return; }
   const old = panel.querySelector(selector);
   if (!old) return;
   const template = document.createElement('template');
-  template.innerHTML = payCard(R);
+  template.innerHTML = payCard(paying);
   const next = template.content.querySelector(selector);
   if (next) old.replaceWith(next);
 }
 function payCard(r) {
+  paying = r;
   if (r.paymentUpi) needQR();
   return featureView("payment", { r, P, L, esc, rupee, ic, qrWait, payProof });
 }
@@ -904,7 +906,7 @@ function advanceCard(r) {
   const ask = (title, value) => `<details class="ofields" id="advAsk"><summary>${title}</summary><label for="advamt">${L('Advance to ask (₹). 0 = no advance', 'कितना अग्रिम माँगना है (₹)। 0 = अग्रिम नहीं')}</label><input id="advamt" inputmode="decimal" value="${esc(value)}"><p></p><button class="sm" data-act="oact" data-arg="advSet">${L('Save advance', 'अग्रिम सेव करें')}</button></details>`;
   if (!st) return `<div id="advanceBox">${ask(L('Ask for an advance', 'अग्रिम माँगें'), '')}<hr></div>`;
   const got = st === 'ok', head = `<h3>${got ? '✓ ' + L('Advance received', 'अग्रिम मिल गया') : L('Advance', 'अग्रिम')} <span class="fee">${rupee(adv.amount ?? adv.need)}</span></h3>`;
-  const paid = st === 'due' ? '' : `<p>${adv.utr === 'CASH' ? L('Cash', 'नकद') + ' · ' : adv.utr ? `UTR: <b>${esc(adv.utr)}</b> · ` : ''}${esc(fmt(adv.at))}</p>${proofRow(adv)}`;
+  const paid = st === 'due' ? '' : `<p>${adv.utr === 'CASH' ? L('Cash', 'नकद') + ' · ' : adv.utr ? `UTR: <b>${esc(adv.utr)}</b> · ` : ''}${esc(fmt(adv.at))}</p>${adv.utr !== 'CASH' && adv.amount !== adv.need ? `<p class="note small">${L('Usual advance for this request', 'इस आवेदन का सामान्य अग्रिम')}: ${rupee(adv.need)}</p>` : ''}${proofRow(adv)}`;
   return `<div id="advanceBox">${head}${paid}${got ? '' : st === 'due' ? `<p class="muted">${r.print ? L('Waiting for the customer to pay. Print after the advance is received.', 'ग्राहक के भुगतान की प्रतीक्षा। अग्रिम मिलने के बाद ही प्रिंट निकालें।') : L('Waiting for the customer to pay. Fill the form after the advance is received.', 'ग्राहक के भुगतान की प्रतीक्षा। अग्रिम मिलने के बाद ही फॉर्म भरें।')}</p>${adv.bad ? `<p class="small muted">${L('Last advance was sent back', 'पिछला अग्रिम वापस भेजा')}: ${esc(adv.bad.utr || L('screenshot', 'स्क्रीनशॉट'))}</p>` : ''}<button data-act="oact" data-arg="advCash">${L('Advance paid in cash', 'अग्रिम नकद मिला')}</button>${ask(L('Change or remove the advance', 'अग्रिम बदलें या हटाएँ'), adv.need)}`
     : `${checkBank()}<div class="row"><button class="pri big" data-act="oact" data-arg="advOk">${ic('check')}${L('Advance received', 'अग्रिम मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received', 'भुगतान नहीं मिला')}</button></div><div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)', 'ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account', 'जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="advBad">${L('Send back: ask customer to pay again', 'वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>`}<hr></div>`;
 }
@@ -1527,8 +1529,8 @@ const fromHash = async () => {
   Object.assign(ui, extra, { role: 'customer', view: v }); render(); if (v === 'home' && h && !pendingLink) pushView(true); window.scrollTo(0, 0);
 };
 function dirtyApplication() {
-  return ui.view === 'service' && (reading.size || Object.keys(pending).length ||
-    ['cn','cm','cnote'].some(id=>$('#'+id)?.value.trim()) || $('#cok')?.checked);
+  return ui.view === 'service' && (reading.size || payProof || Object.keys(pending).length ||
+    ['cn','cm','cnote','utr'].some(id=>$('#'+id)?.value.trim()) || $('#cok')?.checked);
 }
 function canLeaveApplication() {
   return !dirtyApplication() || window.confirm(sending && lockedDraft === draftId
@@ -1714,7 +1716,7 @@ async function bookingToken(details) {
 }
 async function submissionToken(payload, preparedToken) {
   // Translated wording is recorded on the first receipt. Identity uses the consent version.
-  const text = JSON.stringify({ ...payload, consentText: undefined, schema: undefined });
+  const text = JSON.stringify({ ...payload, consentText: undefined, schema: undefined, payment: undefined });
   const digest = crypto.subtle ? hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))) : '';
   if (!attempt && digest) try { attempt = JSON.parse(sessionStorage.getItem(retryKey)); } catch (e) {}
   if (attempt && (digest ? attempt.digest === digest : attempt.text === text)) return { token: attempt.token, retry: true };
@@ -2014,7 +2016,8 @@ const A = {
     if (!pinnedService || !P.services.some(x => x.id === pinnedService.id)) return toast(L(...ERR.SERVICE));
     const current = draftId;
     const s = pinnedService, n = val('cn'), m = mob(val('cm'));
-    if (!views.form({validate:{n,m,docs:s.docs,$,print:s.print},pending,L})) return;
+    const checked = views.form({validate:{n,m,docs:s.docs,$,print:s.print},pending,pinnedService,P,payProof,L});
+    if (!checked) return;
     // Autofill can change the mobile number without dispatching an input event.
     if (earlyUpload) updateEarly();
     // one send at a time: both Send buttons (card and bottom bar) are locked until it finishes
@@ -2025,7 +2028,7 @@ const A = {
     warmFeature('tracking');
     try {
       const docs = Object.keys(pending).sort((x, y) => x - y).map(i => ({ ...pending[i], label: s.docs[i].en }));
-      const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...ERR.CONSENT_UP), consentVersion: 'upload-2', schema: serviceSchema(s), docs, website: val('cweb') };
+      const payload = { svc: s.id, name: n, mobile: m, note: val('cnote'), consent: true, consentText: L(...ERR.CONSENT_UP), consentVersion: 'upload-2', schema: serviceSchema(s), docs, website: val('cweb'), payment: checked.payment };
       if (s.print) views.form({printOrder:payload});
       // If Send wins the race with the fee check, use the normal transfer path.
       if (earlyUpload && !earlyUpload.started) earlyUpload=null;
@@ -2054,7 +2057,7 @@ const A = {
       pending = {}; pendFor = '';
       if (request) { R = request; keepCur(); go('track', {}, true); }
       else go('home', {}, true);
-      views.form({receipt:{id,key,openModal,advance:request?.adv},L,esc});
+      views.form({receipt:{id,key,openModal,advance:request?.adv,paid:checked.payment},L,esc});
     } catch (e) {
       if (current !== draftId) return toast(L('Earlier submission unconfirmed. Check before resending.', 'पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
       if (fail(e) === 'SCHEMA') {
@@ -2072,7 +2075,7 @@ const A = {
             if (pending[j] && [s, latest].every(x => x.docs.filter(a => a.en === d.en).length === 1)) uploads[i] = pending[j];
           });
           if (ui.view === 'service' && pinnedService === s) {
-            pinnedService = forDraft(latest, s.docs); pending = latest.print ? pending : uploads; renderKeep(); $('#cok').checked = false; toast(L(...ERR.SCHEMA));
+            pinnedService = {...forDraft(latest, s.docs), need:s.need, paid:s.paid}; pending = latest.print ? pending : uploads; renderKeep(); $('#cok').checked = false; toast(L(...ERR.SCHEMA));
           }
         } catch (err) { fail(err); }
       }
@@ -2461,7 +2464,8 @@ const A = {
     const draft=serviceDraft;
     b.disabled=true;
     try {
-      const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
+      await featureTask('payment',{r:{inForm:true,adv:{need:0}},L});
+      const html=await featureTask('form',{service:true,payCard,pinnedService:{...s},pending:{},selectedDoc:()=>null,
         isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s],shop:O.cfg.shop},ui,toast,vHome,saveChoice, CONSENT_UP:ERR.CONSENT_UP});
       if (!b.isConnected || serviceDraft!==draft) return;
       openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
@@ -2599,7 +2603,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && ['tid', 'tmob', 'tkey'].includes(e.target.id)) A.track();
 });
 document.addEventListener('input', e => {
-  if (e.target.dataset.popt) views.form({printSet:{el:e.target,$},pending,pinnedService,P,rupee,L});
+  if (e.target.dataset.popt) views.form({printSet:{el:e.target,$},pending,pinnedService,P,rupee,L,payCard,payProof});
   if (e.target.id === 'q') { const was = !!ui.q.trim(); ui.q = e.target.value; if (ui.q.trim()) { ui.cat = 'all'; $('#chips').innerHTML = chips(); if (!was) $('#services').scrollIntoView({ behavior: 'smooth' }); } $('#sgrid').innerHTML = svcCards(); }
 // @owner-begin
   if (e.target.closest && e.target.closest('.actcard') && ui.view === 'oreq') saveDraft();
@@ -2647,7 +2651,7 @@ document.addEventListener('change', async e => {
     }
     selectDoc(t.dataset.doc, d); renderKeep(); return;
   }
-  if (t.id === 'payf') { if (scope !== corrections || proof !== proofRead || !attachmentScope) return; payProof = d; updatePayment('.payproof'); return; }
+  if (t.id === 'payf') { if (scope !== corrections || proof !== proofRead || selection !== pending || view !== ui.view) return; payProof = d; updatePayment('.payproof'); return; }
 // @owner-begin
   if (t.id === 'pvf' || t.id === 'rcf') {
     const p = { file: { ...d, label: t.id === 'pvf' ? 'Form preview' : 'Receipt' } };

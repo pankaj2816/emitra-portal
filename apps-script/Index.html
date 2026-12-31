@@ -69,6 +69,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 .kv td:first-child{color:var(--mut);width:40%}.kv td{overflow-wrap:anywhere;word-break:break-word}.card,.muted,.big,#app h1,#app h2,#app h3{overflow-wrap:anywhere}
 canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2);border-radius:12px;touch-action:none;display:block}
 .sigimg{background:#fff;border-radius:10px;max-width:280px;width:100%;border:1px solid var(--line)}
+.chk:has(#paycash:checked)+#payUpi{display:none}
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
 button[data-act=earlyUpload][hidden]{display:none}
@@ -698,6 +699,7 @@ let trackingEpoch=0;
 function clearDraft(){
 earlyUpload=null;
 draftId++;
+payProof=null;
 pending={};
 pendFor='';
 pinnedService=null;
@@ -708,7 +710,7 @@ if(!reading.size)return false;
 toast(L('Wait for the selected files to finish loading.','चुनी हुई फ़ाइलें लोड होने तक प्रतीक्षा करें।'));
 return true;
 }
-const forDraft=(s,docs)=>s?.print?{...s,docs}:s;
+const forDraft=(s,docs)=>s&&{...s,docs:s.print?docs:s.docs};
 function pinService(id){
 if(pendFor!==id||!pinnedService){
 clearDraft();
@@ -995,7 +997,7 @@ return(q?`<p class="small muted qcount">${list.length} ${L(list.length===1?'serv
 }
 function vService(){
 return featureView('form',{service:true,pinnedService,pending,selectedDoc,isSig,icOf,ic,L,esc,
-nm,rupee,P,ui,toast,vHome,saveChoice,CONSENT_UP:ERR.CONSENT_UP,early:API});
+nm,rupee,P,ui,toast,vHome,saveChoice,CONSENT_UP:ERR.CONSENT_UP,early:API,payCard,payProof});
 }
 const pad=canvas=>views.tracking({canvas});
 const STEP_S=['sent','received','preview','signed','paid','submitted','done'];
@@ -1100,9 +1102,11 @@ return`<section class="band"><div class="wrap narrow"><div class="pagehead"><h1>
   <button class="pri big wide" data-act="visitBook">${ic('cal')}${ui.vtime?L('Book ','बुक करें: ')+esc(fdate(ui.vday))+', '+esc(hm(ui.vtime)):L('Book visit','विज़िट बुक करें')}</button></div>`:''}</div></section>`;
 }
 ,payment:function payment({r,P,L,esc,rupee,ic,qrWait,payProof}){
+if(r.inForm&&!r.adv.need)return`<div class="card"><div class="sechead" id="payHead"><span class="num">3</span><h3>${L('Pay the advance','अग्रिम भुगतान करें')}</h3></div><p class="muted">${L('Add your files above to see the amount.','राशि देखने के लिए ऊपर फ़ाइलें जोड़ें।')}</p></div>`;
 const first=r.status!=='signed',later=first&&r.fee>r.adv.need,sum=first?r.adv.need:r.due??r.fee;
 const upi=(r.paymentUpi||'').trim(),link=upi?`upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(P.shop.name)}&am=${sum}&cu=INR&tn=${encodeURIComponent(r.id+(first?' advance':''))}`:'';
-const head=`<h3>${first?L('Pay the advance','अग्रिम भुगतान करें'):r.adv?L('Pay the balance','बाकी राशि का भुगतान करें'):L('Pay','भुगतान करें')} <span class="fee">${rupee(sum)}</span></h3>`+
+const title=`<h3>${first?L('Pay the advance','अग्रिम भुगतान करें'):r.adv?L('Pay the balance','बाकी राशि का भुगतान करें'):L('Pay','भुगतान करें')} <span class="fee">${rupee(sum)}</span></h3>`;
+const head=(r.inForm?`<div class="sechead"><span class="num">3</span>${title}</div>`:title)+
 (first?`<p class="small">${later?(r.print?L('Total','कुल'):L('Service fee','सेवा शुल्क'))+` ${rupee(r.fee)} · `+(r.print?L('balance when you collect the prints','प्रिंट लेते समय बाकी'):L('balance after you check and sign','जाँचने और साइन करने के बाद बाकी'))+` ${rupee(Math.round((r.fee-sum)*100)/100)}`:r.print?L('The shop prints your files after this payment.','इस भुगतान के बाद दुकान प्रिंट निकालेगी।'):L('The shop fills your form after this payment.','इस भुगतान के बाद दुकान आपका फॉर्म भरेगी।')}</p>`
 :r.adv?`<p class="small">${L('Total','कुल')} ${rupee(r.fee)} · ${L('advance received','अग्रिम मिला')} ${rupee(r.adv.amount)}</p>`:'');
 let qr='';
@@ -1110,11 +1114,12 @@ if(upi&&window.qrcode){try{const q=qrcode(0,'M');q.addData(link);q.make();qr=`<d
 const canRetry=upi&&!qr&&!qrWait;
 if(!qr)qr=`<div class="qrph">${upi&&qrWait?L('Loading QR code…','QR कोड लोड हो रहा है…'):upi?L('QR could not load. Use the UPI ID below.','QR लोड नहीं हुआ। नीचे दी UPI ID से भुगतान करें।'):L('The shop has not added a UPI ID yet. Please pay at the shop.','दुकान ने अभी UPI ID नहीं जोड़ी है। कृपया दुकान पर भुगतान करें।')}</div>`;
 if(!upi)return`<div class="card">${head}<p>${L('Please pay at the shop in cash or by UPI. The shop will mark it as paid.','कृपया दुकान पर नकद या UPI से भुगतान करें। दुकान इसे भुगतान हुआ मार्क कर देगी।')}</p>${(P.shop.phone||'').trim()?`<p class="small muted">${L('Shop phone','दुकान का फ़ोन')}: <b>${esc(P.shop.phone)}</b></p>`:''}</div>`;
-return`<div class="card">${head}<div class="two"><div><div id="paymentQR">${qr}${canRetry?`<button data-act="retryQR" class="sm">${L('Retry QR','QR फिर लोड करें')}</button>`:''}</div>${upi?`<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app','UPI ऐप खोलें')}</a>`:''}</div>
-  <div><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.','किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
+return`<div class="card"><div id="payHead">${head}</div>${r.inForm?`<label class="chk"><input type="checkbox" id="paycash"><span>${L('I will pay this in cash at the shop','मैं यह दुकान पर नकद दूँगा/दूँगी')}</span></label>`:''}<div class="two" id="payUpi"><div id="payScan"><div id="paymentQR">${qr}${canRetry?`<button data-act="retryQR" class="sm">${L('Retry QR','QR फिर लोड करें')}</button>`:''}</div>${upi?`<p class="small" style="margin-top:8px">UPI ID: <b>${esc(upi)}</b></p><a class="btn" href="${esc(link)}">${L('Open UPI app','UPI ऐप खोलें')}</a>`:''}</div>
+  <div><div id="payProofs" tabindex="-1"><p>${L('Scan with any UPI app: PhonePe, Google Pay, Paytm or BHIM. Then attach the payment screenshot or enter the UTR number shown after payment.','किसी भी UPI ऐप से स्कैन करें: PhonePe, Google Pay, Paytm या BHIM। फिर भुगतान का स्क्रीनशॉट लगाएँ या भुगतान के बाद दिखा UTR नंबर लिखें।')}</p>
   <label>${L('Payment screenshot','भुगतान का स्क्रीनशॉट')}</label><div class="row payproof">${payProof?`<button class="dprevb" data-act="viewProof" aria-label="${L('View','देखें')}">${/^data:image\//.test(payProof.data)?`<img src="${esc(payProof.data)}" alt="">`:`<span class="dprevb dpdf">${ic('file')}<span>PDF · ${esc(payProof.name)}</span></span>`}</button>`:''}<label class="btn sm ${payProof?'':'pri'}">${ic('upload')}${payProof?L('Change','बदलें'):L('Attach screenshot','स्क्रीनशॉट लगाएँ')}<input type="file" accept="image/*,application/pdf" id="payf" hidden></label></div>
-  <label for="utr">${L('UTR / transaction number (12 digits)','UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot','स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"><p></p><button class="pri" data-act="paid">${L('I have paid','मैंने भुगतान कर दिया')}</button>
-  <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.','आप दुकान पर नकद भी दे सकते हैं।')}</p></div></div></div>`;
+  <label for="utr">${L('UTR / transaction number (12 digits)','UTR / ट्रांज़ैक्शन नंबर (12 अंक)')} <span class="opt">(${L('if no screenshot','स्क्रीनशॉट न हो तो')})</span></label><input id="utr" inputmode="numeric" maxlength="12"></div>${r.inForm?`<p class="small muted" style="margin-top:10px">${L('Your payment details go with the form when you press Send. If this page closes after you pay, do not pay again. Fill the form again and use the same screenshot or UTR.','भेजें दबाने पर भुगतान की जानकारी फॉर्म के साथ जाएगी। भुगतान के बाद पेज बंद हो जाए तो दोबारा भुगतान न करें। फॉर्म फिर भरें और वही स्क्रीनशॉट या UTR लगाएँ।')}</p>`
+:`<p></p><button class="pri" data-act="paid">${L('I have paid','मैंने भुगतान कर दिया')}</button>
+  <p class="muted small" style="margin-top:10px">${L('You can also pay in cash at the shop.','आप दुकान पर नकद भी दे सकते हैं।')}</p>`}</div></div></div>`;
 }
 ,chat:function chat({shopMark=()=>'<span class="logo">S</span>',box,CH,CHD,P,ui,L,esc,ic,CHAT_SAFE,closedNote:previousNote,hm,chatMsgs,hoursText,toBottom}){
 const DAYF=[['Sunday','रविवार'],['Monday','सोमवार'],['Tuesday','मंगलवार'],['Wednesday','बुधवार'],['Thursday','गुरुवार'],['Friday','शुक्रवार'],['Saturday','शनिवार']];
@@ -1153,7 +1158,7 @@ toBottom('#cmsgs-wrap');
 }
 ,tracking:function tracking({R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,docRows:legacyRows,draw,view,CONSENT_SIGN,ic,
 payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc,service,pinnedService,pending,icOf,ui,toast,
-vHome,saveChoice,CONSENT_UP,canvas,printAdd,printSet,printOrder,validate,submit,receipt,early,earlyTask}){
+vHome,saveChoice,CONSENT_UP,canvas,printAdd,printSet,printOrder,validate,submit,receipt,early,earlyTask,payProof}){
 if(draw){
 const{a,openModal,$}=draw;
 openModal(L('Sign on screen','स्क्रीन पर साइन करें'),`<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.','जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:clamp(120px,35dvh,200px)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear','मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature','यह साइन लगाएँ')}</button></div>`);
@@ -1239,7 +1244,7 @@ return`<section class="band"><div class="wrap narrow"><div class="row sp"><butto
 }
 ,form:function tracking({R,RK,P,svcById,L,esc,selectedDoc,isSig,formTable,docRows:legacyRows,draw,view,CONSENT_SIGN,ic,
 payCard,rupee,chip,nm,timeline,fmt,voidNote,trDoc,service,pinnedService,pending,icOf,ui,toast,
-vHome,saveChoice,CONSENT_UP,canvas,printAdd,printSet,printOrder,validate,submit,receipt,early,earlyTask}){
+vHome,saveChoice,CONSENT_UP,canvas,printAdd,printSet,printOrder,validate,submit,receipt,early,earlyTask,payProof}){
 if(draw){
 const{a,openModal,$}=draw;
 openModal(L('Sign on screen','स्क्रीन पर साइन करें'),`<p class="muted small">${L('Sign the way you sign on paper. This image goes on your form or card.','जैसे कागज़ पर साइन करते हैं वैसे ही करें। यही फोटो आपके फॉर्म या कार्ड पर लगेगी।')}</p><canvas class="sig" id="dsig" style="height:clamp(120px,35dvh,200px)"></canvas><div class="row" style="margin-top:10px"><button class="sm" data-act="clearDsig">${L('Clear','मिटाएँ')}</button><button class="pri" data-act="saveDsig" data-arg="${esc(a)}">${L('Use this signature','यह साइन लगाएँ')}</button></div>`);
@@ -1255,10 +1260,18 @@ return;
 }
 if(canvas)return pad(canvas);
 const PRINT_TYPES=[['bw','Black and white','ब्लैक एंड व्हाइट'],['colour','Colour','रंगीन'],['photo','Photo print','फोटो प्रिंट']];
+const totalOf=s=>s.print?Math.round(Object.values(pending||{}).reduce((n,d)=>n+(s.print[d.print]||0)*(d.pages||0)*(d.copies||0),0)*100)/100:s.fee;
+const advanceFor=(s,total)=>Math.min(total,s.adv??Math.ceil(Math.round(total*(P.shop.adv||0))/100));
+const payStep=s=>{
+const upi=(P.shop.upi||'').trim(),total=totalOf(s),sent=payProof||/^\d{12}$/.test(document.getElementById('utr')?.value.trim()||'');
+if(!upi||!(s.adv??P.shop.adv))return null;
+s.paid=sent?s.paid||s.need:0;
+s.need=s.paid||advanceFor(s,total);
+return{inForm:true,status:'new',id:s.en.slice(0,40),fee:total,print:s.print,adv:{need:s.need},paymentUpi:upi};
+};
 const printSum=s=>{
-const files=Object.values(pending||{}),total=Math.round(files.reduce((n,d)=>n+(s.print[d.print]||0)*(d.pages||0)*(d.copies||0),0)*100)/100;
-const advance=Math.min(total,s.adv??Math.ceil(Math.round(total*(P.shop.adv||0))/100));
-return!total?L('Add files to see the total.','कुल राशि देखने के लिए फ़ाइलें जोड़ें।'):`<b>${L('Total','कुल')} ${rupee(total)}</b>`+(advance>0?` · ${L('advance after sending','भेजने के बाद अग्रिम')} <b>${rupee(advance)}</b>`:'')+
+const total=totalOf(s),advance=s.paid||advanceFor(s,total),online=(P.shop.upi||'').trim();
+return!total?L('Add files to see the total.','कुल राशि देखने के लिए फ़ाइलें जोड़ें।'):`<b>${L('Total','कुल')} ${rupee(total)}</b>`+(advance>0?` · ${(online?L('advance','अग्रिम'):L('advance after sending','भेजने के बाद अग्रिम'))} <b>${rupee(advance)}</b>`:'')+
 (advance<total?` · ${L('balance when you collect','प्रिंट लेते समय बाकी')} ${rupee(Math.round((total-advance)*100)/100)}`:'')+
 `<br><span class="small">${L('The shop checks the page count and tells you if the total changes. Collect the prints from the shop.','दुकान पेज की गिनती जाँचेगी और राशि बदलने पर बताएगी। प्रिंट दुकान से लेने होंगे।')}</span>`;
 };
@@ -1271,6 +1284,14 @@ if(printSet){
 const{el,$}=printSet,[i,key]=el.dataset.popt.split('|'),d=pending[i];
 if(!d)return;
 d[key]=key==='print'?el.value:/^\d{1,3}$/.test(el.value.trim())?Number(el.value):0;
+const step=payStep(pinnedService),panel=$('#paymentPanel');
+if(step&&panel){
+const next=document.createElement('template');
+next.innerHTML=payCard(step);
+if(panel.querySelector('#payScan')&&next.content.querySelector('#payScan'))
+for(const part of['#payHead','#payScan'])panel.querySelector(part).replaceWith(next.content.querySelector(part));
+else panel.replaceChildren(next.content);
+}
 $('#printTotal').innerHTML=printSum(pinnedService);
 return;
 }
@@ -1311,14 +1332,17 @@ if(validate){
 const{n,m,docs,$,print}=validate;
 const files=Object.keys(pending),unclear=print&&files.find(i=>!(pending[i].pages>=1&&pending[i].pages<=500&&pending[i].copies>=1&&pending[i].copies<=100));
 const missing=docs.findIndex((d,i)=>!d.opt&&!pending[i]);
+const step=payStep(pinnedService),utr=$('#utr')?.value.replace(/\s/g,'')||'',online=step?.adv.need>0&&!$('#paycash')?.checked;
 const error=!/^[6-9]\d{9}$/.test(m)?[$('#cm'),L('Enter a valid 10-digit mobile number.','सही 10 अंकों का मोबाइल नंबर डालें।')]
 :!n?[$('#cn'),L('Enter your full name.','अपना पूरा नाम लिखें।')]
 :print&&!files.length?[$('#printAdd'),L('Add at least one file or photo.','कम से कम एक फ़ाइल या फोटो जोड़ें।')]
 :unclear?[$(`[data-popt="${unclear}|${pending[unclear].pages>=1&&pending[unclear].pages<=500?'copies':'pages'}"]`),L('Write the number of pages (up to 500) and copies (up to 100).','पेज (500 तक) और कॉपी (100 तक) की संख्या लिखें।')]
 :missing>=0?[$(`[data-slot="${missing}"]`),L('Select this required document.','यह ज़रूरी दस्तावेज़ चुनें।')]
+:online&&utr&&!/^\d{12}$/.test(utr)?[$('#utr'),L('The UTR number has 12 digits.','UTR नंबर 12 अंकों का होता है।')]
+:online&&!utr&&!payProof?[$('#payProofs')||$('#paymentPanel'),L('Pay the advance, then attach the payment screenshot or enter the 12-digit UTR number.','अग्रिम भुगतान करें, फिर स्क्रीनशॉट लगाएँ या 12 अंकों का UTR नंबर लिखें।')]
 :!$('#cok').checked?[$('#cok'),L('Tick the consent box before sending.','भेजने से पहले सहमति पर टिक करें।')]
 :null;
-if(!error)return true;
+if(!error)return{payment:online?{utr,amount:step.adv.need,...(payProof?{proof:{name:payProof.name,data:payProof.data}}:{})}:undefined};
 const[target,message]=error;
 const warning=document.createElement('p');
 warning.id='formError';
@@ -1482,11 +1506,19 @@ panel.replaceChildren();
 }
 }
 if(receipt){
-const{id,key,openModal,advance}=receipt;
-openModal(L('Request sent','आवेदन भेज दिया गया'),`<p class="muted">${L('Your request ID','आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code','आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.','यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>${advance?`<p class="note"><b>${L('Next step','अगला कदम')}:</b> ${L('close this and pay the advance so we can start your work.','इसे बंद करके अग्रिम भुगतान करें, ताकि हम आपका काम शुरू कर सकें।')}</p>`:''}`);
+const{id,key,openModal,advance,paid}=receipt;
+openModal(L('Request sent','आवेदन भेज दिया गया'),`<p class="muted">${L('Your request ID','आपकी आवेदन संख्या')}</p><div class="big">${esc(id)}</div><p class="muted" style="margin-top:10px">${L('Your 6-digit code','आपका 6 अंकों का कोड')}</p><div class="big">${esc(key)}</div><p style="margin-top:12px">${L('Save this ID and code (take a screenshot). You need them with your mobile number to check your form. Keep the code private.','यह संख्या और कोड सँभाल कर रखें (स्क्रीनशॉट ले लें)। फॉर्म देखने के लिए मोबाइल नंबर के साथ इनकी ज़रूरत होगी। कोड किसी को न बताएँ।')}</p>${advance?.state==='claimed'?`<p class="note">✓ ${L('Your advance payment details were sent with the form. The shop will check them and start your work.','अग्रिम भुगतान की जानकारी फॉर्म के साथ भेज दी गई। दुकान जाँचकर आपका काम शुरू करेगी।')}</p>`:advance&&paid?`<p class="note bad">${L('Your form is saved but the payment details did not reach the shop. Do not pay again. Close this and send the same screenshot or UTR number.','फॉर्म सहेजा गया, लेकिन भुगतान की जानकारी दुकान तक नहीं पहुँची। दोबारा भुगतान न करें। इसे बंद करके वही स्क्रीनशॉट या UTR नंबर भेजें।')}</p>`:advance?`<p class="note"><b>${L('Next step','अगला कदम')}:</b> ${L('close this and pay the advance so we can start your work.','इसे बंद करके अग्रिम भुगतान करें, ताकि हम आपका काम शुरू कर सकें।')}</p>`:''}`);
 return;
 }
-async function send({payload,submissionToken,call,API,validCatalogue,serviceSchema,sendApplication,active},progress){
+async function send(input,progress){
+const result=await deliver(input,progress),{payment,mobile}=input.payload;
+if(payment&&result?.id&&result.key&&result.request?.adv?.state==='due')try{
+const request=await input.call('custPaid',result.id,mobile,result.key,payment.utr,payment.proof||null,result.request.rev);
+if(request?.id===result.id)result.request=request;
+}catch(e){}
+return result;
+}
+async function deliver({payload,submissionToken,call,API,validCatalogue,serviceSchema,sendApplication,active},progress){
 const docs=payload.docs;
 const size=docs.reduce((n,d)=>n+d.data.length,0);
 if(size>30000000)throw Error('BIG');
@@ -1494,7 +1526,7 @@ const{token,retry}=await submissionToken(payload);
 payload.submission=token;
 const lookup=()=>{
 progress?.('receipt');
-return call('createRequest',{...payload,docs:[],receiptOnly:true});
+return call('createRequest',{...payload,docs:[],payment:undefined,receiptOnly:true});
 };
 const prior=retry&&await lookup();
 if(!prior&&API&&size>1800000){
@@ -1551,7 +1583,7 @@ return`<div tabindex="-1" data-slot="${i}" class="docrow done"><span class="dsta
 function vService(){
 const s=pinnedService;if(!s){ui.view='home';setTimeout(()=>toast(L('This service is not available right now.','यह सेवा अभी उपलब्ध नहीं है।')),0);return vHome();}
 const withdrawn=!P.services.some(x=>x.id===s.id);
-const advance=Math.min(s.fee,s.adv??Math.ceil(Math.round(s.fee*(P.shop.adv||0))/100));
+const step=withdrawn?null:payStep(s),advance=step?0:advanceFor(s,s.fee),pays=step&&(s.print||step.adv.need>0);
 const files=Object.keys(pending).length,need=s.docs.filter(d=>!d.opt).length,ready=s.docs.filter((d,i)=>!d.opt&&pending[i]).length;
 return`<section class="band svchead"><div class="wrap narrow"><button class="sm ghostw" data-act="home">← ${L('Back','वापस')}</button>
     <div class="row" style="margin-top:14px;flex-wrap:nowrap"><span class="sico lg">${ic(icOf(s))}</span><div><h1 style="margin:0">${esc(nm(s))}</h1><p style="margin:4px 0 0;opacity:.9">${s.print?PRINT_TYPES.filter(x=>s.print[x[0]]>0).map(([k,en,hi])=>`${L(en,hi)} <b>${rupee(s.print[k])}</b>`).join(' · ')+' '+L('per page','प्रति पेज'):`${L('Service fee','सेवा शुल्क')} <b>${rupee(s.fee)}</b>. ${L('Government fee, if any, is told before you pay.','सरकारी शुल्क (अगर हो) भुगतान से पहले बताया जाएगा।')}`}</p></div></div></div></section>
@@ -1568,11 +1600,12 @@ return`<section class="band svchead"><div class="wrap narrow"><button class="sm 
     <span role="status" id="earlyStatus" class="small"></span></div>`:''}
     <label for="cn">${L('Full name','पूरा नाम')}</label><input id="cn" autocomplete="name">
     <label for="cnote">${s.print?L('Paper size, both sides, photo size or anything else (optional)','पेपर साइज़, दोनों तरफ़, फोटो साइज़ या कुछ और (वैकल्पिक)'):L('Anything we should know? (optional)','कुछ बताना है? (वैकल्पिक)')}</label><textarea id="cnote" rows="2"></textarea><input id="cweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp"></div>
-    <div class="card"><div class="sechead"><span class="num">3</span><h3>${L('Agree and send','सहमति दें और भेजें')}</h3></div>
+    ${pays?`<div id="paymentPanel" tabindex="-1">${payCard(step)}</div>`:''}
+    <div class="card"><div class="sechead"><span class="num">${pays?4:3}</span><h3>${L('Agree and send','सहमति दें और भेजें')}</h3></div>
     ${saveChoice("csave")}
     ${s.print?`<p class="note" id="printTotal" aria-live="polite">${printSum(s)}</p>`:advance>0?`<p class="note" id="advanceInfo">${advance<s.fee?L('After sending, pay an advance of ','भेजने के बाद अग्रिम भुगतान करें: ')+`<b>${rupee(advance)}</b>. `+L('We fill your form once it is received. You pay the balance after you check and sign the form.','यह मिलने पर हम आपका फॉर्म भरेंगे। बाकी राशि फॉर्म जाँचकर साइन करने के बाद देनी है।'):L('After sending, pay the service fee of ','भेजने के बाद सेवा शुल्क का भुगतान करें: ')+`<b>${rupee(advance)}</b>. `+L('We fill your form once it is received.','यह मिलने पर हम आपका फॉर्म भरेंगे।')}</p>`:''}
     <label class="chk"><input type="checkbox" id="cok"><span>${esc(L(...CONSENT_UP))}</span></label>
-    <p></p><button ${withdrawn?'disabled':''} class="pri big" data-act="submitReq" style="width:100%">${L('Send documents','दस्तावेज़ भेजें')}</button></div></div></section>
+    <p></p><button ${withdrawn?'disabled':''} class="pri big" data-act="submitReq" style="width:100%">${pays?L('Send form and payment','फॉर्म और भुगतान भेजें'):L('Send documents','दस्तावेज़ भेजें')}</button></div></div></section>
     <div class="actionbar"><span>${s.print?`<b>${files}</b> ${L('files added','फ़ाइलें जोड़ीं')}`:`<b>${ready}/${need}</b> ${L('required documents ready','ज़रूरी दस्तावेज़ तैयार')}`}</span><button ${withdrawn?'disabled':''} class="pri" data-act="submitReq">${L('Send','भेजें')}</button></div>`;
 }
 if(service)return vService();
@@ -1980,7 +2013,7 @@ return;
 }
 return`<div class="wrap card">${html}</div>`;
 }
-let qrWait=false,qrFailed=false;
+let qrWait=false,qrFailed=false,paying;
 const needQR=()=>{
 if(window.qrcode||qrWait||qrFailed||!document.head)return;qrWait=true;
 const sc=document.createElement('script');sc.src=ROOT+'src/vendor/qrcode.min.js';
@@ -1989,16 +2022,17 @@ document.head.appendChild(sc);
 };
 function updatePayment(selector){
 const panel=$('#paymentPanel');
-if(!panel||ui.view!=='track'||(R?.status!=='signed'&&R?.adv?.state!=='due'))return;
-if(!selector){panel.innerHTML=payCard(R);return;}
+if(!panel)return;
+if(!selector){panel.innerHTML=payCard(paying);return;}
 const old=panel.querySelector(selector);
 if(!old)return;
 const template=document.createElement('template');
-template.innerHTML=payCard(R);
+template.innerHTML=payCard(paying);
 const next=template.content.querySelector(selector);
 if(next)old.replaceWith(next);
 }
 function payCard(r){
+paying=r;
 if(r.paymentUpi)needQR();
 return featureView("payment",{r,P,L,esc,rupee,ic,qrWait,payProof});
 }
@@ -2150,7 +2184,7 @@ if(r.status==='preview'||r.pay)return'';
 const ask=(title,value)=>`<details class="ofields" id="advAsk"><summary>${title}</summary><label for="advamt">${L('Advance to ask (₹). 0 = no advance','कितना अग्रिम माँगना है (₹)। 0 = अग्रिम नहीं')}</label><input id="advamt" inputmode="decimal" value="${esc(value)}"><p></p><button class="sm" data-act="oact" data-arg="advSet">${L('Save advance','अग्रिम सेव करें')}</button></details>`;
 if(!st)return`<div id="advanceBox">${ask(L('Ask for an advance','अग्रिम माँगें'),'')}<hr></div>`;
 const got=st==='ok',head=`<h3>${got?'✓ '+L('Advance received','अग्रिम मिल गया'):L('Advance','अग्रिम')} <span class="fee">${rupee(adv.amount??adv.need)}</span></h3>`;
-const paid=st==='due'?'':`<p>${adv.utr==='CASH'?L('Cash','नकद')+' · ':adv.utr?`UTR: <b>${esc(adv.utr)}</b> · `:''}${esc(fmt(adv.at))}</p>${proofRow(adv)}`;
+const paid=st==='due'?'':`<p>${adv.utr==='CASH'?L('Cash','नकद')+' · ':adv.utr?`UTR: <b>${esc(adv.utr)}</b> · `:''}${esc(fmt(adv.at))}</p>${adv.utr!=='CASH'&&adv.amount!==adv.need?`<p class="note small">${L('Usual advance for this request','इस आवेदन का सामान्य अग्रिम')}: ${rupee(adv.need)}</p>`:''}${proofRow(adv)}`;
 return`<div id="advanceBox">${head}${paid}${got?'':st==='due'?`<p class="muted">${r.print?L('Waiting for the customer to pay. Print after the advance is received.','ग्राहक के भुगतान की प्रतीक्षा। अग्रिम मिलने के बाद ही प्रिंट निकालें।'):L('Waiting for the customer to pay. Fill the form after the advance is received.','ग्राहक के भुगतान की प्रतीक्षा। अग्रिम मिलने के बाद ही फॉर्म भरें।')}</p>${adv.bad?`<p class="small muted">${L('Last advance was sent back','पिछला अग्रिम वापस भेजा')}: ${esc(adv.bad.utr||L('screenshot','स्क्रीनशॉट'))}</p>`:''}<button data-act="oact" data-arg="advCash">${L('Advance paid in cash','अग्रिम नकद मिला')}</button>${ask(L('Change or remove the advance','अग्रिम बदलें या हटाएँ'),adv.need)}`
 :`${checkBank()}<div class="row"><button class="pri big" data-act="oact" data-arg="advOk">${ic('check')}${L('Advance received','अग्रिम मिल गया')}</button><button class="bad" data-act="payBadBox">${L('Payment not received','भुगतान नहीं मिला')}</button></div><div id="payBadBox" hidden><label for="pbmsg">${L('Message to customer (optional)','ग्राहक को संदेश (वैकल्पिक)')}</label><input id="pbmsg" placeholder="${L('e.g. No payment with this UTR in our account','जैसे इस UTR से हमारे खाते में भुगतान नहीं आया')}"><p></p><button class="bad" data-act="oact" data-arg="advBad">${L('Send back: ask customer to pay again','वापस भेजें: ग्राहक फिर से भुगतान करे')}</button></div>`}<hr></div>`;
 }
@@ -2787,8 +2821,8 @@ else if(h.startsWith('#svc=')&&P)toast(L('This service is not available right no
 Object.assign(ui,extra,{role:'customer',view:v});render();if(v==='home'&&h&&!pendingLink)pushView(true);window.scrollTo(0,0);
 };
 function dirtyApplication(){
-return ui.view==='service'&&(reading.size||Object.keys(pending).length||
-['cn','cm','cnote'].some(id=>$('#'+id)?.value.trim())||$('#cok')?.checked);
+return ui.view==='service'&&(reading.size||payProof||Object.keys(pending).length||
+['cn','cm','cnote','utr'].some(id=>$('#'+id)?.value.trim())||$('#cok')?.checked);
 }
 function canLeaveApplication(){
 return!dirtyApplication()||window.confirm(sending&&lockedDraft===draftId
@@ -2959,7 +2993,7 @@ if(digest)try{sessionStorage.setItem(visitRetryKey,JSON.stringify(visitAttempt))
 return token;
 }
 async function submissionToken(payload,preparedToken){
-const text=JSON.stringify({...payload,consentText:undefined,schema:undefined});
+const text=JSON.stringify({...payload,consentText:undefined,schema:undefined,payment:undefined});
 const digest=crypto.subtle?hexBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))):'';
 if(!attempt&&digest)try{attempt=JSON.parse(sessionStorage.getItem(retryKey));}catch(e){}
 if(attempt&&(digest?attempt.digest===digest:attempt.text===text))return{token:attempt.token,retry:true};
@@ -3248,7 +3282,8 @@ if(filesBusy())return;
 if(!pinnedService||!P.services.some(x=>x.id===pinnedService.id))return toast(L(...ERR.SERVICE));
 const current=draftId;
 const s=pinnedService,n=val('cn'),m=mob(val('cm'));
-if(!views.form({validate:{n,m,docs:s.docs,$,print:s.print},pending,L}))return;
+const checked=views.form({validate:{n,m,docs:s.docs,$,print:s.print},pending,pinnedService,P,payProof,L});
+if(!checked)return;
 if(earlyUpload)updateEarly();
 const save=$('#csave')?.checked===true;
 sending=true;
@@ -3257,7 +3292,7 @@ lockDraft();
 warmFeature('tracking');
 try{
 const docs=Object.keys(pending).sort((x,y)=>x-y).map(i=>({...pending[i],label:s.docs[i].en}));
-const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...ERR.CONSENT_UP),consentVersion:'upload-2',schema:serviceSchema(s),docs,website:val('cweb')};
+const payload={svc:s.id,name:n,mobile:m,note:val('cnote'),consent:true,consentText:L(...ERR.CONSENT_UP),consentVersion:'upload-2',schema:serviceSchema(s),docs,website:val('cweb'),payment:checked.payment};
 if(s.print)views.form({printOrder:payload});
 if(earlyUpload&&!earlyUpload.started)earlyUpload=null;
 const job=updateEarly();
@@ -3284,7 +3319,7 @@ RM=m;RK=key;
 pending={};pendFor='';
 if(request){R=request;keepCur();go('track',{},true);}
 else go('home',{},true);
-views.form({receipt:{id,key,openModal,advance:request?.adv},L,esc});
+views.form({receipt:{id,key,openModal,advance:request?.adv,paid:checked.payment},L,esc});
 }catch(e){
 if(current!==draftId)return toast(L('Earlier submission unconfirmed. Check before resending.','पिछले आवेदन की पुष्टि नहीं मिली। दोबारा भेजने से पहले जाँचें।'));
 if(fail(e)==='SCHEMA'){
@@ -3301,7 +3336,7 @@ const j=s.docs.findIndex(old=>old.en===d.en&&old.hi===d.hi&&old.kind===d.kind);
 if(pending[j]&&[s,latest].every(x=>x.docs.filter(a=>a.en===d.en).length===1))uploads[i]=pending[j];
 });
 if(ui.view==='service'&&pinnedService===s){
-pinnedService=forDraft(latest,s.docs);pending=latest.print?pending:uploads;renderKeep();$('#cok').checked=false;toast(L(...ERR.SCHEMA));
+pinnedService={...forDraft(latest,s.docs),need:s.need,paid:s.paid};pending=latest.print?pending:uploads;renderKeep();$('#cok').checked=false;toast(L(...ERR.SCHEMA));
 }
 }catch(err){fail(err);}
 }
@@ -3682,7 +3717,8 @@ const s=readService();if(!s)return;
 const draft=serviceDraft;
 b.disabled=true;
 try{
-const html=await featureTask('form',{service:true,pinnedService:s,pending:{},selectedDoc:()=>null,
+await featureTask('payment',{r:{inForm:true,adv:{need:0}},L});
+const html=await featureTask('form',{service:true,payCard,pinnedService:{...s},pending:{},selectedDoc:()=>null,
 isSig,icOf,ic,L,esc,nm,rupee,P:{services:[s],shop:O.cfg.shop},ui,toast,vHome,saveChoice,CONSENT_UP:ERR.CONSENT_UP});
 if(!b.isConnected||serviceDraft!==draft)return;
 openModal(L('Customer preview','ग्राहक प्रीव्यू'),`<p class="muted small">${L('Preview only. Uploads and sending are disabled.','सिर्फ़ प्रीव्यू। अपलोड और भेजना बंद है।')}</p><div id="servicePreview" inert>${html}</div>`);
@@ -3808,7 +3844,7 @@ if(e.key==='Enter'&&e.target.id==='q'){e.preventDefault();ui.q=e.target.value;$(
 if(e.key==='Enter'&&['tid','tmob','tkey'].includes(e.target.id))A.track();
 });
 document.addEventListener('input',e=>{
-if(e.target.dataset.popt)views.form({printSet:{el:e.target,$},pending,pinnedService,P,rupee,L});
+if(e.target.dataset.popt)views.form({printSet:{el:e.target,$},pending,pinnedService,P,rupee,L,payCard,payProof});
 if(e.target.id==='q'){const was=!!ui.q.trim();ui.q=e.target.value;if(ui.q.trim()){ui.cat='all';$('#chips').innerHTML=chips();if(!was)$('#services').scrollIntoView({behavior:'smooth'});}$('#sgrid').innerHTML=svcCards();}
 if(e.target.closest&&e.target.closest('.actcard')&&ui.view==='oreq')saveDraft();
 if(e.target.id==='oq'){rowLimit=50;ui.oq=e.target.value;const p=e.target.selectionStart;render();const n=$('#oq');n.focus();n.setSelectionRange(p,p);}
@@ -3854,7 +3890,7 @@ t.value='';renderKeep();return toast(L(...ERR.FORMAT));
 }
 selectDoc(t.dataset.doc,d);renderKeep();return;
 }
-if(t.id==='payf'){if(scope!==corrections||proof!==proofRead||!attachmentScope)return;payProof=d;updatePayment('.payproof');return;}
+if(t.id==='payf'){if(scope!==corrections||proof!==proofRead||selection!==pending||view!==ui.view)return;payProof=d;updatePayment('.payproof');return;}
 if(t.id==='pvf'||t.id==='rcf'){
 const p={file:{...d,label:t.id==='pvf'?'Form preview':'Receipt'}};
 if(t.id==='pvf'&&!validFee(val('ffee')))return toast(L(...ERR.FEE));
