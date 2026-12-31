@@ -163,15 +163,15 @@ try {
   await n.locator('header [data-act=lang]').first().evaluate(el => el.click());
   await n.waitForFunction(() => /अग्रिम/.test(document.querySelector('#payHead')?.textContent));
   assert.equal(await n.inputValue('#utr'), '444444444444');
-  // Cash customers can still send the form. Their advance stays due until the shop takes it.
-  await n.check('#paycash');
-  assert.ok(await n.isHidden('#payUpi'));
+  // The advance is always online. Cash is offered only for the balance.
+  await n.fill('#utr', '');
   const docs = await n.locator('.docrow').count();
   for (let i = 0; i < docs; i++) { await n.setInputFiles(`input[data-doc="${i}"]:not([capture])`, image); await n.locator('.dprev').nth(i).waitFor(); }
-  assert.ok(await n.isChecked('#paycash'));
-  await n.fill('#cn', 'Cash Customer'); await n.fill('#cm', '9000000003'); await n.check('#cok'); await send(n);
-  await n.waitForSelector('#modal.on');
-  assert.deepEqual([db.all().find(r => r.name === 'Cash Customer').adv.need, db.all().find(r => r.name === 'Cash Customer').adv.pay], [40, null]);
+  await n.fill('#cn', 'No Payment'); await n.fill('#cm', '9000000003'); await n.check('#cok'); await send(n);
+  await n.waitForSelector('#formError');
+  assert.equal(db.all().filter(r => r.name === 'No Payment').length, 0);
+  assert.equal(await n.locator('#paymentPanel input[type=checkbox]').count(), 0);
+  assert.match(await n.innerText('#paymentPanel'), /बाकी राशि ऑनलाइन या दुकान पर नकद/);
   // Print service: hidden until the owner writes prices
   await o.locator('[data-act=ov][data-arg=services]:visible').first().click();
   await o.click('[data-arg="+print"]');

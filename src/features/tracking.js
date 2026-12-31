@@ -97,7 +97,7 @@ export default function tracking({ R, RK, P, svcById, L, esc, selectedDoc, isSig
     const {n,m,docs,$,print} = validate;
     const files = Object.keys(pending), unclear = print && files.find(i => !(pending[i].pages >= 1 && pending[i].pages <= 500 && pending[i].copies >= 1 && pending[i].copies <= 100));
     const missing = docs.findIndex((d,i) => !d.opt && !pending[i]);
-    const step = payStep(pinnedService), utr = $('#utr')?.value.replace(/\s/g,'') || '', online = step?.adv.need > 0 && !$('#paycash')?.checked;
+    const step = payStep(pinnedService), utr = $('#utr')?.value.replace(/\s/g,'') || '', online = step?.adv.need > 0;
     const error = !/^[6-9]\d{9}$/.test(m) ? [$('#cm'), L('Enter a valid 10-digit mobile number.', 'सही 10 अंकों का मोबाइल नंबर डालें।')]
       : !n ? [$('#cn'), L('Enter your full name.', 'अपना पूरा नाम लिखें।')]
       : print && !files.length ? [$('#printAdd'), L('Add at least one file or photo.', 'कम से कम एक फ़ाइल या फोटो जोड़ें।')]

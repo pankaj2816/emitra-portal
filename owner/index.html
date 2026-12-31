@@ -72,7 +72,6 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 .kv td:first-child{color:var(--mut);width:40%}.kv td{overflow-wrap:anywhere;word-break:break-word}.card,.muted,.big,#app h1,#app h2,#app h3{overflow-wrap:anywhere}
 canvas.sig{width:100%;height:170px;background:#fff;border:2px dashed var(--rani2);border-radius:12px;touch-action:none;display:block}
 .sigimg{background:#fff;border-radius:10px;max-width:280px;width:100%;border:1px solid var(--line)}
-.chk:has(#paycash:checked)+#payUpi{display:none}
 .qr{background:#fff;padding:10px;border-radius:14px;width:min(240px,100%)}.qr svg{width:100%;height:auto;display:block}
 .qrph{width:min(240px,100%);aspect-ratio:1;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;padding:16px;color:var(--mut)}
 button[data-act=earlyUpload][hidden]{display:none}
@@ -1055,7 +1054,7 @@ let el=document.getElementById('shopld');if(!el){el=document.createElement('scri
 el.textContent=j;
 };
 const views={};
-const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/e5154846cfe3/payment.js?v=e5154846cfe3","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/615ec8390163/tracking.js?v=615ec8390163","form":"./src/features/771a746017e8/form.js?v=771a746017e8","files":"./src/features/9e7fa81ae83c/files.js?v=9e7fa81ae83c","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
+const featurePaths={"booking":"./src/features/8d7dfe23c0ce/booking.js?v=8d7dfe23c0ce","payment":"./src/features/70390d5bbc7d/payment.js?v=70390d5bbc7d","chat":"./src/features/1750eef8a709/chat.js?v=1750eef8a709","tracking":"./src/features/615ec8390163/tracking.js?v=615ec8390163","form":"./src/features/5b4a4a7cb9cc/form.js?v=5b4a4a7cb9cc","files":"./src/features/9e7fa81ae83c/files.js?v=9e7fa81ae83c","history":"./src/features/0fcf4b4303c5/history.js?v=0fcf4b4303c5","approval":"./src/features/44774d23336d/approval.js?v=44774d23336d","faq":"./src/features/c5aa11091120/faq.js?v=c5aa11091120","timing":"./src/features/0302863021dd/timing.js?v=0302863021dd"};
 const warmed=new Set();
 function warmFeature(name){
 const network=navigator.connection;
